@@ -1,0 +1,96 @@
+<section class="sigint-page" aria-labelledby="sigint-heading">
+  <header class="sigint-head">
+    <div>
+      <h1 id="sigint-heading">Signals on the air</h1>
+      <p class="sigint-sub">
+        What this box's own receiver measured on its last scheduled survey.
+        A sweep has a frequency and a level, not a bearing — so it is plotted on
+        a frequency axis, not on the map.
+      </p>
+    </div>
+    <button type="button" class="sigint-btn" [disabled]="reading()" (click)="load()">
+      {{ reading() ? 'Reading…' : 'Refresh' }}
+    </button>
+  </header>
+
+  @if (!shell) {
+    <p class="shellless-note">
+      The survey record is the recording box's own files. Open this page on that
+      box (or its LAN gateway), or run <code>scripts/sigint.py survey</code>
+      there — a plain browser has nothing to read.
+    </p>
+  }
+
+  @if (shell) {
+    @if (message(); as note) {
+      <p class="sigint-message" role="alert">{{ note }}</p>
+    }
+
+    @if (report(); as r) {
+      @if (!r.count) {
+        <p class="sigint-empty">{{ r.note }}</p>
+      } @else {
+        <p class="sigint-headline">{{ headline() }}</p>
+        <p class="sigint-meta">{{ meta() }}</p>
+
+        <section class="sigint-card" aria-labelledby="sigint-spectrum-heading">
+          <div class="sigint-card-head">
+            <h2 id="sigint-spectrum-heading">Spectrum</h2>
+            <span class="sigint-hint">
+              height = signal over the noise floor · width = occupied bandwidth
+            </span>
+          </div>
+          <div class="sigint-spectrum" role="img" [attr.aria-label]="chartLabel()">
+            @for (bar of bars(); track bar.key) {
+              <div class="sigint-bar" [attr.data-kind]="bar.kind" [title]="bar.title"
+                [style.left.%]="bar.left" [style.width.%]="bar.width"
+                [style.height.%]="bar.height"></div>
+            }
+          </div>
+          <div class="sigint-axis" aria-hidden="true">
+            @for (tick of ticks(); track tick.at) {
+              <span [style.left.%]="tick.at">{{ tick.label }}</span>
+            }
+          </div>
+        </section>
+
+        <section class="sigint-card" aria-labelledby="sigint-changes-heading">
+          <h2 id="sigint-changes-heading">Since the last survey</h2>
+          <p class="sigint-sentence">{{ changeLine() }}</p>
+          @for (group of changes(); track group.key) {
+            <div class="sigint-change">
+              <h3>{{ group.label }}</h3>
+              <ul>
+                @for (row of group.rows; track row) {
+                  <li>{{ row }}</li>
+                }
+              </ul>
+            </div>
+          }
+        </section>
+
+        <section class="sigint-card" aria-labelledby="sigint-list-heading">
+          <h2 id="sigint-list-heading">Signals ({{ r.count }})</h2>
+          <ol class="sigint-list">
+            @for (row of rows(); track row.key) {
+              <li class="sigint-row">
+                <span class="sigint-row__freq">{{ row.frequency }}</span>
+                <span class="sigint-row__service">{{ row.service }}</span>
+                <span class="sigint-row__band">{{ row.bandwidth }}</span>
+                <span class="sigint-row__level">{{ row.level }}</span>
+              </li>
+            }
+          </ol>
+          <p class="sigint-hint">
+            <code>rtl_power</code> levels are decibels relative to full scale, not
+            dBm — a level from a sweep cannot be turned into a distance. A
+            <code>dvb</code> survey reports dBm, because a tuned frontend
+            measures its own input.
+          </p>
+        </section>
+      }
+    } @else if (!loaded()) {
+      <p class="sigint-empty">Reading the survey record…</p>
+    }
+  }
+</section>

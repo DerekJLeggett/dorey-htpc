@@ -1,0 +1,4 @@
+**/node_modules
+drive/dist
+drive/.angular
+**/*.log

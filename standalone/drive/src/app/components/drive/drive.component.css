@@ -1,0 +1,3201 @@
+/* Street drive: one form panel, then a 3D stage with pads under it. The stage
+   owns the dark colours on purpose — it is a picture, not a card. */
+
+:host {
+  display: block;
+}
+
+.drive-page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 1rem 1rem 2.5rem;
+  color: var(--text-primary);
+}
+
+.drive-page--immersive {
+  max-width: none;
+  padding: 0;
+}
+
+.drive-page--immersive > :not(.drive-panel--stage) {
+  display: none;
+}
+
+/*
+ * The landing page is the two choices and nothing else. The stage used to sit
+ * under them as an empty "Pick a city, then a ride" box (measured 2026-12-13);
+ * it stays in the DOM while a ride is being chosen — MapLibre mounts into it
+ * before the first drive — and is simply not shown until a street is picked.
+ */
+.drive-page--landing > .drive-panel--stage {
+  display: none;
+}
+
+.drive-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.8rem;
+}
+
+.drive-head h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.drive-sub {
+  margin: 0.35rem 0 0;
+  max-width: 48rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* The landing page: two choices, plainly, above the map preview. */
+.drive-start {
+  margin-top: 0.9rem;
+}
+
+.drive-start__hero h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.drive-start__privacy {
+  margin: 0.3rem 0 0;
+  max-width: 44rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.drive-start__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17.5rem, 1fr));
+  gap: 0.85rem;
+  margin-top: 0.85rem;
+}
+
+.drive-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  background: var(--card-bg);
+}
+
+.drive-card--melee {
+  border-color: rgba(236, 72, 153, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(236, 72, 153, 0.1);
+}
+
+.drive-card h3 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.drive-card__lead {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.drive-start__cities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.drive-start__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.35rem;
+}
+
+.drive-start__room,
+.drive-start__clock {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.drive-start__clock {
+  font-weight: 700;
+  color: #fbcfe8;
+}
+
+/* The lobby's corridor: the street, stroked to the map's full width. */
+.drive-start__corridor {
+  display: block;
+  width: 100%;
+  max-width: 180px;
+  height: auto;
+  margin: 0.5rem auto 0;
+}
+
+.drive-start__corridor-size {
+  margin: 0.25rem 0 0;
+  text-align: center;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.drive-start__map-size {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.drive-start__map-size select {
+  font: inherit;
+  font-size: 0.75rem;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 0.4rem;
+  padding: 0.25rem 0.45rem;
+}
+
+.drive-start__map-size-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
+
+.drive-start__map-size-hint--warn {
+  color: #fbbf24;
+}
+
+/* The join panel's help sheet: what a point is, before a driver earns one. */
+.drive-start__rules {
+  margin-top: 0.1rem;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.drive-start__rules > summary {
+  cursor: pointer;
+}
+
+.drive-start__rules ul {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.4rem 0 0;
+  padding-left: 1.05rem;
+}
+
+.drive-start__rules strong {
+  color: #e2e8f0;
+}
+
+/* The host's own board in the lobby: top three by best round, then your row. */
+.drive-start__board {
+  margin-top: 0.15rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.76rem;
+}
+
+.drive-start__board-head {
+  margin: 0 0 0.3rem;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.drive-start__board-cached {
+  margin-left: 0.3rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #64748b;
+}
+
+.drive-start__board ol {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drive-start__board li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  color: #e2e8f0;
+}
+
+.drive-start__board li span:last-child {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-start__board-you {
+  margin: 0.4rem 0 0;
+  color: var(--text-secondary);
+}
+
+.drive-start__board-you a {
+  color: #8ab4f8;
+}
+
+.drive-start__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.drive-message {
+  margin: 0.6rem 0 0;
+  padding: 0.7rem 0.8rem;
+  border-left: 3px solid #ef9a9a;
+  background: rgba(239, 154, 154, 0.12);
+  font-size: 0.87rem;
+  line-height: 1.45;
+}
+
+.drive-panel {
+  margin-top: 0.9rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.6rem;
+  background: var(--card-bg);
+}
+
+.drive-panel h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.drive-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/*
+ * The streets a roam saved, for when the map service is down.
+ *
+ * A row is a FALLBACK the person can drop, so the name leads and the corner and
+ * the day sit under it: the corner is the only thing that gets the street back,
+ * and it is what a row is forgotten by.
+ */
+.drive-saved {
+  margin-top: 0.6rem;
+  font-size: 0.78rem;
+}
+
+.drive-saved summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.drive-saved__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drive-saved__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.4rem;
+  background: var(--bg-secondary);
+}
+
+.drive-saved__name {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.drive-saved__meta {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.drive-saved__forget,
+.drive-saved__all {
+  min-height: 2.75rem;
+}
+
+.drive-saved__all {
+  margin-top: 0.5rem;
+}
+
+.drive-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+/*
+ * The Overture panel, over the street.
+ *
+ * A drive is immersive and hides the setup form, so the one control that
+ * changes which data set draws the buildings opens here instead. The backdrop
+ * is the stage's own dark, and the panel is capped and scrollable: a phone in
+ * landscape (320 x 420 with a keyboard up) must still reach Draw these
+ * buildings.
+ */
+.drive-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 1rem;
+  overflow: auto;
+  background: rgba(2, 6, 12, 0.62);
+}
+
+.drive-sheet__panel {
+  width: min(32rem, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  padding: 0.8rem 0.9rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.6rem;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.45);
+}
+
+.drive-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.drive-sheet__head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.drive-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.drive-field input {
+  min-height: 2.75rem;
+  min-width: 11rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.4rem;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.drive-btn {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.45rem;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.drive-btn--go {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.drive-btn--quiet {
+  opacity: 0.8;
+}
+
+.drive-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.drive-chip {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.drive-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.drive-empty {
+  margin: 0.6rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* The stage: a dark viewport with the HUD over it. */
+.drive-panel--stage {
+  padding-bottom: 0.9rem;
+}
+
+.drive-page--immersive .drive-panel--stage {
+  position: fixed;
+  z-index: 20;
+  /* `--app-header-height` is the shell's; a page with no shell header (this
+     standalone build, or a host that mounts the drive alone) has no such
+     variable, and an unresolvable `var()` makes the whole `inset` declaration
+     invalid — the fixed panel then falls back to `inset: auto` and collapses to
+     0x0, which paints as a blank screen the moment a drive goes immersive.
+     Zero is the right offset for a page whose header is nothing. */
+  inset: var(--app-header-height, 0px) 0 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #070b12;
+}
+
+.drive-stage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+
+.drive-multiplayer-join,
+.drive-multiplayer-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+}
+
+/* Drive or fly, inside the join row: a joined room is not a mode switch. */
+.drive-join-mode {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.drive-join-mode .drive-btn[aria-pressed='true'] {
+  border-color: #38bdf8;
+  background: #0c4a6e;
+  color: #e0f2fe;
+}
+
+/* Who is in the room now: its own row under the mode buttons, because it
+   answers the question the mode buttons ask. */
+.drive-room-preview {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.drive-multiplayer-join input {
+  min-height: 2.75rem;
+  width: 9rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.4rem;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.drive-multiplayer-state {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.drive-scoreboard {
+  transition: opacity 120ms ease;
+  position: absolute;
+  z-index: 4;
+  /* Below the plan view, which owns the top-right corner. */
+  top: 14.25rem;
+  right: 0.75rem;
+  min-width: 15rem;
+  max-width: min(22rem, calc(100% - 1.5rem));
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.6);
+  border-radius: 0.5rem;
+  background: rgba(7, 11, 18, 0.82);
+  color: #e2e8f0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.drive-scoreboard > strong {
+  display: block;
+  margin-bottom: 0.3rem;
+  color: #f8fafc;
+}
+
+/* The round's clock, or the winner during the break. Tabular figures so the
+   seconds do not shuffle the line sideways twenty times a second. */
+.drive-scoreboard__clock {
+  margin: 0 0 0.35rem;
+  color: #93c5fd;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-scoreboard__clock[data-match-state='ended'] {
+  color: #fbbf24;
+}
+
+.drive-scoreboard__next {
+  margin: 0 0 0.35rem;
+  color: #94a3b8;
+}
+
+/* The board's own hover rule, shown while there is a result to drag. */
+.drive-scoreboard__note {
+  margin: 0 0 0.35rem;
+  color: #cbd5e1;
+}
+
+.drive-scoreboard > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name stat'
+    'health health';
+  align-items: center;
+  gap: 0.15rem 0.6rem;
+  padding: 0.15rem 0;
+}
+
+.drive-scoreboard__name {
+  grid-area: name;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-scoreboard__lead {
+  color: #fbbf24;
+}
+
+.drive-scoreboard__stat {
+  grid-area: stat;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-scoreboard__health {
+  grid-area: health;
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+}
+
+.drive-scoreboard__health-fill {
+  display: block;
+  height: 100%;
+  background: #34d399;
+  transition: width 0.2s linear;
+}
+
+.drive-scoreboard__health-fill--low {
+  background: #f87171;
+}
+
+.drive-scoreboard__feed {
+  margin: 0.4rem 0 0;
+  padding: 0.35rem 0 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.35);
+  list-style: none;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.drive-scoreboard__feed li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-scoreboard__feed--mine {
+  color: #7dd3fc;
+}
+
+.drive-scoreboard__feed--theirs {
+  color: #fca5a5;
+}
+
+.drive-scoreboard__self {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+/*
+ * The room's foe, across the top of the stage: a boss bar, not a row in the
+ * free-for-all. It lives at the centre because the right rail is the plan view
+ * and the scoreboard, and because a bar that moves when a player joins would be
+ * a bar nobody finds twice.
+ */
+/*
+ * The victory screen: between rounds the street is still drawn, but the result
+ * stands over it until the next round goes live. It takes no pointer events —
+ * it is a result, not a control — and it sits above the rest of the HUD so a
+ * scoreboard clock cannot cover the standings.
+ */
+.drive-victory {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, rgba(2, 6, 12, 0.55), rgba(2, 6, 12, 0.82));
+}
+
+/* The next round is running: the result folds into the corner, without the
+   backdrop, so the street is visible while the card waits to be closed. */
+.drive-victory--live {
+  inset: auto 0.75rem 0.75rem auto;
+  width: min(20rem, calc(100% - 1.5rem));
+  padding: 0;
+  background: none;
+}
+
+.drive-victory--chip {
+  inset: auto 0.75rem 0.75rem auto;
+  width: auto;
+  padding: 0;
+  background: none;
+  pointer-events: none;
+}
+
+.drive-victory__chip {
+  pointer-events: auto;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-radius: 999px;
+  padding: 0.45rem 0.8rem;
+  background: rgba(7, 11, 18, 0.94);
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.drive-victory__chip:hover {
+  border-color: rgba(251, 191, 36, 0.9);
+}
+
+.drive-victory--live .drive-victory__card {
+  width: 100%;
+  max-height: 60vh;
+  opacity: 0.94;
+}
+
+.drive-victory__card {
+  transition: transform 180ms ease;
+  width: min(26rem, 100%);
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  padding: 0.95rem 1.05rem 1.05rem;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-radius: 0.7rem;
+  background: rgba(7, 11, 18, 0.94);
+  color: #e2e8f0;
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.55);
+  /* The overlay lets the street through; the card itself is readable and its
+     one control is clickable. */
+  pointer-events: auto;
+}
+
+.drive-scoreboard__length {
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+.drive-victory__esc {
+  margin-left: 0.3rem;
+  padding: 0.05rem 0.3rem;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 0.25rem;
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 0.68rem;
+}
+
+.drive-scoreboard--faded {
+  opacity: 0.35;
+}
+
+.drive-scoreboard--snapped {
+  outline: 2px solid rgba(251, 191, 36, 0.8);
+  outline-offset: 2px;
+}
+
+.drive-victory__card--draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.drive-victory__card--dragging {
+  transition: none;
+  cursor: grabbing;
+}
+
+.drive-victory__card--draggable:active {
+  cursor: grabbing;
+}
+
+.drive-controls__notice {
+  color: #fbbf24;
+}
+
+.drive-controls__page-keys kbd {
+  padding: 0.05rem 0.3rem;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 0.25rem;
+  background: rgba(148, 163, 184, 0.12);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.drive-victory__announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.drive-victory__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.55rem 0 0;
+  color: #94a3b8;
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.drive-victory__hint-close {
+  flex: 0 0 auto;
+  padding: 0 0.15rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+/* A thumb is not a cursor: the × keeps a full touch target on coarse pointers. */
+@media (pointer: coarse) {
+  .drive-victory__hint-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    margin: -0.4rem -0.3rem -0.4rem 0;
+  }
+}
+
+/* A landscape phone cannot see the card's end without scrolling, so the actions
+   ride the bottom edge: Close and Pin stay in reach at 320 px of height. */
+.drive-victory__actions {
+  display: flex;
+  gap: 0.3rem;
+  position: sticky;
+  bottom: -1.05rem;
+  margin: 0.7rem -1.05rem -1.05rem;
+  padding: 0.5rem 1.05rem 1.05rem;
+  background: rgba(7, 11, 18, 0.94);
+}
+
+.drive-victory__dismiss,
+.drive-victory__pin {
+  flex: 1 1 0;
+  font-size: 0.78rem;
+}
+
+/* The live card is only 20rem wide, so four actions share a narrow row even on
+   a desktop: a smaller face and tighter padding keep them on one line instead
+   of a two-line Close. */
+.drive-victory__dismiss,
+.drive-victory__pin {
+  font-size: 0.72rem;
+  padding-inline: 0.45rem;
+  white-space: nowrap;
+}
+
+.drive-victory__reset,
+.drive-victory__help {
+  padding-inline: 0.45rem;
+}
+
+/* A phone has no keyboard, so the key hints would only take the room. */
+@media (max-width: 700px) {
+  .drive-victory__esc,
+  .drive-victory__keys {
+    display: none;
+  }
+}
+
+.drive-victory__help {
+  flex: 0 0 auto;
+  padding-inline: 0.6rem;
+  font-weight: 700;
+}
+
+.drive-victory__reset {
+  flex: 0 0 auto;
+  padding-inline: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.drive-victory__pin[aria-pressed='true'] {
+  border-color: rgba(251, 191, 36, 0.7);
+  color: #fbbf24;
+}
+
+.drive-victory__kicker {
+  margin: 0;
+  color: #fbbf24;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.drive-victory__card h2 {
+  margin: 0.2rem 0 0.15rem;
+  color: #f8fafc;
+  font-size: 1.1rem;
+  line-height: 1.3;
+}
+
+.drive-victory__lede {
+  margin: 0 0 0.6rem;
+  color: #93c5fd;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-victory__board {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-victory__board li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 0.82rem;
+}
+
+.drive-victory__board li:first-child {
+  border-top: 0;
+}
+
+.drive-victory__row--first {
+  border-radius: 0.35rem;
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.drive-victory__row--first .drive-victory__rank {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.drive-victory__row--self {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.drive-victory__rank {
+  color: #94a3b8;
+  text-align: right;
+}
+
+.drive-victory__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-victory__fly {
+  margin-left: 0.2rem;
+  color: #93c5fd;
+}
+
+.drive-victory__you {
+  margin-left: 0.35rem;
+  color: #7dd3fc;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.drive-victory__fix {
+  margin-left: 0.35rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  font-size: 0.6rem;
+  font-weight: 700;
+}
+
+.drive-victory__host {
+  margin-left: 0.35rem;
+  color: #fbbf24;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.drive-victory__map {
+  margin: 0.25rem 0 0;
+  font-size: 0.7rem;
+  color: #38bdf8;
+}
+
+.drive-victory__points {
+  color: #cbd5e1;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+/* The player's own result, said once under the table rather than counted. */
+.drive-victory__you-line {
+  margin: 0.6rem 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  color: #7dd3fc;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-victory__next {
+  margin: 0.65rem 0 0;
+  color: #94a3b8;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.drive-boss {
+  position: absolute;
+  z-index: 5;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(26rem, calc(100% - 2rem));
+  padding: 0.5rem 0.75rem 0.55rem;
+  border: 1px solid rgba(251, 146, 60, 0.75);
+  border-radius: 0.5rem;
+  background: rgba(30, 10, 4, 0.86);
+  color: #ffedd5;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.drive-boss > strong {
+  display: block;
+  margin-bottom: 0.3rem;
+  color: #fed7aa;
+}
+
+.drive-boss__health {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(251, 146, 60, 0.25);
+}
+
+.drive-boss__health-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #f97316, #fbbf24);
+  transition: width 0.2s linear;
+}
+
+.drive-boss__rule {
+  margin: 0.35rem 0 0;
+  color: #fdba74;
+  font-size: 0.7rem;
+}
+
+/* The lake's plaque: a memorial card in the corner of the stage, quiet enough
+   not to compete with the scoreboard and only there while the water is. */
+.drive-plaque {
+  position: absolute;
+  z-index: 5;
+  left: 0.75rem;
+  bottom: 0.75rem;
+  width: min(20rem, calc(100% - 2rem));
+  padding: 0.5rem 0.7rem 0.55rem;
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  border-left: 3px solid #94a3b8;
+  border-radius: 0.4rem;
+  background: rgba(12, 18, 27, 0.82);
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.drive-plaque > strong {
+  display: block;
+  color: #f1f5f9;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+
+.drive-plaque > span {
+  display: block;
+  color: #94a3b8;
+}
+
+.drive-plaque > p {
+  margin: 0.3rem 0 0;
+  color: #cbd5e1;
+  font-size: 0.7rem;
+}
+
+.drive-stage {
+  position: relative;
+  height: clamp(15rem, 52vh, 32rem);
+  margin-top: 0.6rem;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 0.55rem;
+  background: #070b12;
+}
+
+.drive-city {
+  position: absolute;
+  inset: 0;
+}
+
+/* Free look: the pointer drag belongs to the camera, so the browser must not
+   scroll the page under a finger, and the cursor says the map can be dragged. */
+.drive-city--look {
+  touch-action: none;
+  cursor: grab;
+}
+
+.drive-city--look:active {
+  cursor: grabbing;
+}
+
+.drive-hud__scale {
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-hud__look {
+  color: #bae6fd;
+  font-size: 0.8rem;
+}
+
+.drive-chip--on {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.drive-page--immersive .drive-stage {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.drive-page--immersive .drive-stage-head,
+.drive-page--immersive .drive-actions {
+  position: absolute;
+  z-index: 3;
+}
+
+/* While a drive is running the join card is a chip, not a card: the full
+   panel is 592x126 px and sat over the windscreen cluster and the plan view
+   (measured 2026-12-11). It keeps its two mode buttons and the Join press, and
+   gives up the lobby sentence, which is the landing page's job. */
+.drive-multiplayer-join--compact .drive-room-preview {
+  display: none;
+}
+
+.drive-multiplayer-join--compact .drive-btn {
+  min-height: 2.1rem;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.78rem;
+}
+
+.drive-page--immersive .drive-multiplayer-join--compact {
+  position: absolute;
+  top: 14.25rem;
+  right: 0;
+  margin: 0;
+  min-height: 0;
+  max-width: min(20rem, calc(100vw - 1.5rem));
+}
+
+.drive-page--immersive .drive-multiplayer-join,
+.drive-page--immersive .drive-multiplayer-state {
+  /* The plan view owns this corner and is painted AFTER the head (both were
+     z-index 3), so the one control that STARTS a room sat underneath a
+     decorative inset — and a drive with no room cannot fire at all (bench
+     2026-12-04). The head is above the inset now and these panels carry their
+     own background, so Join stays legible over it at every width. */
+  z-index: 5;
+  margin-left: auto;
+  padding: 0.25rem 0.35rem;
+  border-radius: 0.55rem;
+  background: rgba(7, 11, 18, 0.86);
+}
+
+.drive-page--immersive .drive-stage-head {
+  top: 0.75rem;
+  left: 0.75rem;
+  right: 0.75rem;
+  /* Above the decorative insets (3) and the scoreboard (4): the Join control
+     is not optional furniture. */
+  z-index: 5;
+  color: #f8fafc;
+}
+
+.drive-page--immersive .drive-stage-head h2 {
+  display: none;
+}
+
+
+.drive-page--immersive .drive-btn {
+  border-color: rgba(148, 163, 184, 0.72);
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.22);
+}
+
+.drive-page--immersive .drive-actions {
+  right: 0.75rem;
+  bottom: 1rem;
+  margin: 0;
+}
+
+.drive-page--immersive .drive-panel--stage > .drive-hint {
+  display: none;
+}
+
+.drive-stage__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  color: #cbd5e1;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.drive-stage__empty p {
+  margin: 0;
+  max-width: 26rem;
+}
+
+.drive-stage__empty-title {
+  margin-bottom: 0.3rem !important;
+  color: #f8fafc;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+/* Before a ride the stage is a placeholder, not a map: an empty blue canvas
+   read as a broken preview under the landing page (2026-12-11). The map keeps
+   its box (MapLibre needs the size) and the placeholder is what is seen. */
+.drive-stage--idle {
+  background: linear-gradient(160deg, #0b1220, #101d31 55%, #0d2b3a);
+}
+
+.drive-stage--idle .drive-city {
+  visibility: hidden;
+}
+
+.drive-stage__error {
+  position: absolute;
+  inset: auto 0 0;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  background: rgba(7, 11, 18, 0.88);
+  border-top: 1px solid #ef9a9a;
+  color: #fecaca;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.drive-cockpit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.drive-cockpit--street {
+  opacity: 1;
+}
+
+/*
+ * The bonnet, in frame at last.
+ *
+ * It used to sit at `bottom: -8rem` with a quarter of the stage's height, so on
+ * every stage shorter than 32rem — the panel's own ceiling, and every immersive
+ * drive on a normal screen — the whole thing was BELOW the frame and the only
+ * parts of the cockpit left were the wheel and the dash. The report was "can we
+ * render a hood so it appears that you are driving a vehicle". It is anchored
+ * to the bottom edge now and priced in rem as well as a percentage, so a phone
+ * and a TV both see a bonnet, and it is drawn as two panels: a crease down the
+ * middle with a shoulder either side of it, tipped away from the eye so the
+ * leading edge narrows the way a bonnet does.
+ */
+.drive-cockpit__hood {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 104%;
+  height: clamp(5rem, 19%, 10rem);
+  border-top-left-radius: 30% 55%;
+  border-top-right-radius: 30% 55%;
+  background:
+    /* The crease down the middle: a bonnet is two panels. */
+    linear-gradient(90deg, transparent 49.75%, rgba(203, 213, 225, 0.18) 50%, transparent 50.25%),
+    /* The shoulders either side of it, catching the sky. */
+    radial-gradient(64% 150% at 15% 0, rgba(186, 205, 224, 0.30), transparent 60%),
+    radial-gradient(64% 150% at 85% 0, rgba(186, 205, 224, 0.30), transparent 60%),
+    /* A sheen along the leading edge, then the paint falling away into the
+       windscreen's shadow — painted metal, not a hole in the frame. The sheen
+       is a layer OF ITS OWN above an opaque base: an alpha stop in the base
+       would let the street show through the bonnet. */
+    linear-gradient(180deg, rgba(226, 238, 249, 0.4) 0, rgba(226, 238, 249, 0) 13%),
+    linear-gradient(180deg, #4d6379 0, #35485c 30%, #1c2836 66%, #0a1119 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(241, 245, 249, 0.6),
+    inset 0 -2rem 2rem rgba(0, 0, 0, 0.5),
+    0 -0.5rem 1.4rem rgba(0, 0, 0, 0.45);
+  transform: translateX(-50%) perspective(26rem) rotateX(34deg);
+  transform-origin: bottom;
+}
+
+.drive-cockpit__dash {
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  bottom: -5.5rem;
+  height: 8rem;
+  border-top: 2px solid #334155;
+  border-radius: 50% 50% 0 0;
+  background: linear-gradient(#18212b, #05080c);
+}
+
+.drive-cockpit__wheel {
+  position: absolute;
+  left: 50%;
+  bottom: 0.7rem;
+  width: clamp(7rem, 14vw, 11rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform-origin: 50% 55%;
+  transition: transform 70ms linear;
+}
+
+.drive-cockpit__wheel-ring {
+  position: absolute;
+  inset: 0;
+  border: clamp(0.6rem, 1.2vw, 1rem) solid #10151c;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px #52606f,
+    0 0.25rem 0.8rem rgba(0, 0, 0, 0.65);
+}
+
+.drive-cockpit__wheel-spoke {
+  position: absolute;
+  left: 47%;
+  top: 47%;
+  width: 46%;
+  height: 8%;
+  border-radius: 999px;
+  background: #1e2935;
+  transform-origin: 6% 50%;
+}
+
+.drive-cockpit__wheel-spoke--left {
+  transform: rotate(30deg);
+}
+
+.drive-cockpit__wheel-spoke--right {
+  transform: rotate(150deg);
+}
+
+.drive-cockpit__wheel-spoke--bottom {
+  transform: rotate(270deg);
+  width: 37%;
+}
+
+.drive-cockpit__wheel-hub {
+  position: absolute;
+  inset: 36%;
+  border: 2px solid #586575;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #4f5e6d, #111820 70%);
+}
+
+.drive-hud {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.4rem;
+  background: rgba(7, 11, 18, 0.6);
+  pointer-events: none;
+}
+
+.drive-hud__speed {
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+
+/* The mileage and the posted limit live in the SAME column as the speed.
+   They used to be a chip in the stage head, absolutely positioned over this
+   corner, which drew "0.00 mi driven" straight through "0 mph" (measured
+   2026-12-11: 171x19 px of overlap at 1280x800). A flex column cannot
+   overlap itself. */
+.drive-hud__mileage {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-hud__limit {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The room's next gate, with an arrow that turns to it. The count, the range
+   and the lap are the room's own numbers (`checkpoint` and `lap` in the
+   snapshot), so this chip cannot disagree with the scoreboard beside it. */
+.drive-hud__checkpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-hud__checkpoint-arrow {
+  display: inline-block;
+  line-height: 1;
+  transition: transform 120ms linear;
+}
+
+/* The race's lap, place and bell. The gate chip above says where the next gate
+   is; this says how far through the race the driver is, which is the question
+   a lap count alone leaves open. */
+.drive-hud__race {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+/* In a room the corner panel is a RACE panel. It keeps the speed, the posted
+   limit, the gate and whatever warning is news, and gives up the rows a race
+   does not ask about: the car's own scale, the street's name, the tagged
+   places, the landscape and the traffic's note. Those six rows made the panel
+   tall enough to cross the mirror and the aim point while the scoreboard, the
+   battle assistant and the pad chip were already over the picture (bench
+   2026-12-11). The windshield cluster still names the street. */
+.drive-stage--room .drive-hud__ambient {
+  display: none;
+}
+
+.drive-hud--collision {
+  border: 1px solid #fb7185;
+  box-shadow: 0 0 0.9rem rgba(251, 113, 133, 0.36);
+}
+
+.drive-hud__collision {
+  color: #fecdd3;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+/* The chip's arrow points at the pedal that clears a wall. */
+.drive-hud__collision-arrow {
+  display: inline-block;
+  margin-right: 0.3rem;
+  color: #fb7185;
+  animation: drive-hud-collision-arrow 1.15s ease-in-out infinite;
+}
+
+@keyframes drive-hud-collision-arrow {
+  from,
+  to {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(0.18rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-hud__collision-arrow {
+    animation: none;
+  }
+
+}
+
+/* A slide: the angle the car is travelling off its nose, while it lasts. */
+.drive-hud__slip {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fdba74;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A prop the car just drove over: a bump worth a line, not a crash. */
+.drive-hud__knock {
+  color: #fde68a;
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 1;
+  transition: opacity 0.35s ease;
+  animation: knock-in 0.25s ease-out;
+}
+
+.drive-hud__knock--fading {
+  opacity: 0;
+}
+
+@keyframes knock-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+/* The map's edge: the distance while inside it, the countdown while outside. */
+.drive-hud__map-edge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.drive-hud__map-edge-arrow {
+  display: inline-block;
+  line-height: 1;
+  transition: transform 120ms linear;
+}
+
+.drive-hud__map-edge[data-map-edge='outside'] {
+  color: #f87171;
+}
+
+.drive-hud__map-size {
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+.drive-hud__map-ghost {
+  font-size: 0.7rem;
+  color: #38bdf8;
+  opacity: 0.8;
+}
+
+.drive-hud__map-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  color: #fbbf24;
+}
+
+.drive-hud__map-undo {
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #0f172a;
+  background: #fbbf24;
+  border: 0;
+  border-radius: 0.3rem;
+  padding: 0.1rem 0.35rem;
+  cursor: pointer;
+}
+
+.drive-hud__shot {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+/* The street an OpenStreetMap roam is on. */
+.drive-hud__street {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #7dd3fc;
+}
+
+/* The view height, under the speed: it is the camera that climbed, not the car. */
+.drive-hud__altitude {
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #a5b4fc;
+}
+
+/* A flier's height, beside the speed: the PLANE climbed, not the camera. */
+.drive-hud__flight {
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #c4b5fd;
+}
+
+/* Amber on purpose: this drive is a line, not a mapped road. */
+.drive-hud__line {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #fbbf24;
+}
+
+/* The hour and the weather an Auto drive picked up. */
+.drive-hud__weather {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+/* What that weather has done to the ROAD, while it is doing it. */
+.drive-hud__grip {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #93c5fd;
+}
+
+/* How busy the road is: the level, then whose number it is. */
+.drive-hud__traffic {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.drive-hud__traffic--clear {
+  color: #86efac;
+}
+
+.drive-hud__traffic--busy {
+  color: #fbbf24;
+}
+
+/* The sentence that separates a live incident count from an estimate. It is
+   long on purpose and clamped so a street name cannot push the HUD apart. */
+.drive-hud__traffic-note {
+  max-width: 17rem;
+  font-size: 0.66rem;
+  line-height: 1.25;
+  color: #94a3b8;
+}
+
+/* The roadside board nearest the car: the sign's own words, in a sign's
+   lettering, with its columns kept as far apart as the board draws them. */
+.drive-hud__sign {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  max-width: 17rem;
+  padding: 0.3rem 0.45rem;
+  font-size: 0.66rem;
+  line-height: 1.25;
+  color: #fde68a;
+  background: #111827;
+  border: 1px solid #374151;
+  border-radius: 0.3rem;
+}
+
+.drive-hud__sign-head {
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.drive-hud__sign-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  color: #f8fafc;
+}
+
+/* AZ 511's own regional warning: no coordinate, so a sentence in the HUD. */
+.drive-hud__alert {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  max-width: 17rem;
+  padding: 0.3rem 0.45rem;
+  font-size: 0.66rem;
+  line-height: 1.25;
+  color: #fecaca;
+  background: #2a1114;
+  border: 1px solid #7f1d1d;
+  border-radius: 0.3rem;
+}
+
+.drive-hud__alert-head {
+  font-weight: 700;
+  color: #fca5a5;
+}
+
+.drive-hud__alert-more {
+  color: #fca5a5;
+}
+
+/* What the sky is dropping: a film over the stage, never a control. */
+.drive-weather {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.drive-weather--rain {
+  background-image: repeating-linear-gradient(
+    104deg,
+    rgba(191, 219, 254, 0) 0 6px,
+    rgba(191, 219, 254, 0.34) 6px 7px,
+    rgba(191, 219, 254, 0) 7px 13px
+  );
+  background-size: 100% 160px;
+  animation: drive-rain 0.7s linear infinite;
+}
+
+.drive-weather--snow {
+  background-image:
+    radial-gradient(circle at 20% 10%, rgba(255, 255, 255, 0.85) 0 1.5px, transparent 2px),
+    radial-gradient(circle at 70% 40%, rgba(255, 255, 255, 0.7) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 45% 75%, rgba(255, 255, 255, 0.75) 0 1.4px, transparent 2px);
+  background-size: 90px 120px, 130px 160px, 70px 100px;
+  animation: drive-snow 9s linear infinite;
+}
+
+@keyframes drive-rain {
+  from {
+    background-position: 0 -160px;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes drive-snow {
+  from {
+    background-position: 0 -160px, 0 -160px, 0 -160px;
+  }
+  to {
+    background-position: 0 0, 0 0, 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-weather--rain,
+  .drive-weather--snow {
+    animation: none;
+  }
+}
+
+/* What the map tagged along the road: hospitals, shops, stations. */
+/* Solo's points: driving earns one every 100 m, and a police round costs one.
+   The room's own scoreboard is the authority inside a room, so this is hidden
+   there rather than becoming a second, disagreeing number. */
+.drive-hud__score {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #7dd3fc;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Solo's time attack: the measured mile, and the browser's record. */
+.drive-hud__time-attack {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A new record is worth seeing at a glance, not only reading. */
+.drive-hud__time-attack--record {
+  color: #fde68a;
+  text-shadow: 0 0 0.6rem rgba(251, 191, 36, 0.85);
+  animation: drive-time-attack-record 900ms ease-out 2;
+}
+
+@keyframes drive-time-attack-record {
+  0% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-hud__time-attack--record {
+    animation: none;
+  }
+}
+
+.drive-hud__time-attack-again {
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #0f172a;
+  background: #fbbf24;
+  border: 0;
+  border-radius: 0.3rem;
+  padding: 0.1rem 0.35rem;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* The rush: a vignette and two bands of speed streaks over the stage, at the
+   hour's own colour. Opacity is the car's speed and slide together (see
+   `rushLevel`), so a parked car shows nothing and a drift tightens the frame
+   around it. Above the map, below the weather film and every HUD. */
+.drive-rush {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse at center, rgba(2, 6, 12, 0) 45%, rgba(2, 6, 12, 0.55) 100%),
+    repeating-linear-gradient(
+      96deg,
+      rgba(226, 240, 255, 0) 0 7px,
+      rgba(226, 240, 255, 0.16) 7px 9px,
+      rgba(226, 240, 255, 0) 9px 22px
+    ),
+    repeating-linear-gradient(
+      84deg,
+      rgba(226, 240, 255, 0) 0 11px,
+      rgba(226, 240, 255, 0.1) 11px 12px,
+      rgba(226, 240, 255, 0) 12px 30px
+    );
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 30%, #000 85%);
+  mask-image: radial-gradient(ellipse at center, transparent 30%, #000 85%);
+  transition: opacity 180ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-rush {
+    display: none;
+  }
+}
+
+/* The stunt chain: the multiplier a drift, an air or a pass has earned. It sits
+   under the score, in the same corner, because it is that number's other half —
+   the score says how far you have driven, this says how well. */
+.drive-hud__stunt {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.1rem;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  color: #fde68a;
+}
+
+.drive-hud__stunt-mult {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #fcd34d;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.55);
+}
+
+/* Above ×4 the chain is a run worth protecting, so the number burns. */
+.drive-hud__stunt--hot .drive-hud__stunt-mult {
+  color: #fb923c;
+  text-shadow: 0 0 10px rgba(249, 115, 22, 0.75);
+}
+
+.drive-hud__stunt-label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #e2e8f0;
+}
+
+.drive-hud__stunt-track {
+  width: 3.4rem;
+  height: 0.24rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.35);
+}
+
+.drive-hud__stunt-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #38bdf8, #fbbf24);
+  transition: width 120ms linear;
+}
+
+.drive-hud__places,
+.drive-hud__landscape {
+  font-size: 0.72rem;
+  color: #fcd34d;
+}
+
+/* The ground the map knows about: parks, verges, and the shelters at stops. */
+.drive-hud__landscape {
+  color: #86efac;
+}
+
+/* The windshield: glass, frame and the cluster projected on it. Street camera
+   only — from over the roof there is no glass to read — and never a control:
+   the overlay is pointer-events: none, so a drag still turns the camera
+   underneath it. */
+.drive-windshield {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.drive-windshield__glare {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    112deg,
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(255, 255, 255, 0) 32%,
+    rgba(255, 255, 255, 0) 66%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  mix-blend-mode: screen;
+}
+
+/* Roof line and A-pillars, so the picture is read through a windscreen rather
+   than floating in a box; the thick bottom edge is the dash cowl. */
+.drive-windshield__frame {
+  position: absolute;
+  inset: 0;
+  border: 10px solid rgba(6, 10, 16, 0.82);
+  border-bottom-width: 14px;
+  border-radius: 0 0 3rem 3rem / 0 0 1.6rem 1.6rem;
+  box-shadow:
+    inset 0 0 2.4rem rgba(2, 6, 12, 0.55),
+    inset 0 0.5rem 0.5rem rgba(148, 197, 255, 0.14);
+}
+
+/* The rear-view mirror, hung where one is: top centre, over the glass. DOM and
+   a plain element on purpose, so it costs a CPU rasteriser nothing and works
+   on a box that draws no 3D cars at all. */
+.drive-mirror {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 0.55rem;
+  transform: translateX(-50%);
+  width: min(9.5rem, 46%);
+  pointer-events: none;
+}
+
+.drive-mirror__glass {
+  position: relative;
+  height: 2.5rem;
+  overflow: hidden;
+  border: 2px solid rgba(148, 163, 184, 0.5);
+  border-radius: 0.45rem 0.45rem 0.8rem 0.8rem;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(51, 65, 85, 0.82));
+  box-shadow:
+    inset 0 0 0.9rem rgba(2, 6, 12, 0.85),
+    0 0 0.6rem rgba(56, 189, 248, 0.12);
+}
+
+/* A car on the glass: a plain body, sized and placed by the projection. The
+   tone is the model's own paint, so the red car in the mirror is the red car
+   that just passed. */
+.drive-mirror__car {
+  position: absolute;
+  width: 1rem;
+  height: 0.5rem;
+  margin-left: -0.5rem;
+  border-radius: 0.16rem;
+  background: #cbd5e1;
+  box-shadow: 0 0 0.3rem rgba(2, 6, 12, 0.75);
+}
+
+.drive-mirror__car[data-tone='silver'] {
+  background: #94a3b8;
+}
+
+.drive-mirror__car[data-tone='slate'] {
+  background: #64748b;
+}
+
+.drive-mirror__car[data-tone='red'] {
+  background: #ef4444;
+}
+
+.drive-mirror__car[data-tone='blue'] {
+  background: #3b82f6;
+}
+
+/* Top centre: the corner panels own the corners and the steering wheel owns
+   the bottom. The cluster sits BELOW the mirror — a speedometer drawn through
+   the glass is two instruments on one another. */
+.drive-windshield__hud {
+  position: absolute;
+  left: 50%;
+  top: 3.9rem;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: min(22rem, 62%);
+  max-width: calc(100% - 3rem);
+  padding: 0.45rem 0.9rem 0.5rem;
+  box-sizing: border-box;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  border-radius: 0.5rem;
+  background: rgba(5, 12, 20, 0.58);
+  box-shadow: 0 0 1.2rem rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-windshield__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0;
+  font-size: 0.72rem;
+}
+
+.drive-windshield__street {
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.drive-windshield__look {
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.drive-windshield__row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.2rem;
+}
+
+.drive-windshield__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.drive-windshield__cell--compass {
+  flex: 1;
+}
+
+.drive-windshield__label {
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(186, 230, 253, 0.65);
+}
+
+.drive-windshield__value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #e0f2fe;
+  text-shadow: 0 0 0.6rem rgba(56, 189, 248, 0.6);
+}
+
+.drive-windshield__value--small {
+  font-size: 0.85rem;
+  text-shadow: none;
+}
+
+/* The room's ceiling under the live speed: the one number a driver checks
+   against, at the size of a label rather than of a reading. */
+.drive-windshield__ceiling {
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  color: rgba(186, 230, 253, 0.72);
+  text-shadow: none;
+}
+
+/* A compass TAPE: the marks slide two pixels a degree while the degrees under
+   them are the truth, and the fixed centre notch is what is read. */
+.drive-windshield__tape {
+  position: relative;
+  display: block;
+  height: 0.7rem;
+  border-top: 1px solid rgba(125, 211, 252, 0.45);
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(186, 230, 253, 0.7) 0 1px,
+    transparent 1px 1.1rem
+  );
+  background-repeat: repeat-x;
+}
+
+.drive-windshield__tape::after {
+  content: '';
+  position: absolute;
+  top: -0.2rem;
+  left: 50%;
+  width: 1px;
+  height: 0.9rem;
+  background: #fbbf24;
+  box-shadow: 0 0 0.35rem rgba(251, 191, 36, 0.8);
+}
+
+/* The turret's own row: the barrel's bearing, and the scope beside it. */
+.drive-windshield__row--turret {
+  align-items: center;
+  margin-top: 0.15rem;
+  padding-top: 0.28rem;
+  border-top: 1px solid rgba(125, 211, 252, 0.18);
+}
+
+.drive-windshield__cell--radar {
+  align-items: flex-end;
+  margin-left: auto;
+}
+
+/* A scope, not a map: the car is its centre, its nose is up, and the rings are
+   fractions of the turret's own reach. */
+.drive-windshield__scope {
+  position: relative;
+  display: block;
+  width: 3.1rem;
+  height: 3.1rem;
+  margin-top: 0.1rem;
+  overflow: hidden;
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, rgba(8, 47, 73, 0.55), rgba(2, 6, 23, 0.78));
+  box-shadow: inset 0 0 0.6rem rgba(56, 189, 248, 0.28);
+}
+
+.drive-windshield__ring {
+  position: absolute;
+  inset: 32%;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  border-radius: 50%;
+}
+
+.drive-windshield__ring::after {
+  content: '';
+  position: absolute;
+  inset: -66%;
+  border: 1px solid rgba(125, 211, 252, 0.14);
+  border-radius: 50%;
+}
+
+/* The sweep is decoration with a job: a scope that is still reads as a picture
+   of nothing, and one that turns reads as a radar that is looking. */
+.drive-windshield__sweep {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 50%;
+  height: 1px;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.7), transparent);
+  animation: drive-windshield-sweep 2.6s linear infinite;
+}
+
+@keyframes drive-windshield-sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-windshield__sweep {
+    animation: none;
+  }
+}
+
+.drive-windshield__blip {
+  position: absolute;
+  width: 0.3rem;
+  height: 0.3rem;
+  margin: -0.15rem 0 0 -0.15rem;
+  border-radius: 50%;
+  background: #7dd3fc;
+  box-shadow: 0 0 0.35rem rgba(125, 211, 252, 0.9);
+}
+
+/* Inside the gun's reach: a contact that can be painted this tick. */
+.drive-windshield__blip--near {
+  background: #e0f2fe;
+  box-shadow: 0 0 0.45rem rgba(224, 242, 254, 1);
+}
+
+.drive-windshield__blip--foe {
+  background: #fb923c;
+  box-shadow: 0 0 0.4rem rgba(251, 146, 60, 0.95);
+}
+
+/* The room's own lock: the contact the barrel is tracking, ringed so a driver
+   can see what the turret is about to shoot at. */
+.drive-windshield__blip--hot {
+  width: 0.42rem;
+  height: 0.42rem;
+  margin: -0.21rem 0 0 -0.21rem;
+  background: #f87171;
+  outline: 1px solid rgba(248, 113, 113, 0.85);
+  outline-offset: 1px;
+  box-shadow: 0 0 0.5rem rgba(248, 113, 113, 1);
+}
+
+/* The car itself: a nose-up wedge at the scope's centre. */
+.drive-windshield__nose {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -0.2rem 0 0 -0.18rem;
+  border-left: 0.18rem solid transparent;
+  border-right: 0.18rem solid transparent;
+  border-bottom: 0.42rem solid #fbbf24;
+}
+
+/* The key legend, at the size of a label: the wheel shows the steering and the
+   speedo the speed, so this only names the keys that draw nothing. */
+.drive-windshield__controls {
+  margin: 0;
+  font-size: 0.58rem;
+  letter-spacing: 0.05em;
+  line-height: 1.4;
+  color: rgba(186, 230, 253, 0.55);
+}
+
+/* The battle assistant: the one part of the glass that talks back. The scope
+   already draws where a contact is; this says what it IS, which way to look
+   and how high — and turns amber, orange or red when the answer matters now. */
+.drive-windshield__assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  margin-top: 0.15rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(125, 211, 252, 0.2);
+}
+
+.drive-windshield__assistant-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.drive-windshield__assistant-title {
+  font-size: 0.55rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+
+.drive-windshield__assistant-paint {
+  font-size: 0.55rem;
+  letter-spacing: 0.04em;
+  color: rgba(186, 230, 253, 0.75);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.drive-windshield__assistant-alert {
+  margin: 0;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fde68a;
+}
+
+.drive-windshield__assistant-alert[data-assistant-alert='incoming'] {
+  color: #fca5a5;
+  text-shadow: 0 0 0.45rem rgba(248, 113, 113, 0.7);
+}
+
+.drive-windshield__assistant-alert[data-assistant-alert='collision'] {
+  color: #fdba74;
+  text-shadow: 0 0 0.4rem rgba(251, 146, 60, 0.55);
+}
+
+.drive-windshield__assistant-alert[data-assistant-alert='hit'] {
+  color: #86efac;
+  text-shadow: 0 0 0.4rem rgba(134, 239, 172, 0.5);
+}
+
+.drive-windshield__assistant-alert[data-assistant-alert='contact'] {
+  color: #7dd3fc;
+}
+
+.drive-windshield__assistant-contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drive-windshield__assistant-contacts li {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto auto auto;
+  gap: 0.35rem;
+  align-items: baseline;
+  font-size: 0.55rem;
+  line-height: 1.25;
+  color: rgba(224, 242, 254, 0.82);
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-windshield__assistant-kind {
+  color: #7dd3fc;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.drive-windshield__assistant-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #e0f2fe;
+}
+
+.drive-windshield__assistant-bearing,
+.drive-windshield__assistant-elevation,
+.drive-windshield__assistant-range {
+  color: rgba(186, 230, 253, 0.68);
+  white-space: nowrap;
+}
+
+.drive-windshield__assistant-elevation {
+  min-width: 2.1rem;
+  text-align: right;
+}
+
+.drive-windshield__assistant-range {
+  min-width: 2.4rem;
+  text-align: right;
+}
+
+/* The locked contact is the one the room's radar is about to shoot at. */
+.drive-windshield__assistant-contact--hot .drive-windshield__assistant-kind,
+.drive-windshield__assistant-contact--hot .drive-windshield__assistant-name {
+  color: #fca5a5;
+}
+
+.drive-windshield__assistant-contact--foe .drive-windshield__assistant-kind {
+  color: #fb923c;
+}
+
+.drive-windshield__assistant-empty {
+  margin: 0;
+  font-size: 0.55rem;
+  letter-spacing: 0.04em;
+  color: rgba(186, 230, 253, 0.48);
+}
+
+/* The lake's ship is outside the car radar's ring but inside her own guns'.
+   Her line says both, so a ship 400 m away is not mistaken for a contact a
+   38 m paintball can reach. */
+.drive-windshield__assistant-ship {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.4rem;
+  margin: 0.08rem 0 0;
+  padding-top: 0.18rem;
+  border-top: 1px dashed rgba(251, 146, 60, 0.28);
+  font-size: 0.55rem;
+  line-height: 1.25;
+  color: rgba(224, 242, 254, 0.82);
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-windshield__assistant-ship .drive-windshield__assistant-kind {
+  color: #fb923c;
+}
+
+.drive-windshield__assistant-detail {
+  margin-left: auto;
+  color: rgba(251, 146, 60, 0.82);
+  white-space: nowrap;
+}
+
+/* The same callout for a screen reader. The glass is decorative, so the live
+   line lives outside it; muting the voice does not silence the page's status. */
+.drive-assistant-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Below this the tier narrow enough that the corner panels reach the middle:
+   the cluster drops to the cowl, where the wheel sits behind it. */
+@media (max-width: 860px) {
+  /* The bearing in degrees is the first thing to go: the clock and the range
+     are what a driver acts on, and the scope still draws the exact angle. */
+  .drive-windshield__assistant-contacts li {
+    grid-template-columns: 3.2rem minmax(0, 1fr) auto auto;
+  }
+
+  .drive-windshield__assistant-bearing {
+    display: none;
+  }
+
+  .drive-windshield__hud {
+    top: auto;
+    bottom: 1.1rem;
+    width: min(19rem, calc(100% - 2rem));
+  }
+}
+
+/* The plan view: the next blocks from above, turned so the car faces up, and
+   a legend naming the kinds of place its dots are. It is a picture, never a
+   control — the D-pad steers, not the inset. */
+.drive-overhead {
+  position: absolute;
+  z-index: 3;
+  top: 0.6rem;
+  right: 0.7rem;
+  width: 10.5rem;
+  padding: 0.3rem;
+  box-sizing: border-box;
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  border-radius: 0.6rem;
+  background: rgba(7, 11, 18, 0.62);
+  pointer-events: none;
+}
+
+.drive-overhead__map {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 0.45rem;
+}
+
+.drive-overhead__legend {
+  list-style: none;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  font-size: 0.62rem;
+  line-height: 1.35;
+  color: #cbd5e1;
+}
+
+.drive-overhead__legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.drive-overhead__swatch {
+  flex: 0 0 auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(7, 11, 18, 0.7);
+}
+
+.drive-overhead__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-overhead__count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: #94a3b8;
+}
+
+/* The roam sentence over the stage, because an immersive drive hides the
+   panel that used to carry it. */
+.drive-stage__note {
+  position: absolute;
+  z-index: 3;
+  left: 0.7rem;
+  bottom: 0.7rem;
+  margin: 0;
+  max-width: min(28rem, calc(100% - 1.4rem));
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.4rem;
+  background: rgba(7, 11, 18, 0.72);
+  color: #e2e8f0;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+/* The street's provenance: a one-line chip that opens into the sentence.
+   A paragraph of map-service bookkeeping sat over the bonnet for the whole
+   drive (499x63 px), so it is a press now, and the chip is what stays. */
+.drive-stage__note--provenance {
+  pointer-events: auto;
+  cursor: pointer;
+  max-width: min(22rem, calc(100% - 1.4rem));
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font: inherit;
+  font-size: 0.72rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drive-stage__note--provenance.drive-stage__note--open {
+  max-width: min(30rem, calc(100% - 1.4rem));
+  white-space: normal;
+}
+
+/* Immersive: the pads own the bottom centre and Stop the bottom right, so the
+   note sits above them rather than under a thumb. */
+.drive-page--immersive .drive-stage__note {
+  left: 0.75rem;
+  bottom: 5.25rem;
+  max-width: min(30rem, calc(100% - 1.5rem));
+}
+
+/* A paint hit is news for a second and a half, so it sits ABOVE the roam
+   sentence rather than replacing it: a drive in progress is not the moment to
+   hide the line that says which street it is on. */
+.drive-stage__note--paint {
+  bottom: 4.3rem;
+  border: 1px solid rgba(236, 72, 153, 0.55);
+  background: rgba(49, 10, 31, 0.82);
+  color: #fbcfe8;
+  font-weight: 600;
+}
+
+.drive-page--immersive .drive-stage__note--paint {
+  bottom: 8.8rem;
+}
+
+/* Being tagged is the opposite news, and it must not wear the colour of a point
+   earned: a driver glancing at the stage reads the tone before the words. */
+.drive-stage__note--tagged {
+  border-color: rgba(248, 113, 113, 0.6);
+  background: rgba(60, 12, 12, 0.84);
+  color: #fecaca;
+}
+
+/* Neither a hit nor a tag: the page explaining why a control did nothing. */
+.drive-stage__note--hint {
+  border-color: rgba(148, 163, 184, 0.7);
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+}
+
+/*
+ * Touch controls: two sticks, one per thumb, over the street.
+ *
+ * The sticks are hidden on a pointer device that is not a finger — a phone
+ * gets them, a desktop with a mouse does not — and they are the same controls
+ * a pad has: left stick steer and pedals, right stick look, Fire between them.
+ */
+.drive-touch {
+  display: none;
+}
+
+.drive-page--immersive .drive-touch {
+  position: absolute;
+  inset: auto 0 1.1rem;
+  z-index: 4;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 1rem calc(0.4rem + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+
+.drive-touch > * {
+  pointer-events: auto;
+}
+
+.drive-stick {
+  position: relative;
+  width: 8rem;
+  height: 8rem;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, rgba(15, 23, 42, 0.55), rgba(2, 6, 12, 0.72));
+  box-shadow: 0 0.4rem 1.4rem rgba(0, 0, 0, 0.35);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drive-stick__ring {
+  position: absolute;
+  inset: 1rem;
+  border: 1px dashed rgba(148, 163, 184, 0.4);
+  border-radius: 50%;
+}
+
+.drive-stick__knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3rem;
+  height: 3rem;
+  margin: -1.5rem 0 0 -1.5rem;
+  border: 1px solid #7dd3fc;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 1rem rgba(56, 189, 248, 0.35);
+  transition: transform 60ms linear;
+}
+
+.drive-stick__label {
+  position: absolute;
+  bottom: -1.15rem;
+  width: 100%;
+  text-align: center;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  color: #cbd5e1;
+}
+
+.drive-touch__fire {
+  width: 4.25rem;
+  height: 4.25rem;
+  margin-bottom: 1.3rem;
+  border: 2px solid #ef4444;
+  border-radius: 50%;
+  background: rgba(127, 29, 29, 0.8);
+  color: #fecaca;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.drive-touch__fire--on {
+  background: rgba(239, 68, 68, 0.55);
+}
+
+.drive-touch__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 1.3rem;
+}
+
+.drive-touch__actions .drive-touch__fire {
+  margin-bottom: 0;
+}
+
+.drive-touch__lift {
+  min-width: 5rem;
+  height: 2.75rem;
+  padding: 0 0.6rem;
+  border: 1.5px solid #38bdf8;
+  border-radius: 1.4rem;
+  background: rgba(15, 23, 42, 0.82);
+  color: #e0f2fe;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drive-touch__lift--on {
+  background: rgba(56, 189, 248, 0.45);
+}
+
+@media (pointer: coarse) {
+  .drive-page--immersive .drive-touch {
+    display: flex;
+  }
+
+  /* The sticks own the bottom corners; the action row and the notes step
+     above them rather than under a thumb. */
+  .drive-page--immersive .drive-actions {
+    bottom: 10rem;
+  }
+
+  .drive-page--immersive .drive-stage__note {
+    bottom: 9.8rem;
+  }
+
+  .drive-page--immersive .drive-stage__note--paint {
+    bottom: 13.4rem;
+  }
+}
+
+/* Keyboard and controller settings: one list, two devices. */
+.drive-controls__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.6rem 0 0.2rem;
+}
+
+.drive-controls__tabs [aria-selected='true'] {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.22);
+}
+
+.drive-controls__list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.drive-controls__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.drive-controls__what {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.82rem;
+}
+
+.drive-controls__what small {
+  font-size: 0.71rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.drive-bind {
+  min-width: 5.5rem;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.45rem;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.drive-bind--waiting {
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.drive-controls__map {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.drive-controls__ghost {
+  font-size: 0.7rem;
+  color: #38bdf8;
+}
+
+.drive-controls__map-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.drive-controls__undo {
+  font: inherit;
+  font-size: 0.75rem;
+  color: #bae6fd;
+  background: transparent;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  border-radius: 0.4rem;
+  padding: 0.3rem 0.5rem;
+  cursor: pointer;
+}
+
+.drive-controls__map .drive-controls__what small {
+  display: block;
+  max-width: 22rem;
+}
+
+.drive-controls__select {
+  flex: none;
+  font: inherit;
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 0.4rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.drive-controls__select:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.drive-controls__foot {
+  display: flex;
+  margin-top: 0.8rem;
+}
+
+.drive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+/* The spoken battle assistant: a press, a question, and the room's answer. */
+.drive-radio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+}
+
+.drive-radio__heard {
+  flex-basis: 100%;
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.7rem;
+  text-align: right;
+}
+
+.drive-radio__answer {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  border-radius: 0.4rem;
+  background: rgba(7, 11, 18, 0.88);
+  color: #e0f2fe;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  text-align: left;
+}
+
+/* On a phone the answer is spoken and the pads own the bottom of the screen;
+   a transcript over a thumb is worse than none. */
+@media (max-width: 700px) {
+  .drive-radio__heard,
+  .drive-radio__answer,
+  .drive-radio__model {
+    display: none;
+  }
+}
+
+/* The model download, once it is started by a join: a line rather than a bar,
+   because it is a fact about a press that has not happened yet. */
+.drive-radio__model {
+  flex-basis: 100%;
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.7rem;
+  text-align: right;
+}
+
+/* The battle coach: the shell's own model, asked about the street on screen.
+   It wraps onto its own line under the other presses, because a question and
+   an answer are wider than a button. */
+.drive-coach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  flex-basis: 100%;
+  max-width: min(46rem, calc(100vw - 2rem));
+  margin-top: 0.2rem;
+}
+
+.drive-coach__prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.drive-coach__prompt {
+  font-size: 0.72rem;
+}
+
+.drive-coach__ask {
+  display: flex;
+  flex: 1 1 18rem;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.drive-coach__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  border-radius: 0.4rem;
+  background: rgba(7, 11, 18, 0.88);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+}
+
+.drive-coach__answer,
+.drive-coach__error {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.4rem;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.drive-coach__answer {
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  background: rgba(7, 11, 18, 0.88);
+  color: #e0f2fe;
+}
+
+.drive-coach__error {
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  background: rgba(69, 10, 10, 0.8);
+  color: #fecaca;
+}
+
+/* On a phone the answer is spoken and the pads own the bottom of the screen. */
+@media (max-width: 700px) {
+  .drive-coach__answer {
+    display: none;
+  }
+}
+
+/* A recording is a state, not a press: the button wears the dot while it runs. */
+.drive-record[aria-pressed='true'] {
+  border-color: rgba(248, 113, 113, 0.8);
+  color: #fecaca;
+}
+
+.drive-controller {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid rgba(74, 222, 128, 0.6);
+  border-radius: 999px;
+  background: rgba(20, 83, 45, 0.72);
+  color: #dcfce7;
+  font-size: 0.78rem;
+}
+
+.drive-controller--off {
+  border-color: rgba(148, 163, 184, 0.5);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+}
+
+/* The police: the chip, and the strobe on the glass.
+   A cruiser's own chip rather than the collision one, because being pursued is
+   not a crash and the two must be readable at once. */
+.drive-hud__police {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fca5a5;
+  text-shadow: 0 0 0.4rem rgba(248, 113, 113, 0.5);
+}
+
+.drive-hud__police[data-police='pulled'] {
+  color: #93c5fd;
+  text-shadow: 0 0 0.4rem rgba(96, 165, 250, 0.55);
+}
+
+/* A bot on the scoreboard says so: an opponent that reads as a person is a
+   lie about who is in the room. */
+.drive-scoreboard__bot,
+.drive-victory__bot {
+  margin-left: 0.25rem;
+  padding: 0 0.25rem;
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  border-radius: 0.25rem;
+  color: #94a3b8;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+/* A police car in the mirror: the roof bar, strobing. */
+.drive-mirror__car[data-police='1'] {
+  background: linear-gradient(90deg, #f87171 0 32%, #e2e8f0 32% 68%, #60a5fa 68%);
+  animation: drive-mirror-strobe 260ms steps(1, end) infinite alternate;
+}
+
+@keyframes drive-mirror-strobe {
+  from {
+    box-shadow: 0 0 0.45rem rgba(248, 113, 113, 0.95);
+  }
+
+  to {
+    box-shadow: 0 0 0.45rem rgba(96, 165, 250, 0.95);
+  }
+}
+
+@media (max-width: 700px) {
+  .drive-head {
+    flex-direction: column;
+  }
+
+  .drive-field,
+  .drive-field input {
+    width: 100%;
+  }
+
+  .drive-field input {
+    min-width: 0;
+  }
+
+  .drive-stage {
+    height: clamp(12rem, 42vh, 22rem);
+  }
+
+  .drive-page--immersive .drive-stage {
+    height: auto;
+  }
+
+  .drive-page--immersive .drive-actions {
+    right: 0.5rem;
+    bottom: 5.25rem;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * A phone is a play surface, not a smaller desktop: the HUD keeps the numbers
+ * a driver acts on and gives up the bookkeeping, the gamepad chip and the
+ * record button have no thumb to serve, and the plan view loses its legend.
+ * Measured 2026-12-11 at 390x844: the speed, the mileage, the scale chip, the
+ * join card, the provenance note, the gamepad chip, Record and the sticks were
+ * all in the same 300 px of screen.
+ * ------------------------------------------------------------------------- */
+@media (max-width: 700px) {
+  .drive-hud {
+    top: 0.4rem;
+    left: 0.4rem;
+    max-width: 58vw;
+    padding: 0.25rem 0.4rem;
+  }
+
+  .drive-hud__speed {
+    font-size: 1.1rem;
+  }
+
+  .drive-hud__mileage,
+  .drive-hud__limit,
+  .drive-hud__scale,
+  .drive-hud__places,
+  .drive-hud__landscape,
+  .drive-hud__traffic-note,
+  .drive-hud__shot,
+  .drive-hud__weather,
+  .drive-hud__grip {
+    display: none;
+  }
+
+  .drive-overhead__legend {
+    display: none;
+  }
+
+  /* The room is one Menu press away on a phone; a join card over the street
+     is not worth the top third of a 390 px screen. */
+  .drive-page--immersive .drive-multiplayer-join--compact {
+    display: none;
+  }
+
+  .drive-stage__note {
+    max-height: 3.6em;
+    overflow: hidden;
+  }
+}
+
+@media (pointer: coarse) {
+  /* A gamepad chip on a phone is advice nobody can take. */
+  .drive-controller--off {
+    display: none;
+  }
+
+  /* A recording is a desktop's errand, and the button sat on the note. */
+  .drive-record {
+    display: none;
+  }
+
+  /* Above the sticks and the note, not under a thumb. */
+  .drive-page--immersive .drive-actions {
+    bottom: 15rem;
+  }
+}
+
+/* The one press that leaves the grid, while the car is still on it. */
+.drive-hud__go {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #86efac;
+}
+
+/* A phone has no room for the windscreen cluster: the sticks and Fire sit on
+   top of it, and the HUD already carries the speed and the street. The glass
+   and the wheel stay; the duplicated readout goes. */
+@media (max-width: 700px) {
+  .drive-windshield__hud {
+    display: none;
+  }
+
+  /* The open provenance sentence ends in an ellipsis instead of being cut
+     mid-word by the height clamp. */
+  .drive-stage__note--provenance.drive-stage__note--open {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    max-height: 3.2em;
+    white-space: normal;
+  }
+}
+
+/* The plan view owns the top-right corner of a phone; the two bookkeeping
+   lines that ran under it are the ones a driver can live without. */
+@media (max-width: 700px) {
+  .drive-hud__traffic,
+  .drive-hud__map-size {
+    display: none;
+  }
+}

@@ -1,0 +1,411 @@
+/* The grocery shelf. Colours come from tokens the shell already carries, so this
+   page reads the same in the light and dark themes and on a TV at 10 feet. */
+.grocery {
+  padding: 1rem clamp(0.75rem, 2vw, 2rem) 2rem;
+  max-width: 1100px;
+}
+
+.grocery__head h2 {
+  margin: 0 0 0.25rem;
+}
+
+.grocery__sub {
+  margin: 0 0 1rem;
+  opacity: 0.75;
+  max-width: 70ch;
+}
+
+.grocery__card {
+  border: 1px solid currentColor;
+  border-top-width: 1px;
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.grocery__card h3 {
+  margin: 0 0 0.5rem;
+}
+
+.grocery__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.grocery__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 10rem;
+}
+
+.grocery__field--wide {
+  flex: 1 1 18rem;
+}
+
+.grocery__field span {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.grocery__hint,
+.grocery__note {
+  opacity: 0.75;
+  font-size: 0.9rem;
+  max-width: 80ch;
+}
+
+.grocery__error {
+  color: #b3261e;
+  font-size: 0.9rem;
+  max-width: 80ch;
+}
+
+.grocery__stores {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.grocery__store {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.6rem 0.75rem;
+  min-height: 2.75rem;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.grocery__store--on {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.grocery__store-name {
+  font-weight: 600;
+}
+
+.grocery__store-meta {
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.grocery__chosen {
+  margin: 0 0 1rem;
+}
+
+/* The background pass: when it ran, and the one control that owns it. */
+.grocery__watch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.grocery__watch .grocery__note {
+  flex: 1 1 22rem;
+  margin: 0;
+}
+
+.grocery__export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.grocery__export-row .grocery__hint {
+  flex: 1 1 22rem;
+  margin: 0;
+}
+
+.grocery__deals--on {
+  outline: 2px solid currentColor;
+}
+
+/* The products bought often: what it is, when, and the shape of its price. */
+.grocery__frequent {
+  list-style: none;
+  margin: 0.5rem 0 0.75rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.grocery__frequent-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.grocery__trend {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  opacity: 0.75;
+}
+
+/* A trend is a shape, not a chart: bars are the prices in order, so a rise is
+   visible at 10 feet without a legend. */
+.grocery__spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 1.1rem;
+}
+
+.grocery__spark i {
+  display: block;
+  width: 4px;
+  min-height: 3px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+.grocery__shelf {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.grocery__item {
+  display: flex;
+  /* A pressed row's product page opens UNDER that row, so the row has to be
+     able to take a second line — see .grocery__detail. */
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.grocery__item--offer {
+  border-color: color-mix(in srgb, #1a7f37 55%, transparent);
+}
+
+/* The shelf's own picture, on the row that names the product: a box of cereal
+   is recognised faster than its name is read, and the store already sent the
+   image with the price. Contained rather than cropped — a cropped pack hides
+   the size, which is the one thing a shelf row is compared on. */
+.grocery__thumb {
+  width: 3.25rem;
+  height: 3.25rem;
+  flex: 0 0 auto;
+  align-self: center;
+  object-fit: contain;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.grocery__item-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.grocery__brand {
+  font-weight: 600;
+}
+
+.grocery__desc {
+  min-width: 0;
+}
+
+.grocery__where,
+.grocery__stock {
+  font-size: 0.82rem;
+  opacity: 0.7;
+}
+
+.grocery__item-price {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.grocery__promo {
+  font-weight: 700;
+  color: #1a7f37;
+}
+
+.grocery__regular {
+  opacity: 0.7;
+}
+
+.grocery__stock--out {
+  color: #b3261e;
+  opacity: 1;
+}
+
+@media (max-width: 640px) {
+  .grocery__item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.3rem;
+  }
+
+  .grocery__item-price {
+    justify-content: flex-start;
+  }
+}
+
+/* One product's own page, opened from a deal row: the picture beside its facts,
+   then the label's claims, allergens, nutrition panel and ingredients. */
+.grocery__detail {
+  /* The panel belongs to the row it was opened from: full width on the row's
+     second line, not after the whole list (a watched dozen made a person
+     scroll to the foot of the page to see the picture they just asked for). */
+  flex: 1 1 100%;
+  margin-top: 0.6rem;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, currentColor 3%, transparent);
+}
+
+.grocery__detail-head {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+}
+
+.grocery__detail-shot {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  flex: 0 0 auto;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+/* The gallery: every angle the store kept, as its own press — the front shot
+   says nothing about the back of a box or the size of a pack. */
+.grocery__price-history {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.grocery__price-history ul {
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grocery__price-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.15rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.grocery__detail-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grocery__detail-thumb {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.1rem;
+  border-radius: 0.35rem;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  cursor: pointer;
+}
+
+.grocery__detail-thumb[aria-pressed='true'] {
+  border-color: currentColor;
+  outline: 2px solid currentColor;
+}
+
+.grocery__detail-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.grocery__detail-facts {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.grocery__detail-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.grocery__detail-page {
+  align-self: flex-start;
+  margin-top: 0.35rem;
+}
+
+.grocery__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.6rem 0 0;
+}
+
+.grocery__chip {
+  font-size: 0.76rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.grocery__nutrients {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.2rem 1rem;
+  font-size: 0.85rem;
+}
+
+.grocery__nutrients li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.grocery__detail-ingredients {
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+}

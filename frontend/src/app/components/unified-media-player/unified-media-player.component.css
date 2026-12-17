@@ -1,0 +1,36 @@
+.unified-media-player {
+  padding: 2rem;
+  background: #181c24;
+  color: #fff;
+  min-height: 100vh;
+}
+.unified-media-player h1 {
+  font-size: 2.5rem;
+  margin-bottom: 2rem;
+}
+.media-sections {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+}
+
+/* The Articles section embeds the full 3-pane RSS reader (fixed 256px sidebar
+   + 340px articles columns). Inside a half-width grid cell those fixed columns
+   leave the articles pane ~0px wide, so the channel header renders invisible.
+   Let this one section span the full grid width once the viewport is wide
+   enough to open the reader's sidebar (matches subscriptions' 1100px breakpoint). */
+@media (min-width: 1100px) {
+  .media-sections section:has(app-subscriptions) {
+    grid-column: 1 / -1;
+  }
+}
+.media-sections section {
+  background: #23283a;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.12);
+}
+.media-sections h2 {
+  font-size: 1.4rem;
+  margin-bottom: 1rem;
+}

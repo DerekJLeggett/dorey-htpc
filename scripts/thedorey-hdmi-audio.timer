@@ -1,0 +1,18 @@
+# Keeps the audio output on the display that is actually attached.
+#
+# A TV can be plugged in (or powered off) at any moment; PipeWire does not
+# re-pick the default sink when a higher-priority one appears, so a 15 s tick
+# is what makes "sound comes out of the TV when the TV is on" true without a
+# desktop session to do it. The script is idempotent, so a tick where nothing
+# changed costs one `pactl list cards`.
+
+[Unit]
+Description=Keep the audio output on the connected display
+
+[Timer]
+OnBootSec=10s
+OnUnitActiveSec=15s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

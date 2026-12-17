@@ -1,0 +1,145 @@
+:host {
+  display: block;
+  /* The shell's bar height, measured at runtime (--app-header-height). Used
+     for the reader's HEIGHT only: `main.app-content` already clears the fixed
+     bar, so padding the host by the same amount again put the feed list a
+     whole header down the page (measured 175px at 412px). */
+  --subscriptions-header-offset: calc(var(--app-header-height, 3.5rem) + 0.5rem);
+  --subscriptions-page-gap: 1rem;
+  min-height: 100dvh;
+  padding: 0 var(--subscriptions-page-gap) var(--subscriptions-page-gap);
+  box-sizing: border-box;
+  background: #e5e7eb;
+}
+
+/* ═══════════════════════════════════════════════
+   3-PANE RSS READER LAYOUT
+═══════════════════════════════════════════════ */
+.rss-reader {
+  display: grid;
+  /* Two panes: the feed sidebar and the article list, which takes ALL the
+     remaining width. (The old third reader column was dropped when reading
+     moved into the expandable cards; keeping its 1fr track left half the
+     page blank.) */
+  grid-template-columns: clamp(230px, 16vw, 320px) minmax(0, 1fr);
+  height: calc(100dvh - var(--subscriptions-header-offset) - var(--subscriptions-page-gap));
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 32px rgba(0,0,0,0.1);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', sans-serif;
+  background: #f0f2f5;
+}
+
+/* ── SIDEBAR ──────────────────────────────────── */
+.feeds-sidebar {
+  display: flex;
+  flex-direction: column;
+  background: #111827;
+  overflow: hidden;
+  min-height: 0;
+  border-right: 1px solid rgba(255,255,255,0.06);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 1rem 1rem 0.75rem;
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+  flex-shrink: 0;
+}
+.brand-icon {
+  width: 26px;
+  height: 26px;
+  background: #4f46e5;
+  color: #fff;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+.sidebar-brand h1 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+/* ── ARTICLES PANE ────────────────────────────── */
+.articles-pane {
+  display: flex;
+  flex-direction: column;
+  background: #f0f2f5;
+  overflow: hidden;
+  min-height: 0;
+  min-width: 0;
+}
+.articles-header {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #ffffff;
+  flex-shrink: 0;
+}
+.channel-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.channel-name {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Shared Empty State ───────────────────────── */
+.pane-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 0.4rem;
+  color: #94a3b8;
+  padding: 2rem;
+  text-align: center;
+}
+.empty-illo { font-size: 2.75rem; margin-bottom: 0.5rem; opacity: 0.35; }
+.pane-empty h3, .pane-empty .pane-empty__title { font-size: 0.95rem; font-weight: 600; margin: 0; color: #475569; }
+.pane-empty p  { font-size: 0.8rem; margin: 0; color: #4b5563; max-width: 240px; }
+
+/* ── Responsive ──────────────────────────────── */
+@media (max-width: 1100px) {
+  :host {
+    --subscriptions-page-gap: 0.75rem;
+  }
+
+  .rss-reader { grid-template-columns: 240px minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+  :host {
+    /* Phones wrap the bar onto a second compact row; the measured height in
+       --app-header-height already accounts for that, so no manual offset. */
+    --subscriptions-page-gap: 0;
+    padding-bottom: 0;
+  }
+
+  .rss-reader { grid-template-columns: 1fr; border-radius: 0; }
+  .feeds-sidebar { display: none; }
+  .articles-pane.hidden-mobile { display: none; }
+}
+

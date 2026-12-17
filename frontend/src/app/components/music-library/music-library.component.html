@@ -1,0 +1,371 @@
+<section class="ml-page" aria-label="Music library">
+  <!-- One song's own "what is this song about" panel, opened from its ROW: the
+       now-playing panel only offers it for the song already playing, which left
+       every other recorded song without the option. -->
+  <ng-template #aboutPanel let-track>
+    <li class="ml-about-panel" aria-label="About this song">
+      @if (aboutBusy()) {
+        <p class="ml-bio">Reading this song's lyrics and asking the local model…</p>
+      } @else if (aboutLyrics(); as sl) {
+        @if (sl.state === 'done') {
+          <p class="ml-bio ml-song-about" data-testid="row-song-summary">
+            <strong class="ml-song-about__label">What this song is about</strong>
+            {{ sl.summary }}
+          </p>
+        } @else if (sl.state === 'none') {
+          <p class="ml-bio">{{ sl.error || 'No lyrics detected (instrumental or unclear audio).' }}</p>
+        }
+      } @else {
+        <p class="ml-bio">
+          The shell reads a song's lyrics from its own recording and asks the local model what it is about.
+        </p>
+      }
+      <button type="button" class="ml-scan" [disabled]="aboutBusy()" (click)="analyseAbout(track)">
+        {{ aboutBusy() ? 'Reading the lyrics…'
+          : aboutLyrics()?.state === 'done' ? 'Read this song again'
+          : aboutLyrics()?.state === 'failed' ? 'Try the analysis again'
+          : 'What is this song about?' }}
+      </button>
+      @if (aboutNote()) {
+        <p class="ml-bio" role="status">{{ aboutNote() }}</p>
+      }
+    </li>
+  </ng-template>
+  <header class="ml-head">
+    <div class="ml-head__text">
+      <h2 class="ml-h2">Music</h2>
+      <p class="ml-sub">
+        @if (tracks().length) {
+          {{ tracks().length }} song{{ tracks().length === 1 ? '' : 's' }} ·
+          {{ artistCount() }} artist{{ artistCount() === 1 ? '' : 's' }} ·
+          {{ totalMinutes() }} min
+        } @else {
+          Songs cut out of your radio listening
+        }
+      </p>
+    </div>
+    <div class="ml-actions">
+      <input class="ml-search" type="search" placeholder="Search songs, artists, stations"
+        [value]="search()" (input)="search.set($any($event.target).value)"
+        aria-label="Search the music library" />
+      <button type="button" class="ml-scan" (click)="scan()" [disabled]="scanning()">
+        {{ scanning() ? 'Scanning…' : 'Scan radio captures' }}
+      </button>
+      @if (!lanClient) {
+        <button type="button" class="ml-scan ml-organize" (click)="organizePreviewRun()" [disabled]="organizing()">
+          Organize library
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (organizePreview(); as pv) {
+    <section class="ml-organize-panel" aria-label="Library cleanup preview">
+      <p>
+        <strong>{{ organizeCount() }}</strong> to clean up:
+        {{ pv.commercials.length }} commercial(s), {{ pv.duplicates.length }} duplicate(s),
+        {{ pv.missing.length }} missing file(s).
+      </p>
+      <ul>
+        @for (it of pv.commercials; track it.id) {
+          <li>🚫 {{ it.artist }} — {{ it.title }} <small>({{ it.reason }})</small></li>
+        }
+        @for (it of pv.duplicates; track it.id) {
+          <li>♻️ {{ it.artist }} — {{ it.title }} <small>({{ it.reason }})</small></li>
+        }
+        @for (it of pv.missing; track it.id) {
+          <li>❓ {{ it.artist }} — {{ it.title }} <small>({{ it.reason }})</small></li>
+        }
+      </ul>
+      <button type="button" class="ml-scan" (click)="organizeApply()" [disabled]="organizing()">Remove them</button>
+      <button type="button" class="ml-scan" (click)="organizeCancel()">Cancel</button>
+    </section>
+  }
+
+  @if (scanNote()) {
+    <p class="ml-note" role="status">{{ scanNote() }}</p>
+  }
+  @if (error()) {
+    <p class="ml-error" role="alert">{{ error() }}</p>
+  }
+
+  <nav class="ml-tabs" aria-label="Music views">
+    <button type="button" class="ml-tab" [class.ml-tab--on]="view() === 'library'" (click)="view.set('library')">Artists</button>
+    <button type="button" class="ml-tab" [class.ml-tab--on]="view() === 'playlists'" (click)="view.set('playlists')">
+      Playlists ({{ favoriteIds().size }} ♥)
+    </button>
+  </nav>
+
+  @if (view() === 'playlists') {
+    @if (openPlaylist(); as pl) {
+      <button type="button" class="ml-back" (click)="openPlaylistId.set(null)">← All playlists</button>
+      <h3 class="ml-h3">{{ pl.id === 'favorites' ? '♥ ' : '' }}{{ pl.name }}</h3>
+      @if (!playlistTracks(pl).length) {
+        <p class="ml-empty">No songs yet — use ♥ or “＋” on any song to add it.</p>
+      }
+      <ul class="ml-list">
+        @for (track of playlistTracks(pl); track track.id) {
+          <li class="ml-row" [class.ml-row--active]="activeId() === track.id">
+            <button type="button" class="ml-play" (click)="playFrom(pl, track)"
+              [attr.aria-label]="'Play ' + track.title">
+              <span aria-hidden="true">{{ activeId() === track.id && playing() ? '⏸' : '▶' }}</span>
+            </button>
+            <span class="ml-main">
+              <span class="ml-title">{{ track.title }}</span>
+              @if (track.adTag) {
+                <span class="ml-ad-tag" title="A broadcast ad tag the station used for an ad break — not a song">ad break</span>
+              }
+              <span class="ml-artist">{{ track.artist || 'Unknown artist' }}@if (track.album) { · {{ track.album }}}</span>
+            </span>
+            <span class="ml-duration">{{ formatDuration(track.durationSeconds) }}</span>
+            <button type="button" class="ml-icon ml-about" (click)="toggleAbout(track)"
+              [attr.aria-expanded]="aboutFor() === track.id"
+              [attr.aria-label]="'What is this song about — ' + track.title"
+              title="What is this song about?">?</button>
+            <button type="button" class="ml-icon" (click)="removeFromPlaylist(pl, track)"
+              [attr.aria-label]="'Remove ' + track.title + ' from ' + pl.name">✕</button>
+          </li>
+          @if (aboutFor() === track.id) {
+            <ng-container *ngTemplateOutlet="aboutPanel; context: { $implicit: track }" />
+          }
+        }
+      </ul>
+    } @else {
+      <form class="ml-newpl" (submit)="$event.preventDefault(); createPlaylist()">
+        <input type="text" maxlength="80" placeholder="New playlist name" aria-label="New playlist name"
+          [value]="newPlaylistName()" (input)="newPlaylistName.set($any($event.target).value)" />
+        <button type="submit" class="ml-scan" [disabled]="!newPlaylistName().trim()">Create playlist</button>
+      </form>
+      <ul class="ml-playlists">
+        @for (pl of playlists(); track pl.id) {
+          <li class="ml-playlist">
+            <button type="button" class="ml-playlist__open" (click)="openPlaylistId.set(pl.id)">
+              <span class="ml-playlist__name">{{ pl.id === 'favorites' ? '♥ ' : '' }}{{ pl.name }}</span>
+              <span class="ml-playlist__meta">{{ playlistTracks(pl).length }} song{{ playlistTracks(pl).length === 1 ? '' : 's' }}</span>
+            </button>
+            @if (pl.id !== 'favorites') {
+              <button type="button" class="ml-icon" (click)="deletePlaylist(pl)"
+                [attr.aria-label]="'Delete playlist ' + pl.name">🗑</button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  } @else if (loading()) {
+    <p class="ml-empty">Reading the library…</p>
+  } @else if (!tracks().length) {
+    <div class="ml-empty ml-empty--panel">
+      <p class="ml-empty__title">No songs yet.</p>
+      <p>
+        A radio recording becomes music when the station says what it is playing:
+      </p>
+      <ul class="ml-empty__list">
+        <li><strong>Internet streams</strong> that send <em>Artist - Title</em> in their stream metadata are cut as you listen — each song lands here when the next one is announced, and no recording is kept.</li>
+        <li><strong>HD Radio</strong> (the tuner's HD subchannels) announces title and artist too — record a station for a while and every song in the capture is cut out and tagged.</li>
+        <li>Analog FM carries no usable metadata, so those captures stay whole in the recordings library.</li>
+      </ul>
+      @if (shellless) {
+        <p class="ml-empty__hint shellless-note">
+          Songs are cut out of the box's own radio captures, so a page with no app behind it has
+          none to list.
+        </p>
+      } @else {
+        <p class="ml-empty__hint">
+          Press <strong>Scan radio captures</strong> to re-read what is already on disk.
+        </p>
+      }
+    </div>
+  } @else if (!filtered().length) {
+    <p class="ml-empty">No song matches “{{ search() }}”.</p>
+  } @else if (shownArtist(); as artist) {
+    <button type="button" class="ml-back" (click)="back()">← All artists</button>
+    <h3 class="ml-h3">{{ artist.name }}</h3>
+    @for (album of artist.albums; track album.name) {
+      <header class="ml-album">
+        @if (albumArtwork(album); as art) {
+          <img [proxiedArtwork]="art" [alt]="album.name + ' album cover'" class="ml-album__cover" />
+        } @else {
+          <span class="ml-album__cover ml-album__cover--empty" aria-hidden="true">♫</span>
+        }
+        <h4 class="ml-album__name">{{ album.name }}</h4>
+        <span class="ml-album__count">{{ album.tracks.length }} song{{ album.tracks.length === 1 ? '' : 's' }}</span>
+      </header>
+      <ul class="ml-list">
+        @for (track of album.tracks; track track.id) {
+          <li class="ml-row" [class.ml-row--active]="activeId() === track.id">
+            <button type="button" class="ml-play" (click)="playFromArtist(track)"
+              [attr.aria-label]="'Play ' + track.title + ' by ' + (track.artist || 'an unknown artist')">
+              <span aria-hidden="true">{{ activeId() === track.id && playing() ? '⏸' : '▶' }}</span>
+            </button>
+            <span class="ml-main">
+              <span class="ml-title">{{ track.title }}</span>
+              @if (track.adTag) {
+                <span class="ml-ad-tag" title="A broadcast ad tag the station used for an ad break — not a song">ad break</span>
+              }
+              <span class="ml-artist">{{ track.artist || 'Unknown artist' }}</span>
+            </span>
+            @if (track.station) {
+              <span class="ml-station" [title]="'Recorded from ' + track.station">{{ track.station }}</span>
+            }
+            @if (captureLabel(track); as source) {
+              <span
+                class="ml-source"
+                [title]="'Cut out of the radio recording ' + source"
+              >recorded</span>
+            }
+            @if (track.heardCount > 1) {
+              <span class="ml-heard" [title]="'Heard ' + track.heardCount + ' times'">×{{ track.heardCount }}</span>
+            }
+            <span class="ml-duration">{{ formatDuration(track.durationSeconds) }}</span>
+            <span class="ml-date" [title]="'First recorded into the library'">{{ formatHeard(track.firstHeardMs) }}</span>
+            <button type="button" class="ml-icon ml-about" (click)="toggleAbout(track)"
+              [attr.aria-expanded]="aboutFor() === track.id"
+              [attr.aria-label]="'What is this song about — ' + track.title"
+              title="What is this song about?">?</button>
+            <button type="button" class="ml-icon ml-fav" [class.ml-fav--on]="favoriteIds().has(track.id)"
+              (click)="toggleFavorite(track)" [attr.aria-pressed]="favoriteIds().has(track.id)"
+              [attr.aria-label]="(favoriteIds().has(track.id) ? 'Remove ' : 'Add ') + track.title + ' favorites'">
+              {{ favoriteIds().has(track.id) ? '♥' : '♡' }}
+            </button>
+            <button type="button" class="ml-icon" (click)="togglePicker(track)"
+              [attr.aria-expanded]="pickerFor() === track.id"
+              [attr.aria-label]="'Add ' + track.title + ' to a playlist'">＋</button>
+          </li>
+          @if (pickerFor() === track.id) {
+            <li class="ml-picker" aria-label="Add to playlist">
+              @for (pl of playlists(); track pl.id) {
+                @if (pl.id !== 'favorites') {
+                  <label class="ml-picker__row">
+                    <input type="checkbox" [checked]="isInPlaylist(pl, track)" (change)="togglePlaylistMember(pl, track)" />
+                    {{ pl.name }}
+                  </label>
+                }
+              }
+              <form class="ml-newpl" (submit)="$event.preventDefault(); createPlaylist(track)">
+                <input type="text" maxlength="80" placeholder="New playlist…" aria-label="New playlist name"
+                  [value]="newPlaylistName()" (input)="newPlaylistName.set($any($event.target).value)" />
+                <button type="submit" class="ml-scan" [disabled]="!newPlaylistName().trim()">Create &amp; add</button>
+              </form>
+            </li>
+          }
+          @if (aboutFor() === track.id) {
+            <ng-container *ngTemplateOutlet="aboutPanel; context: { $implicit: track }" />
+          }
+        }
+      </ul>
+    }
+  } @else {
+    <ul class="ml-artists">
+      @for (g of groups(); track g.key) {
+        <li>
+          <button type="button" class="ml-artist-card" (click)="openArtist(g)">
+            @if (artistArtwork(g); as art) {
+              <img [proxiedArtwork]="art" [alt]="g.name + ' artwork'" class="ml-artist-card__cover" />
+            } @else {
+              <span class="ml-artist-card__cover ml-artist-card__cover--empty" aria-hidden="true">♫</span>
+            }
+            <span class="ml-artist-card__name">{{ g.name }}</span>
+            <span class="ml-artist-card__meta">
+              {{ g.albums.length }} album{{ g.albums.length === 1 ? '' : 's' }} ·
+              {{ g.trackCount }} song{{ g.trackCount === 1 ? '' : 's' }}
+            </span>
+          </button>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (playbackUrl()) {
+    <div class="ml-now" #nowPanel tabindex="0" role="region" aria-label="Now playing"
+      title="Click to play or pause — Left/Right to rewind or fast-forward">
+      <div class="ml-now__art">
+        @if (info()?.songArtwork; as art) {
+          <img [proxiedArtwork]="art" alt="Album artwork" class="ml-now__cover" />
+        }
+        @if (info()?.artistImage; as photo) {
+          <img [proxiedArtwork]="photo" alt="Artist photo" class="ml-now__artist" />
+        }
+      </div>
+      <div class="ml-now__body">
+        <h3 class="ml-h3">{{ nowPlaying()?.title }}</h3>
+        <p class="ml-sub">
+          {{ nowPlaying()?.artist || 'Unknown artist' }}@if (nowPlaying()?.album || info()?.album) { · {{ nowPlaying()?.album || info()?.album }}}
+        </p>
+        @if (audioEl(); as el) {
+          <app-equalizer [audioElement]="el" />
+        }
+        @if (info()?.bio) {
+          <p class="ml-bio">{{ info()?.bio }}
+            @if (info()?.wikiUrl) { <a [href]="info()!.wikiUrl" target="_blank" rel="noopener">Wikipedia</a> }
+          </p>
+        }
+        @if (storedLyrics(); as sl) {
+          @if (sl.state === 'done') {
+            <p class="ml-bio ml-song-about" data-testid="song-summary">
+              <strong class="ml-song-about__label">What this song is about</strong>
+              {{ sl.summary }}
+            </p>
+          } @else if (sl.state === 'none') {
+            <!-- Usually "no lyrics detected". The shell also parks a row here when
+                 it is not a song at all (a broadcast ad tag), and its own sentence
+                 is the honest one: claiming an ad has no lyrics reads as a
+                 failed transcript. -->
+            <p class="ml-bio" data-testid="song-no-lyrics">{{ sl.error || 'No lyrics detected (instrumental or unclear audio).' }}</p>
+          }
+        }
+        <!-- The worker reads one song per five-minute pass, which looked like
+             nothing happening at all from here: a song with no summary yet and
+             one analysed hours later drew the same panel. This pays for THIS
+             song now. -->
+        <button type="button" class="ml-song-about__btn" data-testid="song-analyse"
+          [disabled]="lyricsBusy() || !nowPlaying()" (click)="analyseSong(nowPlaying())">
+          {{ lyricsBusy() ? 'Reading the lyrics…'
+            : storedLyrics()?.state === 'done' ? 'Read this song again'
+            : storedLyrics()?.state === 'failed' ? 'Try the analysis again'
+            : 'What is this song about?' }}
+        </button>
+        @if (lyricsNote()) {
+          <p class="ml-bio" role="status">{{ lyricsNote() }}</p>
+        }
+        @if (!lyrics().length && storedLyrics()?.lyrics) {
+          <div class="ml-lyrics" aria-label="Lyrics (auto-transcribed)">
+            <p class="ml-bio">Auto-transcribed — may contain errors.</p>
+            @for (line of storedLyrics()!.lyrics.split('\n'); track $index) {
+              <p class="ml-lyric">{{ line || ' ' }}</p>
+            }
+          </div>
+        }
+        @if (lyrics().length) {
+          <div class="ml-lyrics" aria-label="Lyrics">
+            @for (line of lyrics(); track $index) {
+              <p class="ml-lyric" [class.ml-lyric--on]="$index === lyricIndex()">{{ line.text || ' ' }}</p>
+            }
+          </div>
+        }
+      </div>
+    </div>
+    <div class="ml-player" role="region" aria-label="Music player">
+      <button type="button" class="ml-close" (click)="step(-1)" aria-label="Previous song">⏮</button>
+      <div class="ml-player__info">
+        <span class="ml-player__title">{{ nowPlaying()?.title ?? 'Song' }}</span>
+        <span class="ml-player__artist">
+          {{ nowPlaying()?.artist || 'Unknown artist' }}@if (nowPlaying()?.station) { · {{ nowPlaying()?.station }}}
+        </span>
+      </div>
+      <audio #player class="ml-audio" controls autoplay [src]="playbackUrl()!"
+        (loadedmetadata)="onPlaybackState(player)"
+        (play)="onPlaybackState(player)"
+        (pause)="onPlaybackState(player)"
+        (timeupdate)="onTimeUpdate(player)"
+        (ended)="onEnded(player)"></audio>
+      <button type="button" class="ml-close" (click)="step(1)" aria-label="Next song">⏭</button>
+      <button type="button" class="ml-close" (click)="stop()" aria-label="Close the player">✕</button>
+    </div>
+    <!-- The SAME transport gestures as every video player: click the
+         now-playing panel to pause/play, Left/Right to rewind/scan. Inline, so
+         the library's lists keep their own arrow navigation. -->
+    <app-video-controls [video]="audioEl()" [headless]="true" [inline]="true"
+      [clickTarget]="nowPanel" [showClose]="false"
+      label="Music playback controls"></app-video-controls>
+  }
+</section>

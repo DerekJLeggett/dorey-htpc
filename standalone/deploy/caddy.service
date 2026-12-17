@@ -1,0 +1,28 @@
+[Unit]
+# TLS in front of the drive. Installed by `node deploy.mjs` only when
+# SITE_ADDRESS names a host that resolves to the box, because a certificate is
+# only obtainable for a name.
+Description=Caddy (TLS in front of the drive)
+Documentation=https://caddyserver.com/docs/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=caddy
+Group=caddy
+# SITE_ADDRESS, written by the deploy script.
+EnvironmentFile=/etc/caddy/site.env
+# Certificates and the ACME account, outside the home directory.
+Environment=XDG_DATA_HOME=/var/lib/caddy
+ExecStart=/usr/local/bin/caddy run --environ --config /etc/caddy/Caddyfile
+ExecReload=/usr/local/bin/caddy reload --config /etc/caddy/Caddyfile --force
+TimeoutStopSec=5s
+LimitNOFILE=1048576
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

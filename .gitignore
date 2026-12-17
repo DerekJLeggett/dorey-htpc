@@ -1,0 +1,121 @@
+HELP.md
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### Tauri sidecar staging artifacts (scripts/stage-windows-sidecars.sh) ###
+frontend/src-tauri/binaries/
+windows-sidecars.tar.gz
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### Credentials & Secrets ###
+**/application.properties
+**/application-*.properties
+# Committed test-profile properties (test-only values, no secrets) so CI
+# suites boot without gitignored local config.
+!**/src/test/resources/application-test.properties
+test.properties
+local.properties
+*.env
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+### Image & Media Cache ###
+image-cache/
+*.mmdb
+GeoLite2-*/
+
+### Logs ###
+*.log
+eve.json
+suricata/eve.json
+
+### Test Results ###
+test-results/
+playwright-report/
+screenshots/
+
+### Script runtime files ###
+.update_iptv_epg.lock
+.update_iptv_epg.pid
+sigint-out/
+
+### Node modules (frontend) ###
+node_modules/
+frontend/node_modules/
+frontend/.angular/
+frontend/dist/
+
+### Python ###
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+### Upstream data clones (separate repos, never commit) ###
+/epg/
+/iptv
+/awesome-iptv/
+/database/
+/internet-radio-streams/
+
+### Local data & backups ###
+/db-backups/
+/backups/
+.db-backup-passphrase
+db-backup-passphrase
+target/
+podcastindex_feeds.db
+
+### Local runtime state ###
+.loop-results/
+logs/
+*.tgz
+
+### Tauri native shell ###
+frontend/src-tauri/target/
+frontend/src-tauri/gen/schemas/
+
+
+### Java build noise ###
+hs_err_pid*.log
+replay_pid*.log
+/epg
+
+# tauri-vnc container: staged deb (copied in by scripts/build-tauri-vnc-deb.sh)
+docker/tauri-vnc/*.deb
+lineup-out/

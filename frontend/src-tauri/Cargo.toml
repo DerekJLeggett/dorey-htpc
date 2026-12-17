@@ -1,0 +1,169 @@
+[package]
+name = "thedorey"
+version = "0.2.1018"
+description = "TheDorey — IPTV, radio, podcasts and RSS client for the thedorey stack"
+authors = ["TheDorey contributors <maintainer@example.com>"]
+license = "MIT"
+edition = "2021"
+# Two binaries share this crate, so a bare `cargo run` has to be told which one
+# to start: `tauri dev` runs exactly that, and without this key it dies with
+# "could not determine which binary to run" and never opens a window.
+default-run = "thedorey"
+
+# Rust library shared by desktop and mobile targets; main.rs (desktop) and
+# the generated Android/iOS shells both call the same run() entry point.
+[lib]
+name = "thedorey_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# Two binaries, one backend. `thedorey` is the shell a person uses (WebKitGTK
+# or WebView2 plus a tray); `thedorey-server` is the same app on Tauri's no-op
+# runtime — no webview, no display, no GTK main loop, no Xvfb — serving the UI
+# and the IPC bridge to browsers on the LAN (systemd/thedorey-headless.service).
+# They are separate builds because the runtime is a compile-time choice: a
+# binary that links wry needs WebKit, and one that does not must not.
+[[bin]]
+name = "thedorey"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "thedorey-server"
+path = "src/bin/server.rs"
+required-features = ["server"]
+
+[features]
+default = ["desktop"]
+# HTTPS for the LAN gateway. OFF by default on purpose: it pulls tiny_http's
+# own rustls (0.20, beside reqwest's) and ring, which needs perl on the Windows
+# leg the pre-push gate compiles. Only the SERVER deb enables it
+# (scripts/build-server-deb.sh) - a headless/kiosk box is the one whose pages a
+# phone opens, and a phone opens its microphone ONLY on a secure origin.
+lan-tls = ["tiny_http/ssl-rustls"]
+# The desktop/kiosk shell: WebKitGTK (or WebView2) and a status-notifier tray.
+# This is exactly the feature set the desktop app has always been built with;
+# `tauri`'s own defaults are spelled out here so the server build can omit them.
+desktop = [
+    "tauri/wry",
+    "tauri/tray-icon",
+    "tauri/common-controls-v6",
+    "tauri/x11",
+    "tauri/dbus",
+]
+# The headless service: everything above, minus the window. `tauri/test` is the
+# crate feature that exposes Tauri's MockRuntime — a full Runtime (windows,
+# events, IPC, plugins) whose every call is a no-op. The LAN gateway keeps
+# dispatching through a (fake) webview object, so plugin commands
+# (plugin:http|fetch, plugin:fs|, plugin:sql|) behave identically; nothing is
+# ever rendered, so nothing needs a display.
+server = ["tauri/test"]
+# Production asset embedding. `tauri build` passes this itself; the server's
+# build script must pass it too, or generate_context! takes the `dev` path and
+# points at devUrl instead of embedding ../dist.
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `unstable` is for the in-app browser: one window with TWO child webviews
+# (our bar + the third-party page), which needs Window::add_child /
+# WebviewBuilder. The ACL in capabilities/ is what keeps the remote page
+# without IPC — see in_app_browser.rs.
+# default-features = false + the [features] block above: `wry` (the webview) and
+# the tray are the ONLY things the server build drops, so the two builds share
+# one source tree instead of one drifting copy each.
+tauri = { version = "2", default-features = false, features = [
+    "protocol-asset",
+    "image-png",
+    "unstable",
+    "compression",
+    "dynamic-acl",
+] }
+tauri-plugin-fs = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+# SD login password hashing (the grabber's sha1-hex convention).
+sha1 = "0.10"
+# MCP host (rmcp) runs on tokio: child-process transport needs process +
+# io-util, the client loop needs time; macros/rt-multi-thread are for the
+# async unit tests that exercise the agent loop without a model.
+tokio = { version = "1", default-features = false, features = [
+    "rt",
+    "rt-multi-thread",
+    "process",
+    "io-util",
+    "sync",
+    "time",
+    "macros",
+    "net",
+] }
+# Official Model Context Protocol SDK. CLIENT for third-party local stdio
+# servers, plus the SERVER transport for the app's own built-in server
+# (mcp_server.rs, run by the binary itself with --mcp-server).
+rmcp = { version = "3.5", default-features = false, features = [
+    "client",
+    "server",
+    "transport-child-process",
+    "transport-io",
+] }
+# GTK on Linux (rfd). Kept in BOTH builds: the capability files name
+# `dialog:default`, and tauri-build resolves those per crate, not per feature
+# set — an optional dependency makes the server build fail at build-script time
+# ("Permission dialog:default not found"). Linking is not the cost that matters
+# here (tauri's own menu crate already pulls gtk); a headless box simply never
+# opens a picker.
+tauri-plugin-dialog = "2"
+tauri-plugin-http = { version = "2", default-features = false, features = [
+    "rustls-tls",
+    "http2",
+    "charset",
+    "system-proxy",
+] } # no "cookies": the plugin's default ON cookie jar persists 3rd-party
+     # tracking ids (Pluto stitcherDeviceId) to app_cache_dir/.cookies and
+     # re-sends them on every media fetch. Streams identify via URL params.
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+tauri-plugin-shell = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+# External links: the webview cannot open a real browser tab, so
+# `open_external_url` hands the URL to the OS opener (already in the lock as
+# tauri-plugin-shell's transitive dep).
+open = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Bundled IPTV catalog (gzip snapshot) + streaming XMLTV guide parsing.
+flate2 = "1"
+# PDF text, for the car shopper: a CARFAX report or a window sticker a person
+# attached is the only place a car's real spec, owner history and options live,
+# and the vision model cannot read a PDF. `pdf-extract` is pure Rust (no
+# poppler, no ghostscript) and handles Chrome's subset fonts and ToUnicode
+# CMaps, which a hand-rolled `Tj` scanner does not.
+pdf-extract = "0.8"
+quick-xml = "0.42"
+base64 = "0.22"
+percent-encoding = "2"
+tiny_http = "0.12"
+tokio-tungstenite = "0.26"
+futures-util = "0.3"
+tauri-plugin-updater = "2.12.0"
+tauri-plugin-process = "2.3.1"
+# Streaming media proxy for the LAN web gateway (lan_server.rs /__lan/proxy):
+# reuses the rustls stack tauri-plugin-http already compiles.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip"] }
+
+# Native DVB tuning (kernel ioctls) — Linux only (see native_tuner.rs).
+# cargo resolves target cfgs itself, so this cannot use the tauri-build
+# `mobile` alias; harmless to link on Android shells.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[profile.release]
+# Thin LTO instead of fat: fat LTO forces a single-threaded whole-program
+# pass over the final crate that made even no-op-change rebuilds take 10+
+# minutes. Thin LTO builds in ~5 min (fits a normal command/CI window) at
+# the cost of a larger binary — measured 2026-09-22: deb 7.1 → 15.2 MB.
+# Codegen-units stays at the default so codegen can parallelize.
+lto = "thin"
+opt-level = "s"
+strip = true

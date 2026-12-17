@@ -1,0 +1,136 @@
+/**
+ * hls.js fragment loader that re-anchors segment requests onto the live
+ * playlist's own directory.
+ *
+ * The shell serves tuner media through Tauri's asset protocol, whose
+ * playlist URL must be fully percent-encoded (`asset://localhost/%2Fhome%2F…`;
+ * the LAN gateway's `/__lan/asset/<encoded>` twin has the same shape). The
+ * handler percent-decodes the path exactly once, so resolving a segment's
+ * relative name ("seg000.ts") against that encoded URL drops the directory —
+ * every fragment asks for `/seg000.ts` and dies with 403/404 while the tuner
+ * demods happily. Anchoring every fragment request onto the playlist
+ * directory (`…/live/<id>/seg000.ts`) fixes the shell webview AND the LAN
+ * browser with one loader.
+ *
+ * Implemented as a custom fLoader rather than a LEVEL_LOADED URL rewrite: an
+ * infinite live stream keeps appending fragments, and a one-shot rewrite
+ * silently stopped covering them (playback died after a few seconds). A
+ * loader transforms every request for the session's whole life, and hls.js's
+ * retry/level machinery stays untouched.
+ *
+ * Call right after construction, before loadSource/attachMedia. The anchored
+ * loader extends the loader the instance is already configured with
+ * (`hls.config.loader`), so Tauri-shell instances keep their plugin routing
+ * (TauriHttpLoader) and its asset-protocol → webview-XHR fallback.
+ */
+import Hls, {
+  type FragmentLoaderContext,
+  type HlsConfig,
+  type Loader,
+  type LoaderCallbacks,
+  type LoaderConfiguration,
+} from 'hls.js';
+
+/** Testable seam: constructor of the loader the anchored loader delegates to. */
+type FragmentLoaderCtor = new (
+  config: HlsConfig,
+) => Loader<FragmentLoaderContext>;
+
+/**
+ * True when the URL is the shell's asset protocol, in EITHER platform shape:
+ * `asset://localhost/…` (WebKitGTK — Linux/macOS webviews) or
+ * `http://asset.localhost/…` (WebView2 on Windows, where no custom scheme
+ * exists and wry serves the protocol from this fake http host instead; the
+ * Rust commands build the shape the host's webview needs). Callers that key
+ * behavior on "is this a shell-local asset URL?" must accept both — a
+ * startsWith('asset://') check silently skips every Windows URL.
+ */
+export function isAssetProtocolUrl(url: string): boolean {
+  return /^asset:\/\//i.test(url) || /^https?:\/\/asset\.localhost\//i.test(url);
+}
+
+/** True when the playlist URL is the shell's encoded asset shape (either twin). */
+export function isEncodedAssetPlaylist(url: string): boolean {
+  return isAssetProtocolUrl(url) || /\/__lan\/asset\//.test(url);
+}
+
+/**
+ * Install a fragment-anchoring loader on an hls.js instance. Only fragments
+ * are rewritten; the (absolute) playlist itself and any subtitle/alt tracks
+ * keep the instance's default loaders.
+ */
+export function anchorHlsFragments(
+  hls: Hls,
+  playlistUrl: string,
+  baseLoader?: FragmentLoaderCtor,
+): void {
+  // Only encoded-asset playlists need (and survive) this rewrite: their
+  // fragments always arrive as bare names because the encoded path has no
+  // real directory for hls.js to resolve into. A plain http(s) playlist
+  // resolves fragments correctly on its own — anchoring name-only onto its
+  // directory would BREAK subdirectory layouts ("chunks/seg.ts").
+  if (!isEncodedAssetPlaylist(playlistUrl)) {
+    return;
+  }
+  // The encoded playlist path carries the directory separator as an escape
+  // instead of a '/': %2F for Linux/macOS paths, %5C for Windows ones (the
+  // Rust side percent-encodes the backslashes too — a Windows playlist ends
+  // up as http://asset.localhost/C%3A%5CUsers%5C…%5Clive.m3u8). The base
+  // directory therefore ends at whichever escape comes LAST; a plain
+  // (future-safe) slashed path falls back to the last real slash.
+  const encCut = Math.max(
+    playlistUrl.lastIndexOf('%2F'),
+    playlistUrl.lastIndexOf('%5C'),
+  );
+  const plainCut = playlistUrl.lastIndexOf('/');
+  if (encCut < 0 && plainCut <= 0) {
+    return;
+  }
+  const dir =
+    encCut >= 0 ? playlistUrl.slice(0, encCut + 3) : playlistUrl.slice(0, plainCut + 1);
+
+  const base = (baseLoader ??
+    (hls.config.loader as unknown as FragmentLoaderCtor | undefined) ??
+    (Hls.DefaultConfig.loader as unknown as FragmentLoaderCtor));
+  class AnchoredFragLoader extends base {
+    override load(
+      context: FragmentLoaderContext,
+      config: LoaderConfiguration,
+      callbacks: LoaderCallbacks<FragmentLoaderContext>,
+    ): void {
+      // hls.js hands fragments over as bare names, root-relative paths, or
+      // (LAN gateway, server-side rewrite) already-anchored absolute URLs —
+      // /__lan/asset/%2Fhome%2F…%2Fseg000.ts. The anchored form must NOT be
+      // re-anchored (that would nest the directory), so extract the bare
+      // name: everything after the last real slash OR the last encoded
+      // separator (%2F, or %5C on Windows paths — 3 chars), whichever ends
+      // later.
+      const encIdx = Math.max(
+        context.url.lastIndexOf('%2F'),
+        context.url.lastIndexOf('%5C'),
+      );
+      const plainCut = context.url.lastIndexOf('/') + 1;
+      const encCut = encIdx >= 0 ? encIdx + 3 : 0;
+      let name = context.url.slice(Math.max(plainCut, encCut));
+      // Server-anchored names arrive pre-escaped (%2E/%2D — the gateway's
+      // NON_ALPHANUMERIC rewrite). Re-encoding verbatim double-escapes
+      // % → %25, and the gateway's decode-once then looks for a file
+      // literally named "seg000%2Ets" (404 — every hls.js fragment fails on
+      // the LAN). Decode once first: a plain name is unchanged, and a
+      // literal % in a real filename survives encodeURIComponent below.
+      if (name.includes('%')) {
+        try {
+          const decoded = decodeURIComponent(name);
+          if (decoded !== name) {
+            name = decoded;
+          }
+        } catch {
+          // Malformed escape (literal % in a filename) — encode as-is.
+        }
+      }
+      context.url = dir + encodeURIComponent(name);
+      super.load(context, config, callbacks);
+    }
+  }
+  hls.config.fLoader = AnchoredFragLoader as unknown as HlsConfig['fLoader'];
+}

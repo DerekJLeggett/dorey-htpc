@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the My Lineup playback sweep weekly (Monday 05:00)
+
+[Timer]
+OnCalendar=Mon *-*-* 05:00:00
+# A box recording at 05:00 is a box whose sweep waits for it rather than
+# cutting an airing, and a missed run is caught up on the next boot.
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

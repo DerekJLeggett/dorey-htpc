@@ -1,0 +1,110 @@
+<div class="remote-page">
+  <header class="remote-head">
+    <h1>Remote</h1>
+    <p class="remote-note">
+      Presses land on the screen that is showing the app — a kiosk or a desktop
+      session on this network, not this phone. Nothing here plays anything.
+    </p>
+  </header>
+
+  <!-- Starting a game client on the box, from the phone. The app runs on the
+       HOST's screen; this is the press, and the shell's allowlist is what it
+       can name — no program comes from the page. -->
+  @if (apps().length) {
+  <section class="remote-apps" aria-label="Start an app on the box">
+    <h2>Start on the box</h2>
+    <div class="remote-apps__row">
+      @for (app of apps(); track app.id) {
+      <div class="remote-app-pair">
+        <button type="button" class="remote-btn wide remote-app"
+          [disabled]="!app.installed || launching() === app.id"
+          [attr.title]="app.note ?? app.path"
+          (click)="launch(app)">
+          {{ app.installed ? 'Launch ' + app.label : app.label + ' is not installed' }}
+        </button>
+        <!-- The way OUT of a launched client. A kiosk's compositor shows one
+             surface and cannot Alt-Tab, so this press (or /gaming's) is the
+             only close a Steam Link on the TV has. -->
+        @if (app.installed) {
+        <button type="button" class="remote-btn remote-app-close"
+          [disabled]="closing() === app.id"
+          [attr.aria-label]="'Close ' + app.label"
+          [attr.title]="'Close ' + app.label + ' on the box'"
+          (click)="close(app)">✕</button>
+        }
+      </div>
+      }
+    </div>
+  </section>
+  }
+  @if (launched(); as answer) {
+  <p class="remote-status" role="status">{{ answer }}</p>
+  }
+  @if (launchError(); as message) {
+  <p class="remote-error" role="alert">{{ message }}</p>
+  }
+
+  <!-- On the box itself this page is a signpost: nobody types an address into
+       a phone from the sofa, so the screen offers the address as a QR code. -->
+  @if (onThisMachine()) {
+  <section class="remote-qr-card" aria-label="Open this on your phone">
+    <h2>Open this on your phone</h2>
+    @if (remoteUrl(); as url) {
+    <app-remote-qr [url]="url" />
+    <p class="remote-url"><code>{{ url }}</code></p>
+    <p class="remote-note">Point a phone's camera at the code, or type the address above.</p>
+    } @else {
+    <p class="remote-note">
+      No network address yet — this machine has to be on the LAN (the gateway
+      serves this page on port 8780).
+    </p>
+    }
+  </section>
+  }
+
+  <!-- The D-pad. Grid areas rather than DOM order so the four arrows sit where
+       a thumb expects them, and the empty corners stay empty. -->
+  <section class="remote-pad" aria-label="D-pad">
+    <button type="button" class="remote-btn pad up" (click)="press('up')" aria-label="Up">▲</button>
+    <button type="button" class="remote-btn pad left" (click)="press('left')" aria-label="Left">◀</button>
+    <button type="button" class="remote-btn pad ok" (click)="press('enter')" aria-label="OK">OK</button>
+    <button type="button" class="remote-btn pad right" (click)="press('right')" aria-label="Right">▶</button>
+    <button type="button" class="remote-btn pad down" (click)="press('down')" aria-label="Down">▼</button>
+  </section>
+
+  <section class="remote-row" aria-label="Navigation">
+    <button type="button" class="remote-btn wide" (click)="press('back')">Back</button>
+    <button type="button" class="remote-btn wide" (click)="press('play_pause')">Play / Pause</button>
+    <!-- Stop closes the player outright: it is the same MediaStop the video
+         overlay answers, and the only way out of a fullscreen stream is a
+         button. -->
+    <button type="button" class="remote-btn wide" (click)="press('stop')">Stop</button>
+  </section>
+
+  <section class="remote-row" aria-label="Guide and captions">
+    <button type="button" class="remote-btn wide" (click)="press('guide')">Guide</button>
+    <button type="button" class="remote-btn wide" (click)="press('captions')">CC</button>
+  </section>
+
+  <section class="remote-row" aria-label="Volume">
+    <button type="button" class="remote-btn" (click)="press('volume_down')" aria-label="Volume down">Vol −</button>
+    <button type="button" class="remote-btn" (click)="press('volume_up')" aria-label="Volume up">Vol +</button>
+    <button type="button" class="remote-btn" (click)="press('mute')">Mute</button>
+  </section>
+
+  <!-- The one thing a phone is better placed for than the TV: the trip starts
+       where the phone is. This hands the map's own route check to the tab with
+       the traffic panel already open (?az511=1). -->
+  <section class="remote-row" aria-label="Map">
+    <a class="remote-btn remote-map" href="/world?az511=1">🗺 Cameras along my route</a>
+  </section>
+
+  @if (lastAction(); as action) {
+  <p class="remote-status">
+    Sent <strong>{{ action }}</strong> (<code>{{ lastKey() }}</code>)
+  </p>
+  }
+  @if (error(); as message) {
+  <p class="remote-error" role="alert">{{ message }}</p>
+  }
+</div>

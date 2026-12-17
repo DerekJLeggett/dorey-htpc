@@ -1,0 +1,19 @@
+[Unit]
+Description=SIGINT survey: measure the band and diff it against the last pass
+Documentation=file:%h/git/rss/docs/SIGINT.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/git/rss
+# The app's MCP tool `sigint` answers out of THIS directory, so a scheduled
+# survey and a spoken question read the same record. Without it the script
+# defaults to a repo-relative sigint-out/surveys, which the child process
+# (started elsewhere) would never find.
+Environment=SIGINT_DIR=%h/.local/share/com.leggett.thedorey/sigint/surveys
+# A PINNED gain, not automatic: at automatic gain this RTL-SDR's floor sits near
+# full scale, weak carriers cross the threshold both ways and a diff reports
+# churn on a band where nothing was switched on (measured 2026-11-23).
+Environment=SIGINT_GAIN=0
+Environment=SIGINT_RANGE=88M:108M
+Environment=SIGINT_KEEP=168
+ExecStart=%h/git/rss/scripts/sigint-nightly.sh

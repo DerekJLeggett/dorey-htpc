@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Pre-push guard, two layers:
+#
+# 1) "Builds locally, breaks CI": fail when source files exist on disk but
+#    are excluded by .gitignore. A fresh CI checkout contains only tracked
+#    files, so an ignored-but-referenced component (e.g. radio-recordings,
+#    2026-09-12) fails the remote build.
+#
+# 2) Push gate: run the cheap, local, hardware-free checks instead of
+#    waiting for GitHub CI to catch them (this is the AGENTS.md "layered
+#    testing loop" — layer 1 and the compile gates):
+#      - cargo test --lib           (pure logic, seconds, no dongle)
+#      - cargo check for Windows    (cross-platform cfg gate; mirrors the
+#                                    windows-check job, no linking/bundling)
+#      - frontend unit tests        (vitest via ng test --watch=false)
+#      - workflow run: blocks       (bash -n on every .github/workflows script)
+#    Skip with --no-verify; per-layer escape hatches below.
+#
+# Enabled via:  git config core.hooksPath .githooks   (already set on dev boxes)
+#
+# Env overrides:
+#   SKIP_PUSH_TESTS=1        skip layer 2 entirely
+#   SKIP_CARGO_TEST=1        skip cargo test --lib
+#   SKIP_WIN_CHECK=1         skip the Windows-target check
+#   SKIP_NG_TEST=1           skip frontend unit tests
+#   SKIP_PY_TEST=1           skip the script unit tests (python3)
+#   SKIP_WORKFLOW_CHECK=1    skip the workflow shell guard
+
+set -u
+
+cd "$(git rev-parse --show-toplevel)"
+
+# ---------------------------------------------------------------------------
+# Layer 1: ignored-but-present source files
+# ---------------------------------------------------------------------------
+# Only app source trees — runtime output dirs (recordings/, logs/, target/)
+# are legitimately ignored and live outside these paths.
+PATHS="frontend/src"
+
+# Deliberately-untracked secrets (their tracked .template counterparts exist).
+ALLOW_RE='application(-[a-z]+)?\.properties$'
+
+HIDDEN=$(git ls-files --others -i --exclude-standard -- $PATHS | grep -Ev "$ALLOW_RE" || true)
+
+if [ -n "$HIDDEN" ]; then
+  echo "❌ PRE-PUSH BLOCKED: files exist on disk but are excluded by .gitignore:" >&2
+  echo "$HIDDEN" | sed 's/^/    /' >&2
+  echo "" >&2
+  echo "These would be missing from a CI checkout and can break the build." >&2
+  echo "Fix the over-broad ignore pattern, then: git add <files>" >&2
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# Layer 2: fast local checks
+# ---------------------------------------------------------------------------
+if [ "${SKIP_PUSH_TESTS:-0}" = "1" ]; then
+  echo "pre-push: SKIP_PUSH_TESTS=1 — skipping local checks"
+  exit 0
+fi
+
+FAIL=0
+
+# --- Layer 2a: Rust unit tests (pure logic, no dongle) ---------------------
+if [ "${SKIP_CARGO_TEST:-0}" != "1" ] && [ -d frontend/src-tauri ]; then
+  if command -v cargo >/dev/null 2>&1 || [ -f "$HOME/.cargo/env" ]; then
+    # shellcheck disable=SC1091
+    [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+    echo "== pre-push: cargo test --lib (frontend/src-tauri) =="
+    if ! ( cd frontend/src-tauri && cargo test --lib --quiet ); then
+      echo "❌ Rust tests failed — fix or push with --no-verify (deliberately)" >&2
+      FAIL=1
+    fi
+  else
+    echo "pre-push: cargo not found — skipping Rust tests" >&2
+  fi
+fi
+
+# --- Layer 2b: Windows-target compile gate (cfg errors Linux can't see) ----
+# Mirrors the windows-check job in deploy-frontend.yml/desktop-installers.yml.
+# Pure `cargo check --target x86_64-pc-windows-msvc` needs MSVC's lib.exe at
+# link time (cc-rs build scripts) and CANNOT run on a Linux host. cargo-xwin
+# (clang + a downloaded Windows SDK) provides a real local gate:# cargo install cargo-xwin && rustup target add x86_64-pc-windows-msvc
+# Debian/Ubuntu one-time prereqs (LLVM's MSVC-compatible tools):
+#   sudo apt install lld llvm-19
+#   ln -sf /usr/lib/llvm-19/bin/{llvm-lib,llvm-ar,llvm-rc} ~/.local/bin/
+# Without it this layer skips with a note — GitHub's windows-check job stays
+# the backstop for Windows-only compile errors.
+if [ "${SKIP_WIN_CHECK:-0}" != "1" ] && [ -d frontend/src-tauri ]; then
+  if command -v cargo >/dev/null 2>&1 || [ -f "$HOME/.cargo/env" ]; then
+    # shellcheck disable=SC1091
+    [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+    if command -v cargo-xwin >/dev/null 2>&1 || cargo xwin --version >/dev/null 2>&1; then
+      if rustup target list --installed 2>/dev/null | grep -q '^x86_64-pc-windows-msvc$'; then
+        echo "== pre-push: cargo xwin check (x86_64-pc-windows-msvc) =="
+        if ! ( cd frontend/src-tauri && cargo xwin check --quiet --bin thedorey \
+               --target x86_64-pc-windows-msvc ); then
+          echo "❌ Windows-target check failed (cfg-gated code?) — fix or --no-verify" >&2
+          FAIL=1
+        fi
+      else
+        echo "pre-push: windows target not installed — skipping (rustup target add x86_64-pc-windows-msvc)" >&2
+      fi
+    else
+      echo "pre-push: cargo-xwin not installed — skipping windows check (GH windows-check job is the backstop)" >&2
+      echo "          enable locally: cargo install cargo-xwin && rustup target add x86_64-pc-windows-msvc" >&2
+    fi
+  fi
+fi
+
+# --- Layer 2c: frontend unit tests (vitest) --------------------------------
+if [ "${SKIP_NG_TEST:-0}" != "1" ] && [ -f frontend/package.json ] && [ -d frontend/node_modules ]; then
+  echo "== pre-push: ng test --watch=false (frontend) =="
+  if ! ( cd frontend && npx ng test --watch=false ); then
+    echo "❌ frontend unit tests failed — fix or push with --no-verify (deliberately)" >&2
+    FAIL=1
+  fi
+fi
+
+# --- Layer 2d: script unit tests (stdlib, no hardware, no root) ------------
+# `scripts/ir-remote-selftest.py` is the box-side answer to "my remote does
+# nothing", and every branch it decides is a DIFFERENT fix (a group, a remap, a
+# cleared table, a refused card). `scripts/sigint.py` is the same shape for the
+# spectrum: a floor, an emission, a band match, a refused bearing. Neither
+# needs hardware and both run in a second, so they belong in the gate rather
+# than in a bench session. Every `scripts/test_*.py` is run, so a new tool's
+# suite joins by existing instead of by remembering to edit this hook.
+#
+# The interpreter has to ANSWER, not merely exist: a Windows dev box has the
+# Microsoft Store's `python3.exe` shim on PATH, which `command -v` finds and
+# which exits non-zero ("Python was not found; run without arguments to install
+# it from the Microsoft Store"), so every script test read as a failure and the
+# push was rejected on a green tree (bench 2026-11-30). The real interpreter
+# there is the `py` launcher. Probe the candidates by RUNNING one and take the
+# first that works, so this still picks `python3` on Debian and `python` where
+# that is the only name.
+PY_BIN=()
+if [ "${SKIP_PY_TEST:-0}" != "1" ]; then
+  for candidate in "python3" "python" "py -3"; do
+    # shellcheck disable=SC2086
+    if $candidate -c "import sys" >/dev/null 2>&1; then
+      read -r -a PY_BIN <<< "$candidate"
+      break
+    fi
+  done
+fi
+
+if [ "${#PY_BIN[@]}" -gt 0 ]; then
+  echo "pre-push: script tests run with ${PY_BIN[*]}"
+  shopt -s nullglob
+  PY_TESTS=(scripts/test_*.py)
+  shopt -u nullglob
+  for test_file in "${PY_TESTS[@]:-}"; do
+    [ -n "$test_file" ] || continue
+    echo "== pre-push: ${PY_BIN[*]} $test_file =="
+    if ! "${PY_BIN[@]}" "$test_file"; then
+      echo "❌ $test_file failed — fix or --no-verify (deliberately)" >&2
+      FAIL=1
+    fi
+  done
+elif [ "${SKIP_PY_TEST:-0}" != "1" ]; then
+  echo "pre-push: no working python interpreter — skipping script tests (SKIP_PY_TEST=1 to silence)" >&2
+fi
+
+# --- Layer 2e: workflow shell guard ----------------------------------------
+# Every `run:` block in `.github/workflows/` must parse as bash. GitHub parses
+# it only on the runner, inside a job that may already have spent 20 minutes
+# building a .deb, so a missing `fi` there costs a whole deploy. The guard
+# reads the YAML itself (no npm dependency, so it runs before `npm ci`) and
+# hands each block to `bash -n`. Seconds, on every push.
+if [ "${SKIP_WORKFLOW_CHECK:-0}" != "1" ] && [ -f frontend/scripts/check-workflow-shell.mjs ] && [ -d .github/workflows ]; then
+  if command -v node >/dev/null 2>&1; then
+    echo "== pre-push: workflow run: blocks parse as bash =="
+    if ! node frontend/scripts/check-workflow-shell.mjs; then
+      echo "❌ workflow shell guard failed — fix or push with --no-verify (deliberately)" >&2
+      FAIL=1
+    fi
+  else
+    echo "pre-push: node not found — skipping workflow shell guard" >&2
+  fi
+fi
+
+if [ "$FAIL" -ne 0 ]; then
+  echo "" >&2
+  echo "push REJECTED by .githooks/pre-push (see ❌ above)" >&2
+  echo "Escape hatches: --no-verify, or SKIP_PUSH_TESTS=1 / SKIP_WORKFLOW_CHECK=1 / per-layer SKIP_* env" >&2
+fi
+exit "$FAIL"

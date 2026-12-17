@@ -1,0 +1,1454 @@
+@if (!isNative) {
+  <section class="car-page">
+    <div class="car-empty">
+      <h2>Car shopper</h2>
+      <p>The listings come from the desktop app (it holds the Auto.dev key and
+        does the one API call a search costs). A plain browser has no shell to
+        ask.</p>
+    </div>
+  </section>
+} @else {
+  <section class="car-page">
+    <header class="car-head">
+      <div>
+        <h2>Car shopper</h2>
+        <p class="car-sub">
+          Live dealer listings from Auto.dev. Each search is <strong>one</strong>
+          API call &mdash; the free plan is 1,000 a month and this page counts the
+          day for you.
+        </p>
+      </div>
+    </header>
+
+    @if (!keySet) {
+      <div class="car-key">
+        <p>Add your Auto.dev API key (free plan, no card needed). It is stored
+          on this machine and never shown again.</p>
+        <div class="car-key__row">
+          <input type="password" placeholder="Auto.dev API key" [(ngModel)]="keyDraft"
+                 (keyup.enter)="saveKey()" aria-label="Auto.dev API key" />
+          <button type="button" (click)="saveKey()">Save key</button>
+        </div>
+      </div>
+    } @else {
+      <div class="car-key car-key--set">
+        <span>🔑 Key configured</span>
+        <button type="button" class="car-link" (click)="clearKey()">Remove</button>
+      </div>
+    }
+
+    <!-- The PAID vehicle-history key, beside the Auto.dev one on purpose: this
+         is where a person looking at cars already is, and About carries the
+         same setting (every credential-like switch lives there too). With no
+         key nothing is bought — the free decode and the listing's own history
+         line are what the rows use meanwhile. -->
+    <div class="car-key car-key--history">
+      @if (historyKeySet) {
+        <p>Vehicle history key: <strong>set</strong>. A watch buys one NMVTIS
+          report per car it keeps, and “Paid history” on a car buys it now.</p>
+        <div class="car-key__row">
+          <button type="button" (click)="clearHistoryKey()">Remove key</button>
+        </div>
+      } @else {
+        <p>Optional: a <strong>paid</strong> vehicle-history key (VinAudit) buys
+          an NMVTIS report per car — title brands, odometer readings,
+          junk/salvage and theft. About a dollar a report, so nothing is bought
+          without one.</p>
+        <div class="car-key__row">
+          <input type="password" placeholder="VinAudit API key" [(ngModel)]="historyDraft"
+                 (keyup.enter)="saveHistoryKey()" aria-label="Vehicle history API key" />
+          <button type="button" (click)="saveHistoryKey()">Save key</button>
+        </div>
+      }
+      @if (historyNote; as note) {
+        <p class="car-note">{{ note }}</p>
+      }
+    </div>
+
+    <!-- Facebook. The app's OWN credentials (Meta → App settings → Basic) are
+         what make a sign-in possible at all; the account is the person's, and
+         the token stays in the shell (0600 on disk, never in an IPC answer).
+         Marketplace is a HAND-OFF, not an import: no app may read its listings,
+         and the sentence under the button says so instead of implying a queue
+         that will never fill. -->
+    <div class="car-key car-key--facebook" id="car-facebook">
+      @if (!facebookKnown) {
+        <p class="car-note">This build cannot report a Facebook sign-in — the shell has no such command.</p>
+      } @else if (!facebook?.configured) {
+        <p><strong>Facebook</strong> — add the app's ID and secret so the box can
+          sign in. They are the app's, and they stay on this machine.</p>
+        <div class="car-key__row">
+          <input type="text" placeholder="Facebook app ID" [(ngModel)]="facebookDraftId"
+                 aria-label="Facebook app ID" />
+          <input type="password" placeholder="App secret" [(ngModel)]="facebookDraftSecret"
+                 (keyup.enter)="saveFacebookApp()" aria-label="Facebook app secret" />
+          <button type="button" (click)="saveFacebookApp()">Save app</button>
+        </div>
+      } @else if (facebook?.signedIn) {
+        <p class="car-facebook-id">
+          @if (facebook?.account?.pictureUrl; as picture) {
+            <img class="car-facebook-avatar" [proxiedArtwork]="picture" width="40" height="40"
+                 style="border-radius: 50%; vertical-align: middle"
+                 [alt]="facebook?.account?.name || 'Facebook account'" />
+          }
+          <span>🔵 Signed in as <strong>{{ facebook?.account?.name || 'your Facebook account' }}</strong>.</span>
+        </p>
+        <p class="car-note">The token stays on this machine, owner-only, and never travels in an answer a
+          page reads — it has one job: proving the session still works. <strong>Check now</strong> asks
+          Meta, and takes the name, the picture and the expiry from its own reply.</p>
+        <div class="car-key__row">
+          <button type="button" (click)="openMarketplace()">Search Marketplace</button>
+          <button type="button" [disabled]="facebookVerifying" (click)="verifyFacebook()">
+            {{ facebookVerifying ? 'Checking with Facebook…' : 'Check now' }}
+          </button>
+          <button type="button" class="car-link" (click)="signOutFacebook()">Sign out</button>
+        </div>
+      } @else {
+        <p><strong>Facebook</strong> — sign in to carry a Marketplace search into
+          your own browser.</p>
+        @if (facebook?.expired) {
+          <p class="car-note">{{ facebook?.account?.name || 'This account' }} was signed in; that
+            token has expired, and signing in again is one press.</p>
+        }
+        <div class="car-key__row">
+          <button type="button" [disabled]="facebookBusy" (click)="signInFacebook()">
+            {{ facebookBusy ? 'Waiting for the browser…' : 'Sign in with Facebook' }}
+          </button>
+          @if (facebook?.account; as account) {
+            <button type="button" class="car-link" (click)="signOutFacebook()">Forget {{ account.name || 'this account' }}</button>
+          }
+          <button type="button" class="car-link" (click)="clearFacebookApp()">Remove app</button>
+        </div>
+        @if (facebook?.redirectUri; as uri) {
+          <p class="car-note">Register this exact redirect under Facebook Login → Settings:
+            <code>{{ uri }}</code></p>
+        }
+      }
+      @if (facebook?.note; as note) {
+        <p class="car-note">{{ note }}</p>
+      }
+      @if (facebookNote; as note) {
+        <p class="car-note">{{ note }}</p>
+      }
+      @if (facebook?.marketplaceNote; as note) {
+        <p class="car-note">{{ note }}</p>
+      }
+    </div>
+
+    <section class="car-saved">
+      <h3>Kept searches</h3>
+      @if (!savedKnown) {
+        <p class="car-note">This build cannot list kept searches — the shell has no such command.</p>
+      } @else if (saved.length === 0) {
+        <p class="car-note">Nothing kept yet — keeping a search opens it later without spending a lookup.</p>
+      } @else {
+        <ul>
+          @for (row of saved; track row.id) {
+            <li class="car-saved__row" [class.car-saved__row--open]="openedFromSaved === row.id">
+              <button type="button" class="car-link car-saved__open" (click)="openSaved(row)">
+                {{ row.label }}
+              </button>
+              <span class="car-saved__meta">
+                {{ row.listings.length }} {{ row.listings.length === 1 ? 'car' : 'cars' }}
+                · {{ when(row.savedMs) }}
+              </span>
+              <button type="button" class="car-link" (click)="removeSaved(row, $event)">Remove</button>
+            </li>
+          }
+        </ul>
+      }
+      @if (savedNotice) {
+        <p class="car-note">{{ savedNotice }}</p>
+      }
+    </section>
+
+    <form class="car-form" (ngSubmit)="search()">
+      <!-- A dropdown wherever the answer is a CLOSED list, because the names
+           are the API's own vocabulary: a typo in a make costs a paid lookup
+           and a remote on the TV cannot type a car name at all. Where vPIC
+           has no list the field is free text again — a dropdown with one
+           option is not a form. -->
+      <label>Make
+        @if (makes.length) {
+          <select name="make" [(ngModel)]="make" (change)="onMakeChange()">
+            <option value="">Any make</option>
+            @for (name of makes; track name) {
+              <option [value]="name">{{ name }}</option>
+            }
+          </select>
+        } @else {
+          <input name="make" placeholder="Toyota" [(ngModel)]="make"
+                 (change)="onMakeChange()" autocomplete="off" />
+        }
+      </label>
+      <label>Model
+        @if (models.length) {
+          <select name="model" [(ngModel)]="model">
+            <option value="">Any model</option>
+            @for (name of models; track name) {
+              <option [value]="name">{{ name }}</option>
+            }
+          </select>
+        } @else {
+          <input name="model" placeholder="Camry" [(ngModel)]="model" autocomplete="off" />
+        }
+      </label>
+      <label>Year from
+        <select name="yearMin" [(ngModel)]="yearMin" (change)="onMakeChange()">
+          <option [ngValue]="null">Any</option>
+          @for (year of years; track year) {
+            <option [ngValue]="year">{{ year }}</option>
+          }
+        </select>
+      </label>
+      <label>Year to
+        <select name="yearMax" [(ngModel)]="yearMax" (change)="onMakeChange()">
+          <option [ngValue]="null">Any</option>
+          @for (year of years; track year) {
+            <option [ngValue]="year">{{ year }}</option>
+          }
+        </select>
+      </label>
+      <label>Max price
+        <input name="priceMax" type="number" min="0" step="500" placeholder="30000" [(ngModel)]="priceMax" />
+      </label>
+      <label>Max miles
+        <input name="milesMax" type="number" min="0" step="1000" placeholder="60000" [(ngModel)]="milesMax" />
+      </label>
+      <label>State
+        <select name="state" [(ngModel)]="state">
+          <option value="">Any state</option>
+          @for (code of states; track code) {
+            <option [value]="code">{{ code }}</option>
+          }
+        </select>
+      </label>
+      <label>Condition
+        <select name="used" [(ngModel)]="used">
+          <option [ngValue]="true">Used</option>
+          <option [ngValue]="false">New</option>
+          <option [ngValue]="null">Either</option>
+        </select>
+      </label>
+      <!-- The radius is a PAIR: the API centres a distance search on a ZIP, so
+           the mileage alone filters nothing and the note below says so. -->
+      <label>ZIP
+        <input name="zip" placeholder="85032" maxlength="5" inputmode="numeric"
+               [(ngModel)]="zip" autocomplete="off" />
+      </label>
+      <label>Radius
+        <select name="distance" [(ngModel)]="distance">
+          <option [ngValue]="null">Any distance</option>
+          @for (miles of radii; track miles) {
+            <option [ngValue]="miles">{{ miles }} mi</option>
+          }
+        </select>
+      </label>
+      <label>Body style
+        <select name="bodyStyle" [(ngModel)]="bodyStyle">
+          <option value="">Any body</option>
+          @for (style of bodyStyles; track style) {
+            <option [value]="style">{{ style }}</option>
+          }
+        </select>
+      </label>
+      <label>Drivetrain
+        <select name="drivetrain" [(ngModel)]="drivetrain">
+          <option value="">Any drive</option>
+          @for (drive of drivetrains; track drive) {
+            <option [value]="drive">{{ drive }}</option>
+          }
+        </select>
+      </label>
+      <label>Fuel
+        <select name="fuel" [(ngModel)]="fuel">
+          <option value="">Any fuel</option>
+          @for (option of fuels; track option) {
+            <option [value]="option">{{ option }}</option>
+          }
+        </select>
+      </label>
+      <label>Transmission
+        <select name="transmission" [(ngModel)]="transmission">
+          <option value="">Any</option>
+          @for (option of transmissions; track option) {
+            <option [value]="option">{{ option }}</option>
+          }
+        </select>
+      </label>
+      <!-- Equipment rides the trim: the listings API carries no equipment
+           list, so naming the trims that HAVE adaptive cruise / CarPlay /
+           premium seats is the filter that can actually answer it. -->
+      <label>Trim / package
+        <input name="trim" list="car-trims" placeholder="Lariat, Limited"
+               [(ngModel)]="trim" autocomplete="off" />
+        <datalist id="car-trims">
+          @for (guess of trimGuesses; track guess) {
+            <option [value]="guess"></option>
+          }
+        </datalist>
+      </label>
+      <label class="car-check">
+        <input type="checkbox" name="noAccidents" [(ngModel)]="noAccidents" />
+        No accidents reported
+      </label>
+      <button type="submit" class="car-search" [disabled]="loading || !keySet">
+        {{ loading ? 'Searching…' : 'Search' }}
+      </button>
+    </form>
+
+    @if (vpicNote) {
+      <p class="car-note">{{ vpicNote }}</p>
+    }
+    @if (makes.length) {
+      <p class="car-note">
+        The make and model lists come from NHTSA’s vehicle catalogue (vPIC) &mdash;
+        free, and no Auto.dev lookup. Price and mileage are ceilings rather than
+        lists, so those two stay typed. Several trims can be named at once
+        (<em>Lariat, Limited</em> are OR’d). “No accidents reported” is checked
+        against each listing’s OWN history report; a car whose history says
+        nothing is not counted as clean, and neither the API nor this page can
+        see a title brand — the report link on each car is where that is checked.
+      </p>
+    }
+
+    <!-- A watch is the form plus a clock: it spends one lookup every few hours
+         out of the same daily budget this page uses, stores every listing it
+         sees on this machine, and rings the bell when one is new. -->
+    <div class="car-watch-actions">
+      <button type="button" class="car-search" [disabled]="watchBusy || !keySet"
+              (click)="watchThisSearch()">
+        {{ watchBusy ? 'Working…' : 'Watch this search' }}
+      </button>
+      <span class="car-note">
+        A watch keeps looking on its own — one Auto.dev call every few hours — and
+        keeps every car it finds here, so the list works without a lookup and a
+        car that disappears is remembered as gone.
+        @if (zip && !distance) { A radius needs both the ZIP and a distance. }
+      </span>
+    </div>
+
+    <!-- A star belongs to the CAR, so the shortlist is listed across every
+         watch: a list that only appeared inside the one watch that found a car
+         is a shortlist nobody can find. It is drawn from what is already on
+         this machine, so it costs no Auto.dev lookup. -->
+    @if (starredCars.length) {
+      <section class="car-starred">
+        <h3>Starred cars ({{ starredCars.length }})</h3>
+        <ul>
+          @for (row of starredCars; track row.car.listing.vin) {
+            <li class="car-starred__row">
+              <button type="button" class="car-starred__star"
+                      [attr.aria-pressed]="true"
+                      [attr.aria-label]="'Remove ' + row.car.listing.title + ' from the shortlist'"
+                      title="Un-star it — the star is on the car, so it leaves every list"
+                      (click)="unstarStarred(row, $event)">★</button>
+              <strong class="car-starred__title">{{ row.car.listing.title }}</strong>
+              <span class="car-starred__meta">
+                {{ money(row.car.listing.price) }} · {{ miles(row.car.listing.miles) }}
+              </span>
+              <button type="button" class="car-link" [title]="row.watchLabel"
+                      (click)="openStarred(row)">
+                in “{{ row.watchLabel }}”
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    <section class="car-watches">
+      <h3>Watching</h3>
+      @if (!watchesKnown) {
+        <p class="car-note">This build cannot list watches — the shell has no such command.</p>
+      } @else if (watches.length === 0) {
+        <p class="car-note">Nothing watched yet — set the form up and press “Watch this search”.</p>
+      } @else {
+        <ul>
+          @for (row of watches; track row.id) {
+            <li class="car-watch" [class.car-watch--open]="openWatchId === row.id">
+              <button type="button" class="car-link car-watch__open" (click)="openWatched(row)">
+                {{ row.label }}
+              </button>
+              <span class="car-watch__meta">
+                {{ row.listingCount }} kept
+                @if (row.newCount) { · <strong>{{ row.newCount }} new</strong> }
+                @if (!row.enabled) { · paused }
+                · checked {{ seen(row.lastRunMs) }}
+              </span>
+              <span class="car-watch__by">{{ row.queryText }}</span>
+              @if (row.lastError) {
+                <span class="car-error">{{ row.lastError }}</span>
+              }
+              <span class="car-watch__actions">
+                <!-- One page is 20 cars on the free plan, so the shell PAGES:
+                     the same price-sorted list, walked up to this watch's own
+                     ceiling, one paid lookup per page — which is why there is
+                     one press and no depth to pick. -->
+                <button type="button" class="car-link" [disabled]="watchBusy"
+                        title="Walks the price-sorted list up to your ceiling, one lookup per page"
+                        (click)="runWatch(row, $event)">Check now</button>
+                @if (row.listingCount) {
+                  <button type="button" class="car-link" [disabled]="watchBusy"
+                          (click)="reapplyWatch(row, $event)">Re-check kept cars</button>
+                }
+                @if (row.newCount) {
+                  <button type="button" class="car-link" (click)="markWatchSeen(row, $event)">
+                    Mark seen
+                  </button>
+                }
+                <!-- No app may READ Marketplace, so a watch hands its own words
+                     to the browser — make/model/trim/drive/fuel, not the prose. -->
+                <button type="button" class="car-link"
+                        title="Opens Facebook Marketplace with this watch's words, in your signed-in browser"
+                        (click)="openWatchMarketplace(row, $event)">Marketplace</button>
+                <button type="button" class="car-link" (click)="removeWatch(row, $event)">Remove</button>
+              </span>
+              @if (openWatchId === row.id) {
+                @if (watchListings.length === 0) {
+                  <p class="car-note">Nothing stored yet — the first pass fills this in.</p>
+                } @else {
+                  <!-- The shortlist: the person picks two or three cars and the
+                       local model compares EXACTLY those — a pick outside the
+                       set is dropped by the shell, not recommended. -->
+                  <div class="watch-compare">
+                    <span class="watch-table__sub">
+                      {{ compareVins.length }} of 3 picked — choose two or three cars to compare
+                    </span>
+                    <button type="button" class="car-link"
+                            [disabled]="compareBusy || compareVins.length < 2"
+                            (click)="runCompare()">
+                      {{ compareBusy ? 'Comparing them…' : 'Compare these cars (free)' }}
+                    </button>
+                    <!-- One press, the whole column: the shell keeps every
+                         stored car's picture and asks the vision model about
+                         each, one at a time in the background. -->
+                    <button type="button" class="car-link"
+                            [disabled]="visionDrain?.running"
+                            title="Keeps the seller’s picture of every stored car and asks the vision model about each — free, one at a time"
+                            (click)="readEveryPhoto()">
+                      Read every picture (free)
+                    </button>
+                    <!-- The same column without the model: a picture costs no
+                         lookup and no turn, so the whole list fills in one
+                         sweep while the reader watches the count. -->
+                    <button type="button" class="car-link"
+                            [disabled]="photosDrain?.running"
+                            title="Keeps the seller’s picture of every stored car — free, no model turn, pictures only"
+                            (click)="keepEveryPicture()">
+                      {{ photosDrain?.running ? 'Keeping pictures…' : 'Keep every picture (free)' }}
+                    </button>
+                    @if (photosDrain; as sweep) {
+                      <span class="watch-table__sub">{{ photosDrainWords(sweep) }}</span>
+                    }
+                    @if (visionDrain; as drain) {
+                      <span class="watch-table__sub">
+                        {{ visionDrainWords(drain) }}
+                      </span>
+                    }
+                    @if (compareVins.length) {
+                      <button type="button" class="car-link" (click)="clearCompare()">Clear</button>
+                    }
+                    @if (compareError; as why) {
+                      <span class="watch-table__warn">{{ why }}</span>
+                    }
+                  </div>
+                  @if (comparison; as verdict) {
+                    <div class="watch-detail__read watch-compare__result">
+                      <p class="watch-detail__pills">
+                        <span class="car-verdict car-verdict--good">{{ comparedTitle(verdict) }}</span>
+                      </p>
+                      <p>{{ verdict.why }}</p>
+                      @if (verdict.tradeoffs.length) {
+                        <h4>What that choice costs</h4>
+                        <ul>
+                          @for (line of verdict.tradeoffs; track line) {
+                            <li>{{ line }}</li>
+                          }
+                        </ul>
+                      }
+                      <!-- Each car's own facts BESIDE its price: the model
+                           weighed the photo read and the paid history, so the
+                           panel has to show them or its pick reads arbitrary. -->
+                      @for (car of verdict.cars; track car.vin) {
+                        <p class="watch-detail__note">
+                          <strong>{{ car.title }}</strong> — {{ money(car.price) }} · {{ miles(car.miles) }}
+                          @if (car.value) { · value {{ valueWord(car.value.rating) }} }
+                          @if (car.reliability) { · reliability {{ reliabilityWord(car.reliability.rating) }} }
+                        </p>
+                        @if (car.sheet) {
+                          <p class="watch-detail__note">Build sheet: {{ car.sheet }}</p>
+                        }
+                        @if (car.history) {
+                          <p class="watch-detail__note">History: {{ car.history }}</p>
+                        }
+                        @if (car.photo) {
+                          <p class="watch-detail__note">Photo: {{ car.photo }}</p>
+                        }
+                      }
+                      @if (verdict.note) {
+                        <p class="watch-detail__note">{{ verdict.note }}</p>
+                      }
+                      <p class="watch-detail__note">
+                        Compared by {{ verdict.model || 'the local model' }}
+                        {{ seen(verdict.atMs) }}
+                      </p>
+                    </div>
+                  }
+                  <!-- A fact the documents named can SORT the table, because
+                       "put the crew cabs first" is what a reader does with the
+                       column by hand. Nothing is filtered out: the cars that
+                       do NOT say it are the other half of the comparison. -->
+                  @if (factChoices().length) {
+                    <div class="watch-facts">
+                      <label class="watch-facts__pick">
+                        <span>Cars that have</span>
+                        <select [value]="factSort"
+                                (change)="pickFactSort($any($event.target).value)"
+                                aria-label="Sort the table by a fact the documents established">
+                          <!-- Same lesson as the voice picker: `[value]` on the
+                               select lands before @for has built the list, so a
+                               restored choice marked nothing and the box showed
+                               "any fact" while the table was already sorted. -->
+                          <option value="" [selected]="factSort === ''">— any fact —</option>
+                          @for (fact of factChoices(); track fact) {
+                            <option [value]="fact" [selected]="fact === factSort">{{ fact }}</option>
+                          }
+                        </select>
+                      </label>
+                      @if (factSort) {
+                        <span class="watch-facts__count">
+                          {{ factMatches() }} of {{ watchListings.length }} say so
+                          · first in the table
+                        </span>
+                      }
+                    </div>
+                  }
+                  <!-- A FILTER above the table, beside the fact SORTER: the
+                       sorter puts matching cars first and hides nothing, while
+                       this narrows the table to the cars that carry EVERY
+                       chosen option — "a crew cab with a tow package" is a
+                       question only a filter answers. Every value in the panel
+                       is one a loaded car really has, with how many of them do
+                       it, so a choice that would empty the table reads as one
+                       before it is pressed. -->
+                  <!-- A watch's own criteria are fixed when it is created, so
+                       "a crew cab with a tow package" is a question the form
+                       cannot ask. This searches EVERYTHING this machine knows
+                       about each car — the listing's fields, the free VIN
+                       decode, and what the documents, the vision model and the
+                       evidence pass established — so it finds the attributes
+                       the watch was never set up for. No lookup, no model turn:
+                       every word comes from a record already on disk. -->
+                  <div class="watch-filters">
+                    <label class="watch-search">
+                      <span>Find any attribute</span>
+                      <input type="search" [value]="attributeQuery"
+                             list="car-attribute-words"
+                             placeholder="crew cab, tow package, leather…"
+                             aria-label="Find a car by any attribute this machine knows"
+                             (input)="onAttributeQuery($any($event.target).value)" />
+                      <datalist id="car-attribute-words">
+                        @for (word of attributeSuggestions(); track word) {
+                          <option [value]="word"></option>
+                        }
+                      </datalist>
+                    </label>
+                    @if (attributeQuery.trim()) {
+                      <span class="watch-facts__count">
+                        {{ attributeMatchCount() }} of {{ watchListings.length }} match
+                        “{{ attributeQuery.trim() }}”
+                      </span>
+                    }
+                    @if (optionChoices().length) {
+                      <details class="watch-options">
+                        <summary>
+                          Only cars with
+                          @if (selectedOptions.length) {
+                            <span class="watch-options__chosen">· {{ selectedOptions.length }} chosen</span>
+                          } @else {
+                            <span class="watch-options__hint">· {{ optionChoices().length }} options in this list</span>
+                          }
+                        </summary>
+                        <div class="watch-options__panel">
+                          @for (option of optionChoices(); track option.value) {
+                            <label class="watch-options__row">
+                              <input type="checkbox"
+                                     [checked]="isOptionChosen(option.value)"
+                                     (change)="toggleOption(option.value)" />
+                              <span>{{ option.value }}</span>
+                              <span class="watch-options__count">{{ option.count }}</span>
+                            </label>
+                          }
+                          @if (selectedOptions.length) {
+                            <button type="button" class="car-link" (click)="clearOptions()">
+                              Clear the options
+                            </button>
+                          }
+                        </div>
+                      </details>
+                    }
+                    <button type="button" class="watch-favourites"
+                            [class.watch-favourites--on]="favoritesOnly"
+                            [attr.aria-pressed]="favoritesOnly"
+                            [disabled]="!favoriteCount()"
+                            [title]="favoriteCount()
+                              ? 'Show only the cars starred on this machine'
+                              : 'Star a car first — the shell keeps the star, so a later pass cannot lose it'"
+                            (click)="toggleFavoritesOnly()">
+                      ★ Favourites@if (favoriteCount()) { ({{ favoriteCount() }}) }
+                    </button>
+                  </div>
+                  @if (watchListings.length && !watchRows().length) {
+                    <p class="watch-options__empty">
+                      @if (attributeQuery.trim()) {
+                        No car in this list says “{{ attributeQuery.trim() }}”.
+                      } @else if (selectedOptions.length) {
+                        No car in this list has {{ optionWords() }}@if (favoritesOnly) { and a star }.
+                      } @else {
+                        No car in this list is starred yet.
+                      }
+                      <button type="button" class="car-link" (click)="clearFilters()">
+                        Show the whole list
+                      </button>
+                    </p>
+                  }
+                  <!-- One row per car, so a COLUMN compares: the point of a watch
+                       is which of these is worth a drive. -->
+                  <div class="watch-table__wrap">
+                    <table class="watch-table">
+                      <thead>
+                        <tr>
+                          <!-- A star is a column like any other: with a hundred
+                               cars kept, "which of these did I star" is asked
+                               of the whole table, and the first press asks for
+                               the yeses. -->
+                          <th scope="col" class="watch-table__star-col"
+                              [attr.aria-sort]="sortState('favorite')">
+                            <button type="button" class="watch-table__sort watch-table__sort--star"
+                                    [title]="sortTitle('favorite')"
+                                    (click)="toggleSort('favorite')">
+                              ★ <span class="watch-table__arrow">{{ sortMark('favorite') }}</span>
+                            </button>
+                          </th>
+                          <th scope="col">Car</th>
+                          <!-- A header is a CONTROL: "which of these is
+                               cheapest" is a question asked with the column by
+                               hand, and with a hundred cars kept it has to be
+                               one press. The arrow says which way it points;
+                               `aria-sort` says the same to a screen reader. -->
+                          <th scope="col" [attr.aria-sort]="sortState('price')">
+                            <button type="button" class="watch-table__sort"
+                                    [title]="sortTitle('price')"
+                                    (click)="toggleSort('price')">
+                              Price <span class="watch-table__arrow">{{ sortMark('price') }}</span>
+                            </button>
+                          </th>
+                          <th scope="col" [attr.aria-sort]="sortState('miles')">
+                            <button type="button" class="watch-table__sort"
+                                    [title]="sortTitle('miles')"
+                                    (click)="toggleSort('miles')">
+                              Miles <span class="watch-table__arrow">{{ sortMark('miles') }}</span>
+                            </button>
+                          </th>
+                          <!-- What the DOCUMENTS and PICTURES establish. A
+                               listing never says the body style or the
+                               equipment, and "which of these five trucks is a
+                               crew cab" is a COLUMN question. -->
+                          <th scope="col" [attr.aria-sort]="sortState('shape')">
+                            <button type="button" class="watch-table__sort"
+                                    [title]="sortTitle('shape')"
+                                    (click)="toggleSort('shape')">
+                              Shape <span class="watch-table__arrow">{{ sortMark('shape') }}</span>
+                            </button>
+                          </th>
+                          <th scope="col" [attr.aria-sort]="sortState('cab')">
+                            <button type="button" class="watch-table__sort"
+                                    [title]="sortTitle('cab')"
+                                    (click)="toggleSort('cab')">
+                              Cab <span class="watch-table__arrow">{{ sortMark('cab') }}</span>
+                            </button>
+                          </th>
+                          <th scope="col" [attr.aria-sort]="sortState('drive')">
+                            <button type="button" class="watch-table__sort"
+                                    [title]="sortTitle('drive')"
+                                    (click)="toggleSort('drive')">
+                              Drive <span class="watch-table__arrow">{{ sortMark('drive') }}</span>
+                            </button>
+                          </th>
+                          <th scope="col" [attr.aria-sort]="sortState('equipment')">
+                            <button type="button" class="watch-table__sort"
+                                    [title]="sortTitle('equipment')"
+                                    (click)="toggleSort('equipment')">
+                              Equipment <span class="watch-table__arrow">{{ sortMark('equipment') }}</span>
+                            </button>
+                          </th>
+                          <!-- Two verbs in one column: the model's read of the
+                               profile and of the seller's picture are the same
+                               question ("what does this machine think of the
+                               car itself?"), and each answers in two words. -->
+                          <th scope="col">Read</th>
+                          <th scope="col" [attr.aria-sort]="sortState('history')">
+                            <button type="button" class="watch-table__sort"
+                                    [title]="sortTitle('history')"
+                                    (click)="toggleSort('history')">
+                              History <span class="watch-table__arrow">{{ sortMark('history') }}</span>
+                            </button>
+                          </th>
+                          <th scope="col" [attr.aria-sort]="sortState('seller')">
+                            <button type="button" class="watch-table__sort"
+                                    [title]="sortTitle('seller')"
+                                    (click)="toggleSort('seller')">
+                              Seller <span class="watch-table__arrow">{{ sortMark('seller') }}</span>
+                            </button>
+                          </th>
+                          <!-- Everything a car is PAPERED with: the report
+                               held here, the build sheet, the factory label's
+                               state — a column, because "which of these has
+                               its CARFAX" is asked of the whole table. -->
+                          <th scope="col">Paperwork</th>
+                          <th scope="col">Links</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (item of watchRows(); track item.listing.vin) {
+                          <tr [class.watch-table__row--fact]="hasFact(item)">
+                            <td class="watch-table__star-col">
+                              <button type="button" class="watch-table__star"
+                                      [class.watch-table__star--on]="item.favorite"
+                                      [attr.aria-pressed]="!!item.favorite"
+                                      [attr.aria-label]="(item.favorite ? 'Remove ' : 'Star ') + item.listing.title"
+                                      [title]="item.favorite
+                                        ? 'Starred on this machine — press to remove it'
+                                        : 'Star this car — kept by the shell, so a later pass cannot lose it'"
+                                      [disabled]="favoriteBusy === item.listing.vin"
+                                      (click)="toggleFavorite(item, $event)">{{ item.favorite ? '★' : '☆' }}</button>
+                            </td>
+                            <td class="watch-table__car">
+                              @if (photoUrls[item.listing.vin]; as shot) {
+                                <!-- EAGER on purpose: the table is a couple of
+                                     dozen short rows, and a lazy picture below
+                                     the fold stayed a blank cell until the
+                                     browser got round to it (bench: 9 of 23
+                                     drawn at the top of the page, 23 of 23
+                                     once the wheel moved). Each one is a single
+                                     served JPEG, so asking for all of them now
+                                     costs what one scroll would have. -->
+                                <img class="watch-table__thumb" [src]="shot"
+                                     [alt]="'The seller’s picture of ' + item.listing.title" />
+                              } @else if (item.photo?.file) {
+                                <!-- Kept, being drawn: the box stays so the column
+                                     does not reflow under the reader. -->
+                                <span class="watch-table__thumb watch-table__thumb--pending"
+                                      title="the picture is on this machine — drawing it"></span>
+                              } @else if (item.listing.photoUrl) {
+                                <span class="watch-table__thumb watch-table__thumb--none"
+                                      title="the listing carries a picture and this machine has not kept it">not kept</span>
+                              } @else {
+                                <!-- A blank cell read as a broken image, so the
+                                     cell says which kind of nothing it is. -->
+                                <span class="watch-table__thumb watch-table__thumb--none"
+                                      title="this listing carries no picture at all">no picture</span>
+                              }
+                              <input type="checkbox" class="watch-table__pick"
+                                     [checked]="isCompared(item.listing.vin)"
+                                     [attr.aria-label]="'Compare ' + item.listing.title"
+                                     (change)="toggleCompare(item.listing.vin, $event)" />
+                              <strong>{{ item.listing.title }}</strong>
+                              @if (item.listing.trim) {
+                                <span class="watch-table__sub">{{ item.listing.trim }}</span>
+                              }
+                              <span class="watch-table__sub">
+                                first seen {{ seen(item.firstSeenMs) }}
+                                @if (item.priceChangedMs) { · price changed {{ seen(item.priceChangedMs) }} }
+                              </span>
+                              @if (item.goneMs) {
+                                <span class="watch-table__sub">
+                                  no longer on the market — the next pass drops it
+                                </span>
+                              }
+                              <button type="button" class="car-link"
+                                      (click)="toggleDetail(item, $event)">
+                                {{ openDetailVin === item.listing.vin ? 'Hide details' : 'Specs & notes' }}
+                              </button>
+                            </td>
+                            <td class="watch-table__num"
+                                [class.watch-table__warn]="priceSuspect(item.listing)">
+                              {{ money(item.listing.price) }}
+                              @if (priceNote(item.listing); as why) {
+                                <span class="watch-table__sub" [title]="why">not a purchase price</span>
+                              }
+                            </td>
+                            <td class="watch-table__num">{{ miles(item.listing.miles) }}</td>
+                            <td class="watch-table__fact">
+                              @if (shapeOf(item); as shape) {
+                                {{ shape }}
+                              } @else {
+                                <span class="watch-table__sub">—</span>
+                              }
+                            </td>
+                            <td class="watch-table__fact">
+                              @if (cabOf(item); as cab) {
+                                {{ cab }}
+                              } @else {
+                                <span class="watch-table__sub">—</span>
+                              }
+                            </td>
+                            <td class="watch-table__fact">
+                              @if (driveOf(item); as drive) {
+                                {{ drive }}
+                              } @else {
+                                <span class="watch-table__sub">—</span>
+                              }
+                            </td>
+                            <td class="watch-table__fact">
+                              @if (featuresOf(item); as kit) {
+                                {{ kit }}
+                                @if (checksOf(item).confirmed; as yes) {
+                                  <span class="watch-table__sub car-check__tally">
+                                    ✔ {{ yes }} seen in a photo
+                                  </span>
+                                }
+                                @if (checksOf(item).contradicted; as no) {
+                                  <span class="watch-table__sub car-check__tally car-check__tally--bad">
+                                    ✖ {{ no }} contradicted by a photo
+                                  </span>
+                                }
+                              } @else {
+                                <span class="watch-table__sub">not read yet</span>
+                              }
+                            </td>
+                            <!-- The two model reads and the seller's picture:
+                                 what this MACHINE makes of the car itself. Each
+                                 answer is two words, so it is a cell rather
+                                 than a paragraph under the title. -->
+                            <td class="watch-table__fact">
+                              @if (item.analysis; as read) {
+                                <span class="watch-table__sub watch-table__sub--lead">
+                                  {{ valueWord(read.value.rating) }} ·
+                                  {{ reliabilityWord(read.reliability.rating) }}
+                                </span>
+                              } @else {
+                                <span class="watch-table__sub">profile not read</span>
+                              }
+                              @if (item.vision; as look) {
+                                <span class="watch-table__sub">
+                                  photo: {{ conditionWord(look.condition.rating) }} ·
+                                  {{ damageWord(look.damage.rating) }}
+                                </span>
+                              } @else if (item.photo; as shot) {
+                                <span class="watch-table__sub" [title]="shot.note || ''">
+                                  {{ shot.file ? 'picture kept — not looked at yet' : (shot.note || 'no picture') }}
+                                </span>
+                              } @else if (item.listing.photoUrl) {
+                                <button type="button" class="car-link"
+                                        [disabled]="photoBusy === item.listing.vin"
+                                        title="Keeps the seller's own picture on this machine — free, and the vision model reads it"
+                                        (click)="fetchPhoto(item, $event)">
+                                  {{ photoBusy === item.listing.vin ? 'Fetching…' : 'Keep the picture (free)' }}
+                                </button>
+                              } @else {
+                                <span class="watch-table__sub">no picture on the listing</span>
+                              }
+                              @if (photoError[item.listing.vin]; as why) {
+                                <span class="watch-table__warn">{{ why }}</span>
+                              }
+                            </td>
+                            <td [class.watch-table__warn]="item.listing.accidents === true">
+                              {{ history(item.listing) }}
+                              <!-- The PAID record: NMVTIS title brands, odometer
+                                   readings, junk/salvage. One press, about a
+                                   dollar, and stored either way — so a car nobody
+                                   bought a report for says that rather than
+                                   looking clean. -->
+                              @if (item.history; as record) {
+                                <span class="watch-table__sub" [title]="record.note || ''">
+                                  {{ record.ok
+                                    ? record.summary.join(' · ')
+                                    : 'no record — ' + (record.note || ('provider answered ' + record.status)) }}
+                                </span>
+                              } @else {
+                                <button type="button" class="car-link"
+                                        [disabled]="historyBusy === item.listing.vin"
+                                        title="Buys one NMVTIS record — about a dollar, and it needs a key in About"
+                                        (click)="fetchHistory(item, $event)">
+                                  {{ historyBusy === item.listing.vin ? 'Buying…' : 'Buy history report' }}
+                                </button>
+                                @if (historyError[item.listing.vin]; as why) {
+                                  <span class="watch-table__warn">{{ why }}</span>
+                                }
+                              }
+                            </td>
+                            <td>
+                              {{ item.listing.dealer || 'dealer not listed' }}
+                              @if (where(item.listing)) {
+                                <span class="watch-table__sub">{{ where(item.listing) }}</span>
+                              }
+                            </td>
+                            <!-- The car's PAPER: the report held here, what the
+                                 free decode says it is, the factory label's own
+                                 state. Two lines and a button at most. -->
+                            <td class="watch-table__fact">
+                              <span class="watch-table__report"
+                                    [class.watch-table__report--none]="!item.heldDocs?.reports"
+                                    [title]="reportTitle(item)">
+                                {{ reportLine(item) }}
+                              </span>
+                              @if (item.specs) {
+                                <span class="watch-table__sub">{{ specLine(item) }}</span>
+                              }
+                              @if (specs[item.listing.vin]; as sheet) {
+                                <span class="watch-table__sub">
+                                  {{ sheet.style || 'build sheet' }}
+                                  @if (sheet.seating) { · {{ sheet.seating }} seats }
+                                  @if (sheet.matched.length) { · has {{ sheet.matched.join(', ') }} }
+                                </span>
+                                @if (sheet.source === 'NHTSA vPIC') {
+                                  <button type="button" class="car-link"
+                                          [disabled]="specsBusy === item.listing.vin"
+                                          (click)="checkSpecs(item.listing, true, $event)">
+                                    {{ specsBusy === item.listing.vin
+                                      ? 'Reading factory equipment…'
+                                      : 'Factory equipment (paid)' }}
+                                  </button>
+                                }
+                              } @else if (specsError[item.listing.vin]; as why) {
+                                <span class="watch-table__sub watch-table__warn">{{ why }}</span>
+                              } @else {
+                                <span class="watch-table__sub">build sheet: not fetched yet</span>
+                                <button type="button" class="car-link"
+                                        [disabled]="specsBusy === item.listing.vin"
+                                        (click)="checkSpecs(item.listing, false, $event)">
+                                  {{ specsBusy === item.listing.vin ? 'Looking up specs…' : 'Look up specs (free)' }}
+                                </button>
+                              }
+                            </td>
+                            <td class="watch-table__links">
+                              @if (item.listing.listingUrl) {
+                                <a class="car-link" [href]="item.listing.listingUrl"
+                                   target="_blank" rel="noopener">Listing</a>
+                              }
+                              @if (item.listing.carfaxUrl) {
+                                <a class="car-link" [href]="item.listing.carfaxUrl"
+                                   target="_blank" rel="noopener">Carfax</a>
+                                <!-- The report needs JavaScript and will not
+                                     download to a program: what is stored is
+                                     the attempt, so the row says which. -->
+                                @if (item.carfax; as report) {
+                                  <span class="watch-table__sub" [title]="report.note || ''">
+                                    {{ report.ok ? 'report saved' : 'report: ' + report.status }}
+                                  </span>
+                                } @else {
+                                  <button type="button" class="car-link"
+                                          [disabled]="carfaxBusy === item.listing.vin"
+                                          title="Asks carfax.com once and stores what comes back"
+                                          (click)="fetchCarfax(item, $event)">
+                                    {{ carfaxBusy === item.listing.vin ? 'Fetching…' : 'Get report' }}
+                                  </button>
+                                }
+                              }
+                              <!-- The label the car was SOLD with: the only place
+                                   its factory options exist outside Auto.dev's
+                                   paid sheet. Free, and kept on this machine. -->
+                              @if (item.sticker; as sticker) {
+                                @if (sticker.file) {
+                                  <!-- The copy is HERE, so it opens from here:
+                                       no windowsticker.org round trip for a
+                                       label already kept on this machine. -->
+                                  <button type="button" class="car-link"
+                                          (click)="openSticker(item, $event)"
+                                          title="Opens the label saved on this machine">
+                                    Open sticker
+                                  </button>
+                                } @else if (sticker.url) {
+                                  <a class="car-link" [href]="sticker.url"
+                                     target="_blank" rel="noopener">Window sticker</a>
+                                }
+                                <span class="watch-table__sub" [title]="sticker.note || ''">
+                                  {{ sticker.saved
+                                    ? 'sticker saved'
+                                    : (sticker.supported ? 'label not published' : 'no factory label') }}
+                                </span>
+                              } @else {
+                                <button type="button" class="car-link"
+                                        [disabled]="stickerBusy === item.listing.vin"
+                                        title="Asks windowsticker.org for the original factory label and keeps the PDF"
+                                        (click)="fetchSticker(item, $event)">
+                                  {{ stickerBusy === item.listing.vin ? 'Fetching…' : 'Window sticker' }}
+                                </button>
+                              }
+                            </td>
+                          </tr>
+                          @if (openDetailVin === item.listing.vin) {
+                            <tr class="watch-table__detail">
+                              <!-- Every column of the row above, because a
+                                   colspan that is short of it leaves the panel
+                                   floating under the first few cells. -->
+                              <td colspan="13">
+                                <!-- WHY this row survived the search box: the
+                                     question is an AND over everything the
+                                     machine knows, so a press has to be able
+                                     to answer which part of the record said it
+                                     — and an INFERRED fact says so plainly, because
+                                     a sticker's guess is not a report's
+                                     statement. -->
+                                @if (attributeQuery.trim()) {
+                                  <div class="watch-why">
+                                    <p class="watch-detail__title">
+                                      Why this car matches “{{ attributeQuery.trim() }}”
+                                    </p>
+                                    <ul class="watch-why__words">
+                                      @for (hit of attributeHits(item); track hit.word) {
+                                        <li>
+                                          <strong>“{{ hit.word }}”</strong>
+                                          @for (line of hit.lines; track line.label + line.text) {
+                                            <span class="watch-detail__sub">
+                                              · {{ line.label }}: {{ line.text }}
+                                            </span>
+                                          }
+                                        </li>
+                                      }
+                                    </ul>
+                                    <p class="watch-detail__note">
+                                      Every word has to be on this car’s own record — the listing,
+                                      the free VIN decode, or what a document, a picture or the
+                                      evidence pass established. Nothing here was looked up.
+                                    </p>
+                                  </div>
+                                }
+                                <!-- Every fact the FREE decode gave — the whole
+                                     build sheet, not the four columns above. -->
+                                @if (item.specs; as sheet) {
+                                  <p class="watch-detail__title">{{ sheet.title || item.listing.title }}</p>
+                                  <ul class="watch-detail__facts">
+                                    @for (fact of sheet.facts; track fact) {
+                                      <li>{{ fact }}</li>
+                                    }
+                                  </ul>
+                                  @if (sheet.note) {
+                                    <p class="watch-detail__note">{{ sheet.note }}</p>
+                                  }
+                                } @else {
+                                  <p class="watch-detail__note">
+                                    No build sheet stored yet — a watch pass fetches it free from NHTSA.
+                                  </p>
+                                }
+                                @if (item.carfax; as report) {
+                                  <p class="watch-detail__note" [title]="report.note || ''">
+                                    Carfax:
+                                    {{ report.ok
+                                      ? 'a report page is saved on this machine (' + report.bytes + ' bytes)'
+                                      : 'no copy here — ' + (report.note || 'carfax.com answered ' + report.status) }}
+                                  </p>
+                                }
+                                @if (item.sticker; as sticker) {
+                                  <p class="watch-detail__note" [title]="sticker.note || ''">
+                                    Window sticker:
+                                    {{ sticker.saved
+                                      ? 'saved on this machine (' + kb(sticker.bytes) + ' KB'
+                                        + (sticker.paint ? ', ' + sticker.paint : '') + ')'
+                                      : (sticker.note || 'no copy') }}
+                                    @if (sticker.file) {
+                                      <button type="button" class="car-link"
+                                              (click)="openSticker(item, $event)">
+                                        Open the label
+                                      </button>
+                                    }
+                                  </p>
+                                }
+                                @if (item.history; as record) {
+                                  <p class="watch-detail__note" [title]="record.note || ''">
+                                    Vehicle history ({{ record.providerLabel }}):
+                                    {{ record.ok
+                                      ? record.summary.join(' · ')
+                                      : (record.note || 'nothing was read') }}
+                                  </p>
+                                }
+                                <!-- What a person BROUGHT: the CARFAX report, the
+                                     window sticker, a brochure. The TEXT is the
+                                     point — a report says the body style and the
+                                     real owner count, a label says every factory
+                                     option, and a listing says neither. -->
+                                <details class="watch-detail__docs"
+                                         (toggle)="onDocsToggle(item, $event)">
+                                  <summary>
+                                    Documents ({{ docsByVin[item.listing.vin]?.docs?.length || 0 }})
+                                  </summary>
+                                  <div class="watch-docs">
+                                    <p class="watch-detail__note car-docs__pick">
+                                      <label>
+                                        <input type="file" multiple accept=".pdf,image/*"
+                                               [disabled]="docsBusy === item.listing.vin"
+                                               (change)="onDocsPicked(item, $event)" />
+                                        {{ docsBusy === item.listing.vin ? 'Filing…' : 'Add files…' }}
+                                      </label>
+                                    </p>
+                                    <!-- A folder can be DROPPED here: every file
+                                         is filed under the VIN its own text or
+                                         name carries, so a folder of fifteen
+                                         reports for fifteen cars lands in one
+                                         gesture. The target is made visible,
+                                         because a drop that misses files
+                                         nothing and says nothing. -->
+                                    <p class="watch-detail__note car-drop"
+                                       [class.car-drop--over]="dropOver === item.listing.vin"
+                                       [class.car-drop--busy]="dropBusy === item.listing.vin"
+                                       (dragover)="onDocsDragOver(item, $event)"
+                                       (dragleave)="onDocsDragLeave(item, $event)"
+                                       (drop)="onDocsDropped(item, $event)">
+                                      {{ dropBusy === item.listing.vin
+                                        ? 'Filing the dropped files…'
+                                        : 'Or drop a folder of reports here — each file is filed under the VIN it names' }}
+                                    </p>
+                                    @if (dropResults[item.listing.vin]; as dropped) {
+                                      <p class="watch-detail__note">{{ dropped.note }}</p>
+                                      @for (row of dropped.skipped; track row.name) {
+                                        <p class="watch-detail__note car-drop__skip">
+                                          Could not place {{ row.name }} — {{ row.reason }}
+                                        </p>
+                                      }
+                                    }
+                                    @if (docsByVin[item.listing.vin]; as set) {
+                                      @if (set.note) {
+                                        <p class="watch-detail__note">{{ set.note }}</p>
+                                      }
+                                      @for (doc of set.docs; track doc.id) {
+                                        <div class="watch-docs__row">
+                                          <p class="watch-detail__note" [title]="doc.note || ''">
+                                            {{ doc.name }} · {{ doc.source }}
+                                            @if (doc.text) { · {{ doc.text.length }} characters of text }
+                                            @if (doc.vinInText) { · VIN matched in its own text }
+                                            @if (doc.source !== 'sticker') {
+                                              <button type="button" class="car-link"
+                                                      (click)="deleteDoc(item, doc, $event)">Forget</button>
+                                            }
+                                          </p>
+                                          @if (doc.text) {
+                                            <details class="watch-docs__textwrap">
+                                              <summary>Read the text</summary>
+                                              <pre class="watch-docs__text">{{ doc.text }}</pre>
+                                            </details>
+                                          }
+                                        </div>
+                                      }
+                                    }
+                                    @if (docsError[item.listing.vin]; as trouble) {
+                                      <p class="watch-detail__note">{{ trouble }}</p>
+                                    }
+                                    <!-- A folder of downloads is how reports really
+                                         arrive: fifteen CARFAX PDFs, each naming
+                                         its own VIN in its name and its text. -->
+                                    <p class="watch-detail__note car-docs__import">
+                                      <input type="text" #carDocsDir
+                                             [value]="importDir"
+                                             placeholder="Folder of reports, e.g. C:\Users\me\Downloads" />
+                                      <button type="button" class="car-link"
+                                              [disabled]="importBusy || !carDocsDir.value"
+                                              (click)="importDocs(carDocsDir.value)">
+                                        {{ importBusy ? 'Reading…' : 'Import folder' }}
+                                      </button>
+                                    </p>
+                                    @for (row of importSkipped.slice(0, 5); track row.name) {
+                                      <p class="watch-detail__note">
+                                        Skipped {{ row.name }} — {{ row.reason }}
+                                      </p>
+                                    }
+                                  </div>
+                                </details>
+                                @if (derived[item.listing.vin]; as facts) {
+                                  <div class="watch-detail__read">
+                                    <h4>What the evidence says</h4>
+                                    @if (facts.summary) {
+                                      <p>{{ facts.summary }}</p>
+                                    }
+                                    <ul class="watch-detail__facts">
+                                      @for (row of facts.attributes; track row.name + row.value) {
+                                        <li>
+                                          <strong>{{ attributeLabel(row.name) }}</strong>: {{ row.value }}
+                                          <span class="watch-detail__sub">· {{ row.source }}
+                                            @if (row.confidence === 'inferred') { · inferred }</span>
+                                          @if (row.confirm) {
+                                            <span class="watch-detail__sub car-fact__confirm">
+                                              · would be settled by {{ row.confirm }}</span>
+                                          }
+                                        </li>
+                                      }
+                                    </ul>
+                                    <!-- The claims the PICTURES settled. A
+                                         document says what the car was ordered
+                                         with; a photograph shows what is on it
+                                         now, and "the seats are cloth" against a
+                                         listing's "leather" is the answer worth
+                                         the most. Unsettled is its own verdict,
+                                         never a pass. -->
+                                    @if (facts.checks?.length) {
+                                      <h4>Photo check</h4>
+                                      <ul class="watch-detail__checks">
+                                        @for (row of facts.checks; track row.feature) {
+                                          <li>
+                                            <span [class]="'car-verdict ' + checkTone(row.verdict)">
+                                              {{ verdictWord(row.verdict) }}</span>
+                                            <strong>{{ row.feature }}</strong>
+                                            @if (row.note) { — {{ row.note }} }
+                                            @if (row.evidence) {
+                                              <span class="watch-detail__sub">· {{ row.evidence }}</span>
+                                            }
+                                          </li>
+                                        }
+                                      </ul>
+                                    }
+                                    @if (facts.caveat) {
+                                      <p class="watch-detail__note">{{ facts.caveat }}</p>
+                                    }
+                                    <p class="watch-detail__note">
+                                      Read by {{ facts.model || 'the local model' }} from
+                                      {{ facts.docs }} document(s) and {{ facts.photos }} picture(s)
+                                      <button type="button" class="car-link"
+                                              [disabled]="evidenceBusy === item.listing.vin"
+                                              (click)="readEvidence(item, $event)">
+                                        {{ evidenceBusy === item.listing.vin ? 'Reading…' : 'Read again' }}
+                                      </button>
+                                    </p>
+                                  </div>
+                                } @else {
+                                  <p class="watch-detail__note">
+                                    <button type="button" class="car-link"
+                                            [disabled]="evidenceBusy === item.listing.vin"
+                                            (click)="readEvidence(item, $event)">
+                                      {{ evidenceBusy === item.listing.vin
+                                        ? 'Reading documents and pictures…'
+                                        : 'Read documents & pictures' }}
+                                    </button>
+                                    — body style, cab, engine and the equipment a listing does not
+                                    list (adaptive cruise, leather, CarPlay…)
+                                  </p>
+                                  @if (evidenceError[item.listing.vin]; as trouble) {
+                                    <p class="watch-detail__note">{{ trouble }}</p>
+                                  }
+                                }
+                                @if (photoUrls[item.listing.vin]; as shot) {
+                                  <p class="watch-detail__photo">
+                                    <img [src]="shot"
+                                         [alt]="'The seller’s picture of ' + item.listing.title"
+                                         loading="lazy" />
+                                  </p>
+                                }
+                                @if (galleryCount(item) > 0) {
+                                  <p class="watch-detail__note">
+                                    <button type="button" class="car-link"
+                                            [disabled]="photoBusy === item.listing.vin"
+                                            (click)="keepAllPhotos(item, $event)">
+                                      {{ photoBusy === item.listing.vin
+                                        ? 'Keeping…'
+                                        : (galleryCount(item) > 1
+                                          ? 'Keep all ' + galleryCount(item) + ' pictures'
+                                          : 'Keep the picture') }}
+                                    </button>
+                                    @if (photoCount[item.listing.vin]; as count) {
+                                      · {{ count }} on this machine
+                                    }
+                                    @if (photoError[item.listing.vin]; as trouble) {
+                                      · {{ trouble }}
+                                    }
+                                  </p>
+                                }
+                                @if (item.vision; as look) {
+                                  <div class="watch-detail__read">
+                                    <p class="watch-detail__pills">
+                                      <span class="car-verdict"
+                                            [class.car-verdict--good]="visionTone(look.condition.rating) === 'good'"
+                                            [class.car-verdict--warn]="visionTone(look.condition.rating) === 'warn'"
+                                            [class.car-verdict--bad]="visionTone(look.condition.rating) === 'bad'">
+                                        {{ conditionWord(look.condition.rating) }}
+                                      </span>
+                                      <span class="car-verdict"
+                                            [class.car-verdict--good]="visionTone(look.damage.rating) === 'good'"
+                                            [class.car-verdict--warn]="visionTone(look.damage.rating) === 'warn'"
+                                            [class.car-verdict--bad]="visionTone(look.damage.rating) === 'bad'">
+                                        {{ damageWord(look.damage.rating) }}
+                                      </span>
+                                    </p>
+                                    @if (look.condition.note) {
+                                      <p class="watch-detail__note">{{ look.condition.note }}</p>
+                                    }
+                                    @if (look.damage.note) {
+                                      <p class="watch-detail__note">{{ look.damage.note }}</p>
+                                    }
+                                    @if (look.observations.length) {
+                                      <h4>In the picture</h4>
+                                      <ul>
+                                        @for (line of look.observations; track line) {
+                                          <li>{{ line }}</li>
+                                        }
+                                      </ul>
+                                    }
+                                    @if (look.equipmentSeen.length) {
+                                      <p class="watch-detail__note">
+                                        The photo supports: {{ look.equipmentSeen.join('; ') }}
+                                      </p>
+                                    }
+                                    @if (look.caveat) {
+                                      <p class="watch-detail__note">{{ look.caveat }}</p>
+                                    }
+                                    <p class="watch-detail__note">
+                                      Read by {{ look.model || 'the local model' }}
+                                      {{ seen(look.atMs) }}
+                                      <button type="button" class="car-link"
+                                              [disabled]="visionBusy === item.listing.vin"
+                                              (click)="readPhoto(item, $event)">
+                                        {{ visionBusy === item.listing.vin ? 'Looking again…' : 'Look again' }}
+                                      </button>
+                                    </p>
+                                  </div>
+                                } @else {
+                                  <button type="button" class="car-link"
+                                          [disabled]="visionBusy === item.listing.vin"
+                                          (click)="readPhoto(item, $event)">
+                                    {{ visionBusy === item.listing.vin
+                                      ? 'Looking at the picture…'
+                                      : 'Ask the model about the picture (free)' }}
+                                  </button>
+                                  @if (visionError[item.listing.vin]; as why) {
+                                    <span class="watch-table__warn">{{ why }}</span>
+                                  }
+                                }
+                                @if (item.analysis; as read) {
+                                  <div class="watch-detail__read">
+                                    <p class="watch-detail__pills">
+                                      <span class="car-verdict"
+                                            [class.car-verdict--good]="verdictTone(read.value.rating) === 'good'"
+                                            [class.car-verdict--warn]="verdictTone(read.value.rating) === 'warn'"
+                                            [class.car-verdict--bad]="verdictTone(read.value.rating) === 'bad'">
+                                        {{ valueWord(read.value.rating) }}
+                                      </span>
+                                      <span class="car-verdict"
+                                            [class.car-verdict--good]="verdictTone(read.reliability.rating) === 'good'"
+                                            [class.car-verdict--warn]="verdictTone(read.reliability.rating) === 'warn'"
+                                            [class.car-verdict--bad]="verdictTone(read.reliability.rating) === 'bad'">
+                                        {{ reliabilityWord(read.reliability.rating) }}
+                                      </span>
+                                    </p>
+                                    <p>{{ read.description }}</p>
+                                    @if (read.value.note) {
+                                      <p class="watch-detail__note">{{ read.value.note }}</p>
+                                    }
+                                    @if (read.reliability.note) {
+                                      <p class="watch-detail__note">{{ read.reliability.note }}</p>
+                                    }
+                                    @if (read.runningCosts) {
+                                      <p class="watch-detail__note">{{ read.runningCosts }}</p>
+                                    }
+                                    @if (read.checkBeforeBuying.length) {
+                                      <h4>Before you go</h4>
+                                      <ul>
+                                        @for (check of read.checkBeforeBuying; track check) {
+                                          <li>{{ check }}</li>
+                                        }
+                                      </ul>
+                                    }
+                                    @if (read.questions.length) {
+                                      <h4>Ask the seller</h4>
+                                      <ul>
+                                        @for (question of read.questions; track question) {
+                                          <li>{{ question }}</li>
+                                        }
+                                      </ul>
+                                    }
+                                    @if (read.note) {
+                                      <p class="watch-detail__note">{{ read.note }}</p>
+                                    }
+                                    <p class="watch-detail__note">
+                                      Read by {{ read.model || 'the local model' }}
+                                      {{ seen(read.atMs) }}
+                                      <button type="button" class="car-link"
+                                              [disabled]="analysisBusy === item.listing.vin"
+                                              (click)="analyse(item, $event)">
+                                        {{ analysisBusy === item.listing.vin ? 'Reading…' : 'Ask again' }}
+                                      </button>
+                                    </p>
+                                  </div>
+                                } @else {
+                                  <button type="button" class="car-link"
+                                          [disabled]="analysisBusy === item.listing.vin"
+                                          (click)="analyse(item, $event)">
+                                    {{ analysisBusy === item.listing.vin
+                                      ? 'Reading the profile…'
+                                      : 'Ask the local model (free)' }}
+                                  </button>
+                                  @if (analysisError[item.listing.vin]; as why) {
+                                    <span class="watch-table__warn">{{ why }}</span>
+                                  }
+                                }
+                              </td>
+                            </tr>
+                          }
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                }
+              }
+            </li>
+          }
+        </ul>
+      }
+      @if (watchNotice) {
+        <p class="car-note">{{ watchNotice }}</p>
+      }
+    </section>
+
+    @if (error) {
+      <p class="car-error" role="alert">{{ error }}</p>
+    }
+
+    @if (result) {
+      <p class="car-line">
+        <strong>{{ result.listings.length }}</strong> {{ result.listings.length === 1 ? 'car' : 'cars' }}
+        for {{ result.query }}
+        @if (result.total !== null) { <span>· {{ result.total }} total on Auto.dev</span> }
+        @if (result.dailyCap > 0) {
+          <span>· {{ result.callsToday }}/{{ result.dailyCap }} lookups today</span>
+        }
+        @if (openedFromSaved === null) {
+          <button type="button" class="car-link car-save" (click)="saveThisSearch()">Keep this search</button>
+        } @else {
+          <span>· kept</span>
+        }
+      </p>
+      @if (result.note) {
+        <p class="car-note">{{ result.note }}</p>
+      }
+      <ul class="car-list">
+        @for (row of result.listings; track row.vin) {
+          <li class="car-card">
+            @if (row.photoUrl) {
+              <!-- Remote artwork goes through the shell's cache (a plain remote
+                   src is a third-party fetch from the TV). -->
+              <img [proxiedArtwork]="row.photoUrl" [alt]="row.title" loading="lazy" />
+            }
+            <div class="car-card__body">
+              <h3>{{ row.title }}</h3>
+              <p class="car-card__price">{{ money(row.price) }}
+                @if (priceSuspect(row)) { <span class="watch-table__warn">· not a purchase price</span> }
+                <span>· {{ miles(row.miles) }}</span></p>
+              <p class="car-card__where">
+                {{ row.dealer || 'dealer not listed' }}
+                @if (where(row)) { <span>· {{ where(row) }}</span> }
+              </p>
+              <p class="car-card__history"
+                 [class.car-card__history--warn]="row.accidents === true">
+                {{ history(row) }}
+              </p>
+              @if (row.listingUrl) {
+                <a class="car-link" [href]="row.listingUrl" target="_blank" rel="noopener">Open the listing</a>
+              }
+              @if (row.carfaxUrl) {
+                <a class="car-link" [href]="row.carfaxUrl" target="_blank" rel="noopener">History report</a>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+}

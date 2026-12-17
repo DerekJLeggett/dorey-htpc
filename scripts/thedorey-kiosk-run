@@ -1,0 +1,47 @@
+#!/bin/sh
+# The kiosk unit's ExecStart: cage, with wlroots' INFO chatter filtered out of
+# the log. Installed to /usr/local/bin by scripts/setup-kiosk.sh.
+#
+# WHY a filter and not a flag: wlroots logs ~90 [INFO] lines per START — seatd
+# probing, GPU discovery, every connector and its modeset — and a kiosk starts
+# on every deploy, reboot and crash loop. On 2026-10-30 that was 4,323 of the
+# log's 6,273 lines, burying the app's own [dvr]/[media]/[ollama] lines under
+# four repeated boot dumps. cage has no log-level option (only `-D`, which ADDS
+# debug), so this pipe is the only lever there is.
+#
+# WARNING and ERROR lines are KEPT on purpose: a seat, DRM or VT failure is
+# exactly what this log exists to show. Only `[INFO] ` lines go.
+#
+# The pipeline means cage is not the unit's main process, which is why the unit
+# sets KillMode=control-group: SIGTERM from `systemctl stop` has to reach cage
+# itself (and the app under it), not just this shell. Do not change one without
+# the other.
+#
+# The app's own output (and every child's stderr) rides the same pipe, so the
+# log stays a single file; nothing the app prints is filtered.
+
+# WHICH CLIENT paints the screen:
+#
+#   native (default)  the app's own WebKitGTK webview — measured at 61.9 fps on
+#                     a Pi 4B at 1080p59.94 through v4l2h264dec → EGLImage
+#   browser           the LAN gateway in Chromium: the same app (the shim fakes
+#                     the shell), the better HLS client, and no WebKitGTK bug
+#                     class — but the engine then has to be thedorey-headless
+#                     and the VPU decode is not guaranteed (measure it; see
+#                     scripts/thedorey-kiosk-browser).
+#
+# Either way the wrapper runs FIRST: the mode pin and the off/on handshake are
+# about the OUTPUT, not about who paints it.
+CLIENT="${THEDOREY_KIOSK_CLIENT:-native}"
+case "$CLIENT" in
+    native)  set -- /usr/local/bin/thedorey-kiosk-session ;;
+    browser) set -- /usr/local/bin/thedorey-kiosk-session /usr/local/bin/thedorey-kiosk-browser ;;
+    *)
+        echo "kiosk: unknown THEDOREY_KIOSK_CLIENT='$CLIENT' (native|browser) — refusing to guess" >&2
+        exit 2
+        ;;
+esac
+echo "kiosk: client=$CLIENT"
+
+/usr/bin/cage -- "$@" 2>&1 \
+    | grep --line-buffered -v '\[INFO\] '

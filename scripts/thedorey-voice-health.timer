@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily TheDorey voice assistant health check
+
+[Timer]
+# Morning, after a night of background work: the questions are "did any turn
+# time out while nobody was looking" and "did the model end up on disk".
+OnCalendar=*-*-* 07:00:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

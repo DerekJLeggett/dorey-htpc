@@ -1,0 +1,19 @@
+{
+  "name": "thedorey-drive-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Serves the standalone drive page, its config and the AZ 511 proxy",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "typecheck": "node ../drive/node_modules/typescript/bin/tsc -p tsconfig.json",
+    "smoke": "node ../scripts/smoke-host.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8"
+  }
+}

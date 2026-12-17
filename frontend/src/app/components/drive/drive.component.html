@@ -1,0 +1,1921 @@
+<section
+  class="drive-page"
+  [class.drive-page--landing]="!sequence().length"
+  [class.drive-page--immersive]="sequence().length > 1"
+  aria-labelledby="drive-heading"
+>
+  <header class="drive-head">
+    <div>
+      <h1 id="drive-heading">Street drive</h1>
+      <p class="drive-sub">
+        Pick a city and a ride. No account, no name, no contact details — the
+        only thing players share is paintballs.
+      </p>
+    </div>
+  </header>
+
+  <!--
+    The Overture panel, drawn once and rendered in the buildings sheet over the
+    stage while a street is being driven. ONE template keeps the ids unique (a
+    second copy would make `#drive-overture-url` ambiguous for a person and for
+    a spec).
+  -->
+  <ng-template #overturePanel>
+    <!-- Open when it is the DIALOG (the chip was pressed to change the
+         address), collapsed in Setup where it is one panel among several. -->
+    <details class="drive-saved" id="drive-overture" [open]="overtureOpen()">
+      <summary>
+        @if (overtureUrl()) {
+          Overture buildings are drawing — this street uses the newer footprints
+        } @else {
+          Draw buildings from an Overture PMTiles file
+        }
+      </summary>
+      <p class="drive-hint">
+        The street is OpenStreetMap's; its buildings can come from an Overture
+        extract instead. Same road, newer footprints — and the basemap's own
+        walls are hidden, so no building is drawn twice. The file has to be a
+        PMTiles extract served over http(s).
+      </p>
+      <label class="drive-field">
+        PMTiles address
+        <input
+          id="drive-overture-url"
+          type="url"
+          [value]="overtureText()"
+          (input)="onOvertureInput($event)"
+          placeholder="https://example.org/buildings.pmtiles"
+          autocomplete="off"
+        />
+      </label>
+      <div class="drive-row">
+        <button
+          type="button"
+          class="drive-btn drive-btn--go"
+          id="drive-overture-apply"
+          (click)="applyOvertureInput()"
+          title="Draw this street's buildings from that PMTiles file"
+        >
+          Draw these buildings
+        </button>
+        @if (overtureUrl()) {
+          <button
+            type="button"
+            class="drive-btn drive-btn--quiet"
+            id="drive-overture-clear"
+            (click)="clearOverture()"
+            title="Go back to the basemap's own OpenStreetMap extrusions"
+          >
+            Turn Overture off
+          </button>
+        }
+      </div>
+      @if (overtureNote(); as note) {
+        <p class="drive-hint" id="drive-overture-note" role="status">{{ note }}</p>
+      }
+    </details>
+  </ng-template>
+
+  @if (!shell) {
+    <p class="shellless-note">
+      Terrain drives use the recording box's own route and map reads, so this
+      page needs that shell. Open it on the box or its LAN gateway.
+    </p>
+  }
+
+  @if (shell) {
+    @if (message(); as note) {
+      <p class="drive-message" role="alert">{{ note }}</p>
+    }
+
+    @if (!sequence().length) {
+      <section class="drive-start" aria-labelledby="drive-start-heading">
+        <div class="drive-start__hero">
+          <h2 id="drive-start-heading">Choose a ride</h2>
+        </div>
+
+        <div class="drive-start__cards">
+          <article class="drive-card" aria-labelledby="drive-card-solo">
+            <h3 id="drive-card-solo">Explore a city</h3>
+            <p class="drive-card__lead">
+              Solo — no other players. Drive the streets or fly over them at
+              your own pace.
+            </p>
+            <div class="drive-start__cities" role="group" aria-label="City">
+              @for (place of presets; track place.name) {
+                <button
+                  type="button"
+                  class="drive-chip"
+                  [attr.aria-pressed]="soloCity().name === place.name"
+                  [disabled]="roamBusy()"
+                  (click)="chooseSoloCity(place)"
+                >{{ place.name }}</button>
+              }
+            </div>
+            <div class="drive-start__buttons">
+              <button
+                type="button"
+                id="drive-start-solo-drive"
+                class="drive-btn drive-btn--go"
+                [disabled]="roamBusy()"
+                (click)="startSolo('drive')"
+              >🚗 Drive solo</button>
+              <button
+                type="button"
+                id="drive-start-solo-fly"
+                class="drive-btn"
+                [disabled]="roamBusy()"
+                (click)="startSolo('fly')"
+                title="Fly over the chosen city — Up/Down climb and descend"
+              >✈ Fly solo</button>
+              @if (timeAttackBestText(); as best) {
+                <!-- The record is a challenge, not a memory: the press that
+                     takes it up is a new measured mile from the drop. -->
+                <button
+                  type="button"
+                  id="drive-start-time-attack"
+                  class="drive-btn drive-btn--quiet"
+                  [disabled]="roamBusy()"
+                  (click)="startSolo('drive')"
+                  title="A new measured mile in {{ soloCity().name }} — the clock starts at the first metre"
+                >🏁 Beat {{ best }}</button>
+              }
+            </div>
+            <p class="drive-hint">
+              {{ soloCity().name }} · {{ roamBusy() ? 'building the street…' : 'a real OpenStreetMap road' }}
+              @if (timeAttackBestText(); as best) {
+                · 🏁 fastest solo mile {{ best }}
+              }
+            </p>
+          </article>
+
+          <article
+            class="drive-card drive-card--melee"
+            aria-labelledby="drive-card-melee"
+            [attr.data-round-length]="roundLengthLabel()"
+          >
+            <h3 id="drive-card-melee">Join the melee</h3>
+            <p class="drive-card__lead">
+              The map in rotation right now. A round runs
+              {{ roundLengthLabel() ? roundLengthLabel() + ' on this host' : 'five minutes' }},
+              then the street changes — join late and you join the round that is on. A dragged
+              result rings the board after {{ victoryHoverMs }} ms.
+            </p>
+            <p class="drive-start__room" role="status">
+              {{ roomPreviewText() || 'Looking for the room…' }}
+            </p>
+            @if (roomPreviewMap(); as sketch) {
+              <!-- The corridor at a glance: the street's line stroked with the
+                   boundary's full width. It is the same rule the room holds. -->
+              <svg
+                class="drive-start__corridor"
+                viewBox="0 0 100 100"
+                role="img"
+                aria-label="The shape of the room's map"
+              >
+                <polyline
+                  fill="none"
+                  stroke="rgba(245, 158, 11, 0.3)"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  [attr.points]="sketch.points"
+                  [attr.stroke-width]="sketch.stroke"
+                />
+              </svg>
+              <p class="drive-start__corridor-size">Map corridor · {{ sketch.caption }}</p>
+            }
+            <label class="drive-start__map-size">
+              <span>Map size</span>
+              <select [value]="mapRadiusShown()" (change)="setMapRadiusMiles($event)">
+                @for (miles of mapRadiusChoices; track miles) {
+                  <option [value]="miles" [selected]="miles === mapRadiusShown()">{{ miles }} mi</option>
+                }
+                @if (!mapRadiusIsChoice(mapRadiusShown())) {
+                  <option [value]="mapRadiusShown()" selected>{{ mapRadiusShown() }} mi</option>
+                }
+                @if (roomOwnMapSize(); as own) {
+                  <option disabled value="">Room's map: {{ own }}</option>
+                }
+              </select>
+            </label>
+            @if (roomOwnMapSize(); as own) {
+              <p class="drive-start__map-size-hint drive-start__map-size-hint--warn">
+                This room already has its own map size ({{ own }}) and keeps it.
+              </p>
+            } @else {
+              <p class="drive-start__map-size-hint">
+                Used when this page brings the street into an empty room.
+              </p>
+            }
+            @if (match(); as round) {
+              <p class="drive-start__clock">
+                @if (round.state === 'live') {
+                  ⏱ Round {{ round.round }} · {{ matchClock() }} left
+                } @else if (round.winner) {
+                  🏁 Round {{ round.round }} went to {{ round.winner.name }}
+                } @else {
+                  🏁 Between rounds
+                }
+              </p>
+            }
+            <div class="drive-start__buttons">
+              <button
+                type="button"
+                id="drive-start-melee-drive"
+                class="drive-btn drive-btn--go"
+                [disabled]="roamBusy()"
+                (click)="startMelee('drive')"
+              >⚔ Join room — drive</button>
+              <button
+                type="button"
+                id="drive-start-melee-fly"
+                class="drive-btn"
+                [disabled]="roamBusy()"
+                (click)="startMelee('fly')"
+                title="Join the round in the air — 180 mph ceiling"
+              >✈ Join room — fly</button>
+              <button
+                type="button"
+                id="drive-start-melee-race"
+                class="drive-btn"
+                [disabled]="roamBusy()"
+                (click)="startMelee('race')"
+                title="Join the competitive race — 3 laps against bots"
+              >🏁 Join room — race</button>
+            </div>
+            <p class="drive-hint">
+              Paintballs and points only. Nothing in the room names who you are.
+            </p>
+            @if (hostBoard(); as board) {
+              <!-- The host's own record, read before a join: these numbers were
+                   decided by the room, and this is the same table as
+                   /leaderboard cut to its top three. -->
+              <div
+                class="drive-start__board"
+                [attr.data-board-cached]="hostBoardCached() ? 'yes' : null"
+              >
+                <p class="drive-start__board-head">
+                  {{ hostBoardLocal() ? 'Best rounds on this box' : 'Best rounds on this host' }}
+                  @if (hostBoardCached()) {
+                    <span
+                      class="drive-start__board-cached"
+                      title="Shown from this browser's last read while the host answers"
+                    >· cached</span>
+                  }
+                </p>
+                <ol>
+                  @for (row of board; track row.rank) {
+                    <li>
+                      <span>{{ row.rank }}. {{ row.name }}</span>
+                      <span>
+                        {{ row.bestScore }} pts · {{ row.laps }}
+                        {{ row.laps === 1 ? 'lap' : 'laps' }}
+                      </span>
+                    </li>
+                  }
+                </ol>
+                <p class="drive-start__board-you">
+                  @if (hostYou(); as you) {
+                    @if (you.rank) {
+                      #{{ you.rank }} on this board ·
+                    }
+                    Your best: {{ you.bestScore }} pts over {{ you.laps }}
+                    {{ you.laps === 1 ? 'lap' : 'laps' }} ·
+                  } @else {
+                    Nothing of yours here yet ·
+                  }
+                  @if (!hostBoardLocal()) {
+                    <a href="/leaderboard">full board</a>
+                  }
+                </p>
+              </div>
+            }
+            <details class="drive-start__rules">
+              <summary>How scoring works</summary>
+              <ul>
+                <li>
+                  <strong>Paint a car: +1.</strong> Three hits (34 hp each on a
+                  100 hp car) wreck it: <strong>+5</strong> more.
+                </li>
+                <li>
+                  <strong>Five gates a lap: +3.</strong> A gate counts within
+                  9 m; the HUD's arrow points at the next one.
+                </li>
+                <li>
+                  <strong>A round is five minutes.</strong> The most points
+                  takes it, then the street changes for the next round.
+                </li>
+                <li>
+                  A wrecked car is back on the street after 3 seconds. A miss
+                  costs nothing, and a wall is not a hit.
+                </li>
+                <li>
+                  <strong>Solo:</strong> 1 point per 100 m and stunt chains
+                  pay; a police hit takes 1. The best solo mile is timed from
+                  the drop.
+                </li>
+              </ul>
+            </details>
+          </article>
+        </div>
+
+        <div class="drive-start__foot">
+          <button
+            type="button"
+            class="drive-btn drive-btn--quiet"
+            id="drive-controls-open"
+            (click)="openControls('keys')"
+          >⚙ Controls &amp; keys</button>
+          @if (controllerName(); as controller) {
+            <span class="drive-controller" role="status">🎮 {{ controller }} connected</span>
+          } @else {
+            <span class="drive-controller drive-controller--off">
+              🎮 Xbox, keyboard or touch
+            </span>
+          }
+        </div>
+        <p class="drive-hint">
+          On a touch screen two sticks appear over the street: the left one
+          steers and pedals, the right one looks, and Fire is the button beside
+          it. Every key and controller button can be changed in Controls.
+        </p>
+      </section>
+    }
+
+    <section class="drive-panel drive-panel--stage" aria-labelledby="drive-stage-heading">
+      <div class="drive-stage-head">
+        <h2 id="drive-stage-heading">3D terrain</h2>
+        @if (multiplayer.status() === 'off' && (sequence().length || roomHasRoute())) {
+          <div
+            class="drive-multiplayer-join"
+            [class.drive-multiplayer-join--compact]="sequence().length > 1"
+          >
+            <!-- The choice is made HERE, before joining: a room is one mode, so
+                 the room a person lands in is the one they asked for. -->
+            <div class="drive-join-mode" role="group" aria-label="Drive, fly or race">
+              <button
+                type="button"
+                id="drive-join-drive"
+                class="drive-btn drive-btn--quiet"
+                [attr.aria-pressed]="joinMode() === 'drive'"
+                (click)="onJoinMode('drive')"
+                title="Join on the road — a car, 120 mph top speed"
+              >
+                🚗 Driving
+              </button>
+              <button
+                type="button"
+                id="drive-join-fly"
+                class="drive-btn drive-btn--quiet"
+                [attr.aria-pressed]="joinMode() === 'fly'"
+                (click)="onJoinMode('fly')"
+                title="Join in the air — a plane, 180 mph, Up/Down to climb"
+              >
+                ✈ Flying
+              </button>
+              <button
+                type="button"
+                id="drive-join-race"
+                class="drive-btn drive-btn--quiet"
+                [attr.aria-pressed]="joinMode() === 'race'"
+                (click)="onJoinMode('race')"
+                title="Join the competitive race — 3 laps against bots"
+              >
+                🏁 Racing
+              </button>
+            </div>
+            @if (roomPreviewText(); as preview) {
+              <!-- Who is ALREADY in the room, before this page joins: the one
+                   place a person can see the mode split a room has. -->
+              <p class="drive-room-preview" id="drive-room-preview" role="status">
+                {{ preview }}
+              </p>
+            }
+            <button
+              type="button"
+              class="drive-btn drive-btn--go"
+              (click)="joinMultiplayer()"
+              [title]="
+                joinMode() === 'fly'
+                  ? 'The room shares a flying ceiling of ' + flyTopSpeedMph + ' mph, and Up/Down climbs'
+                  : joinMode() === 'race'
+                    ? 'Join the competitive race — 3 laps against bots at up to ' + roomTopSpeedMph + ' mph'
+                    : 'The room shares one top speed of ' + roomTopSpeedMph + ' mph — the same ceiling a solo drive has'
+              "
+            >
+              {{
+                joinMode() === 'fly'
+                  ? '✈ Join flying'
+                  : joinMode() === 'race'
+                    ? '🏁 Join racing'
+                    : '🚗 Join driving'
+              }}
+            </button>
+          </div>
+        }
+        @if (multiplayer.status() !== 'off') {
+          <div class="drive-multiplayer-state" role="status">
+            <span>{{
+              multiplayer.status() === 'online'
+                ? 'Room connected · ' +
+                  (match()?.race ? 'racing' : flying() ? 'flying' : 'driving') +
+                  ' · ' +
+                  (flying() ? flyTopSpeedMph : roomTopSpeedMph) +
+                  ' mph top speed'
+                : multiplayer.status()
+            }}</span>
+            @if (multiplayer.error(); as multiplayerWhy) {
+              <span>{{ multiplayerWhy }}</span>
+            }
+            <button type="button" class="drive-btn drive-btn--quiet" (click)="leaveMultiplayer()">
+              Leave room
+            </button>
+          </div>
+        }
+      </div>
+
+      <div
+        class="drive-stage"
+        #stage
+        [class.drive-stage--idle]="!sequence().length"
+        [class.drive-stage--room]="multiplayer.online()"
+        [attr.data-renderer]="rendererLabel()"
+      >
+        <div
+          #cityMap
+          class="drive-city"
+          [class.drive-city--look]="lookActive()"
+          (pointerdown)="onStageDown($event)"
+          (pointermove)="onLookMove($event)"
+          (pointerup)="onLookUp($event)"
+          (pointercancel)="onLookUp($event)"
+          role="img"
+          aria-label="A 3D terrain drive: OpenStreetMap buildings and AWS elevation tiles around the road"
+        ></div>
+
+        @if (weatherFilm(); as film) {
+          <!-- What the sky is dropping on the glass. Decorative, so it is
+               hidden from a reader and never a control: a drag turns the
+               camera underneath it. -->
+          <div
+            class="drive-weather"
+            [class.drive-weather--rain]="film === 'rain'"
+            [class.drive-weather--snow]="film === 'snow'"
+            aria-hidden="true"
+          ></div>
+        }
+
+        <!-- How fast the picture is going: a vignette and speed streaks over the
+             stage, driven by the car's own speed and slide (see `rushLevel`).
+             Decorative, never a control, and at zero opacity it costs nothing. -->
+        <div class="drive-rush" aria-hidden="true" [style.opacity]="rushLevel()"></div>
+
+        <!-- The road from above, turned so the car faces up: the next two
+             blocks, at a glance, over the windscreen view. The legend under it
+             names the kinds of place the dots are, read from the dots. -->
+        @if (overhead(); as overheadMap) {
+          <div class="drive-overhead">
+            <svg
+              class="drive-overhead__map"
+              id="drive-overhead"
+              [attr.viewBox]="'0 0 ' + overheadMap.size + ' ' + overheadMap.size"
+              role="img"
+              aria-label="Plan view of the road ahead, with the places tagged along it"
+            >
+              @if (overheadMap.path) {
+                <path
+                  [attr.d]="overheadMap.path"
+                  fill="none"
+                  stroke="#38bdf8"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-opacity="0.85"
+                />
+              }
+              @for (dot of overheadMap.dots; track $index) {
+                <circle [attr.cx]="dot.x" [attr.cy]="dot.y" r="2.4" [attr.fill]="dot.color" />
+              }
+              <circle
+                [attr.cx]="overheadMap.car.x"
+                [attr.cy]="overheadMap.car.y"
+                r="4"
+                fill="#ffffff"
+                stroke="#0ea5e9"
+                stroke-width="2"
+              />
+            </svg>
+            @if (overheadKinds().length) {
+              <ul class="drive-overhead__legend">
+                @for (entry of overheadKinds(); track entry.kind) {
+                  <li>
+                    <span
+                      class="drive-overhead__swatch"
+                      [style.background]="entry.color"
+                      aria-hidden="true"
+                    ></span>
+                    <span class="drive-overhead__label">{{ entry.label }}</span>
+                    @if (entry.count > 1) {
+                      <span class="drive-overhead__count">×{{ entry.count }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+        }
+
+        <!-- The roam's own sentence, over the stage: an immersive drive hides
+             the setup panel, and that is the one line a driver needs. While a
+             retry is running, the SAME slot says why it is rebuilding rather
+             than leaving the previous sentence looking like the current one. -->
+        @if (stageRoamWhy(); as rebuildWhy) {
+          <p class="drive-stage__note" id="drive-roam-note" role="status">{{ rebuildWhy }}</p>
+        } @else if (roamLabel(); as roamNote) {
+          <!-- The street's provenance, as a chip rather than a paragraph: the
+               full sentence is one press away and the title for a pointer, and
+               the chip is what stays on screen after the first few seconds. -->
+          <button
+            type="button"
+            class="drive-stage__note drive-stage__note--provenance"
+            id="drive-roam-note"
+            [class.drive-stage__note--open]="noteOpen()"
+            [title]="roamNote"
+            (click)="toggleRoamNote()"
+          >
+            {{ noteOpen() ? roamNote : roamChip() }}
+          </button>
+        }
+
+        @if (modelsSkipped()) {
+          <!-- A CPU rasteriser draws the cars as flat dots, and the page says so
+               rather than letting a driver wonder why the traffic is circles.
+               The press is remembered for this box (see `enableVehicleModels`). -->
+          <button
+            type="button"
+            class="drive-stage__note drive-stage__note--provenance"
+            id="drive-models-on"
+            [title]="
+              'This browser reported ' +
+              (rendererLabel() ?? 'no WebGL renderer') +
+              ', so the cars are flat dots. Press to draw 3D models anyway — remembered for this box'
+            "
+            (click)="enableVehicleModels()"
+          >🧊 Draw 3D cars</button>
+        }
+
+        <!-- A hit is said on the screen, because the scoreboard's number is a
+             second glance away and a paint that lands is the moment. -->
+        @if (paintHit(); as hit) {
+          <p
+            class="drive-stage__note drive-stage__note--paint"
+            id="drive-paint-hit"
+            [class.drive-stage__note--tagged]="paintTone() === 'tagged'"
+            [class.drive-stage__note--hint]="paintTone() === 'hint'"
+            role="status"
+          >
+            {{ hit }}
+          </p>
+        }
+
+        @if (!sequence().length) {
+          <div class="drive-stage__empty">
+            <p class="drive-stage__empty-title">Pick a city, then a ride</p>
+            <p>
+              Phoenix, Tokyo or any corner you type — a real OpenStreetMap
+              street, drawn in 3D.
+            </p>
+          </div>
+        }
+
+        @if (sequence().length) {
+          <!-- The foe gets its OWN bar. It is not a player: counting it as one
+               made a solo room read "2 players", and a health bar in the list
+               beside the drivers would imply you can race it. -->
+          @if (foe(); as boss) {
+            <aside class="drive-boss" [attr.aria-label]="boss.name">
+              <strong>{{ bossEmblem(boss.id) }} {{ boss.name }} is aloft</strong>
+              <span class="drive-boss__health" [title]="boss.health + '% of its paint left'">
+                <span
+                  class="drive-boss__health-fill"
+                  [style.width.%]="healthPercent(boss)"
+                ></span>
+              </span>
+              <p class="drive-boss__rule">
+                Paint it apart together — every hit it lands takes a point from you.
+              </p>
+            </aside>
+          }
+          <!-- The lake's own landmark, named where it can be seen: a plaque, not
+               a HUD chip. It says what she is and what her guns do, because the
+               page draws her either way and a driver deserves to know that the
+               grey shape out there is shooting. -->
+          @if (shipNearby()) {
+            <aside class="drive-plaque" aria-label="USS Arizona">
+              <strong>USS Arizona (BB-39)</strong>
+              <span>608 ft · at anchor in Tempe Town Lake</span>
+              <p>Her main battery covers the water. A hit from it costs a point — and she cannot be painted apart.</p>
+            </aside>
+          }
+          @if (roomPlayers().length) {
+            <aside
+              class="drive-scoreboard"
+              [class.drive-scoreboard--faded]="victoryOverScoreboard()"
+              [class.drive-scoreboard--snapped]="victorySnapped()"
+              aria-label="Free-for-all scoreboard"
+            >
+              <strong>
+                {{ match()?.race ? 'Race' : 'Free for all' }} · {{ roomPlayers().length }}
+                {{ roomPlayers().length === 1 ? 'player' : 'players' }}</strong>
+              <!-- The board says its own rule: a dragged result rings it after
+                   the host's delay, which is also quoted on the start card. -->
+              @if (victoryRound()) {
+                <p class="drive-scoreboard__note">
+                  Drag the result over this board — it rings after {{ victoryHoverMs }} ms.
+                </p>
+              }
+              <!-- The round's own clock, from the room: a match is five minutes,
+                   and the room names the winner before the street changes. -->
+              @if (match(); as round) {
+                <p class="drive-scoreboard__clock" [attr.data-match-state]="round.state">
+                  @if (round.state === 'live') {
+                    ⏱ Round {{ round.round }} · {{ matchClock() }} left
+                    <span class="drive-scoreboard__length">· {{ matchLengthLabel() }} rounds</span>
+                  } @else if (round.winner) {
+                    🏁 {{ round.winner.name }} took round {{ round.round }} with
+                    {{ round.winner.score }} pts
+                  } @else {
+                    🏁 Round {{ round.round }} is over
+                  }
+                </p>
+                @if (round.state === 'awaiting-map') {
+                  <p class="drive-scoreboard__next">
+                    The street is changing — {{ nextMapLine() }}
+                  </p>
+                }
+              }
+              @for (player of scoreboardRows(); track player.id; let index = $index) {
+                <div
+                  [class.drive-scoreboard__self]="player.id === multiplayer.playerId()"
+                  [attr.data-health]="player.health"
+                >
+                  <span class="drive-scoreboard__name">
+                    {{ index + 1 }}.
+                    @if (player.id === paintLeader()) {
+                      <span class="drive-scoreboard__lead" title="Most points">👑</span>
+                    }
+                    @if (player.mode === 'fly') {
+                      <span class="drive-scoreboard__fly" title="Flying">🚁</span>
+                    }
+                    @if (player.bot) {
+                      <span class="drive-scoreboard__bot" title="A bot driver">bot</span>
+                    }
+                    {{ player.name }}
+                  </span>
+                  <span class="drive-scoreboard__stat">
+                    @if (player.mode === 'fly') {
+                      🚁 {{ flightHeight(player) }} · {{ player.score }} pts
+                    } @else if (raceLive()) {
+                      lap {{ player.lap }}/{{ raceLaps }} · {{ player.score }} pts
+                    } @else {
+                      {{ player.score }} pts · lap {{ player.lap }}
+                    }
+                  </span>
+                  <!-- A bar, not a number: 100 hp minus 34 a hit is two more
+                       paints and a wreck, and that is the pace of the game. -->
+                  <span class="drive-scoreboard__health" [title]="player.health + ' hp of 100'">
+                    <span
+                      class="drive-scoreboard__health-fill"
+                      [style.width.%]="healthPercent(player)"
+                      [class.drive-scoreboard__health-fill--low]="player.health <= 33"
+                    ></span>
+                  </span>
+                </div>
+              }
+              @if (paintFeed().length) {
+                <ul class="drive-scoreboard__feed" aria-label="Hits the room still remembers">
+                  @for (row of paintFeed(); track row.id) {
+                    <li
+                      [class.drive-scoreboard__feed--mine]="row.mine"
+                      [class.drive-scoreboard__feed--theirs]="row.theirs"
+                    >{{ row.text }}</li>
+                  }
+                </ul>
+              }
+            </aside>
+          }
+          <!-- The round is over: the final standings stand over the street
+               until the driver closes them, or until the next round goes live.
+               The card is frozen at the bell, so the break cannot shrink the
+               field under someone still reading it. -->
+          @if (victoryRound(); as round) {
+            @if (victoryCompact()) {
+              <aside
+                class="drive-victory drive-victory--chip"
+                aria-label="Round result"
+                [attr.data-victory-round]="round.round"
+              >
+                <button
+                  type="button"
+                  class="drive-victory__chip"
+                  (click)="expandVictory()"
+                  title="Open the full result"
+                >
+                  🏆
+                  @if (round.winner) {
+                    {{ round.winner.name }} took round {{ round.round }} ·
+                    {{ round.winner.score }} pts
+                  } @else {
+                    Round {{ round.round }} ended scoreless
+                  }
+                  · view result
+                </button>
+              </aside>
+            } @else {
+            <aside
+              class="drive-victory"
+              [class.drive-victory--live]="victoryLive()"
+              aria-label="Round result and final standings"
+              [attr.data-victory-round]="round.round"
+              [attr.data-victory-state]="round.state"
+            >
+              <section
+                class="drive-victory__card"
+                [class.drive-victory__card--draggable]="victoryPinned()"
+                [class.drive-victory__card--dragging]="victoryDragging()"
+                [style.transform]="victoryTransform()"
+                (pointerdown)="startVictoryDrag($event)"
+                (pointermove)="moveVictoryDrag($event)"
+                (pointerup)="endVictoryDrag($event)"
+                (pointercancel)="endVictoryDrag($event)"
+              >
+                <p class="drive-victory__kicker">
+                  Round {{ round.round }} · final · {{ matchLengthLabel() }} rounds
+                </p>
+                <h2>
+                  @if (round.winner) {
+                    🏆 {{ round.winner.name }} takes the round
+                  } @else {
+                    Round {{ round.round }} ended scoreless
+                  }
+                </h2>
+                <p class="drive-victory__lede">
+                  @if (round.winner) {
+                    {{ round.winner.score }} pts · final standings
+                  } @else {
+                    Final standings
+                  }
+                </p>
+                <p class="drive-victory__map">
+                  Map size {{ victoryMapLabel() }}
+                  @if (victoryFixLabel(); as fix) {
+                    <span>· {{ fix }}</span>
+                  }
+                </p>
+                @if (victoryRows().length) {
+                  <ol class="drive-victory__board">
+                    @for (row of victoryRows(); track row.id) {
+                      <li
+                        [class.drive-victory__row--first]="row.rank === 1"
+                        [class.drive-victory__row--self]="row.self"
+                      >
+                        <span class="drive-victory__rank">{{ row.rank }}</span>
+                        <span class="drive-victory__name">
+                          {{ row.name }}
+                          @if (row.host) {
+                            <span class="drive-victory__host" title="Owns the map size">host</span>
+                          }
+                          @if (row.fixedMap) {
+                            <span
+                              class="drive-victory__fix"
+                              title="Corrected the map size this round"
+                            >map</span>
+                          }
+                          @if (row.flying) {
+                            <span class="drive-victory__fly" title="Flying">🚁</span>
+                          }
+                          @if (row.bot) {
+                            <span class="drive-victory__bot" title="A bot driver">bot</span>
+                          }
+                          @if (row.self) {
+                            <span class="drive-victory__you">you</span>
+                          }
+                        </span>
+                        <span class="drive-victory__points">
+                          {{ row.score }} pts
+                          @if (!row.flying) {
+                            · lap {{ row.lap }}
+                          }
+                        </span>
+                      </li>
+                    }
+                  </ol>
+                }
+                @if (victorySelf(); as mine) {
+                  <p class="drive-victory__you-line" role="status">{{ mine }}</p>
+                }
+                <p class="drive-victory__next">
+                  @if (victoryLive()) {
+                    The next round is running — close this when you have read it.
+                  } @else if (round.state === 'awaiting-map') {
+                    The street is changing — {{ nextMapLine() }}
+                  } @else {
+                    The next round begins after the break — the street changes first.
+                  }
+                </p>
+                <p class="drive-victory__announce" role="status" aria-live="polite">{{
+                  victoryHintOpen() ? 'Result card help shown.' : ''
+                }}</p>
+                @if (!victoryHintSeen() || victoryHintOpen()) {
+                  <p class="drive-victory__hint">
+                    <span>
+                      Pin keeps this open while the next round runs · drag the card to move it<span
+                        class="drive-victory__keys"
+                      > · Shift+R resets</span>.
+                    </span>
+                    <button
+                      type="button"
+                      class="drive-victory__hint-close"
+                      (click)="closeVictoryHint()"
+                      aria-label="Hide result card help"
+                    >×</button>
+                  </p>
+                }
+                <div class="drive-victory__actions">
+                  <button
+                    type="button"
+                    class="drive-btn drive-btn--quiet drive-victory__dismiss"
+                    (click)="dismissVictory()"
+                  >Close result <kbd class="drive-victory__esc">Esc</kbd></button>
+                  <button
+                    type="button"
+                    class="drive-btn drive-btn--quiet drive-victory__pin"
+                    [attr.aria-pressed]="victoryPinned()"
+                    (click)="toggleVictoryPin()"
+                    title="Keep the full result up while the next round runs"
+                  >{{ victoryPinned() ? '📌 Pinned' : '📌 Pin result' }}</button>
+                  @if (victoryCorner()) {
+                    <button
+                      type="button"
+                      class="drive-btn drive-btn--quiet drive-victory__reset"
+                      (click)="resetVictoryPosition()"
+                      title="Put the result back where it started (Shift+R)"
+                      aria-label="Reset the result's position"
+                    >⟲</button>
+                  }
+                  @if (victoryHintSeen()) {
+                    <button
+                      type="button"
+                      class="drive-btn drive-btn--quiet drive-victory__help"
+                      [attr.aria-expanded]="victoryHintOpen()"
+                      (click)="toggleVictoryHint()"
+                      title="About this card"
+                      aria-label="About this card"
+                    >?</button>
+                  }
+                </div>
+              </section>
+            </aside>
+            }
+          }
+
+          <div
+            class="drive-cockpit drive-cockpit--street"
+            aria-hidden="true"
+          >
+            <div class="drive-cockpit__hood"></div>
+            <div
+              class="drive-cockpit__wheel"
+              [style.transform]="'translateX(-50%) rotate(' + steeringDegrees() + 'deg)'"
+            >
+              <span class="drive-cockpit__wheel-ring"></span>
+              <span class="drive-cockpit__wheel-spoke drive-cockpit__wheel-spoke--left"></span>
+              <span class="drive-cockpit__wheel-spoke drive-cockpit__wheel-spoke--right"></span>
+              <span class="drive-cockpit__wheel-spoke drive-cockpit__wheel-spoke--bottom"></span>
+              <span class="drive-cockpit__wheel-hub"></span>
+            </div>
+            <div class="drive-cockpit__dash"></div>
+          </div>
+
+          @if (windshield(); as glass) {
+            <div class="drive-windshield" aria-hidden="true">
+              <div class="drive-windshield__glare"></div>
+              <div class="drive-windshield__frame"></div>
+              <div class="drive-windshield__hud">
+                @if (glass.street || glass.look) {
+                  <p class="drive-windshield__line">
+                    @if (glass.street) {
+                      <span class="drive-windshield__street">{{ glass.street }}</span>
+                    }
+                    @if (glass.look) {
+                      <span class="drive-windshield__look">{{ glass.look }}</span>
+                    }
+                  </p>
+                }
+                <div class="drive-windshield__row">
+                  <div class="drive-windshield__cell">
+                    <span class="drive-windshield__label">Speed</span>
+                    <span class="drive-windshield__value" [attr.data-windshield-speed]="glass.speed">
+                      {{ glass.speed }}
+                    </span>
+                    @if (glass.ceiling; as ceiling) {
+                      <span class="drive-windshield__ceiling">{{ ceiling }}</span>
+                    }
+                  </div>
+                  <div class="drive-windshield__cell drive-windshield__cell--compass">
+                    <span class="drive-windshield__label">Heading</span>
+                    <span
+                      class="drive-windshield__tape"
+                      [style.background-position-x.px]="glass.tape"
+                    ></span>
+                    <span
+                      class="drive-windshield__value drive-windshield__value--small"
+                      [attr.data-windshield-bearing]="glass.bearing.toFixed(0)"
+                    >{{ glass.heading }} · {{ glass.bearing.toFixed(0) }}°</span>
+                  </div>
+                  <div class="drive-windshield__cell">
+                    <span class="drive-windshield__label">View</span>
+                    <span
+                      class="drive-windshield__value drive-windshield__value--small"
+                      [attr.data-windshield-altitude]="glass.altitude"
+                    >{{ glass.altitude }}</span>
+                  </div>
+                </div>
+                @if (glass.turret !== null) {
+                  <div class="drive-windshield__row drive-windshield__row--turret">
+                    <div class="drive-windshield__cell">
+                      <span class="drive-windshield__label">Turret</span>
+                      <span
+                        class="drive-windshield__value drive-windshield__value--small"
+                        [attr.data-windshield-turret]="glass.turret"
+                        [attr.data-windshield-auto]="glass.auto ? '1' : '0'"
+                        [attr.data-windshield-lock]="glass.lock"
+                        [attr.data-windshield-mode]="glass.mode"
+                      >{{ glass.turret }}° · {{ glass.turretMode }}</span>
+                    </div>
+                    <div class="drive-windshield__cell drive-windshield__cell--radar">
+                      <span class="drive-windshield__label">
+                        Radar · {{ glass.lock ? 'lock' : 'scan' }}
+                      </span>
+                      <span class="drive-windshield__scope">
+                        <span class="drive-windshield__ring"></span>
+                        <span class="drive-windshield__sweep"></span>
+                        <span class="drive-windshield__nose"></span>
+                        @for (contact of glass.contacts; track contact.id) {
+                          <span
+                            class="drive-windshield__blip"
+                            [class.drive-windshield__blip--hot]="contact.hot"
+                            [class.drive-windshield__blip--foe]="contact.foe"
+                            [class.drive-windshield__blip--near]="contact.near"
+                            [style.left.%]="50 + contact.x"
+                            [style.top.%]="50 + contact.y"
+                            [attr.data-metres]="contact.metres"
+                          ></span>
+                        }
+                      </span>
+                    </div>
+                  </div>
+                }
+                @if (glass.air) {
+                  <div class="drive-windshield__row drive-windshield__row--turret">
+                    <div class="drive-windshield__cell">
+                      <span class="drive-windshield__label">Air</span>
+                      <span
+                        class="drive-windshield__value drive-windshield__value--small"
+                        [attr.data-windshield-air]="glass.air"
+                      >{{ glass.air }}</span>
+                    </div>
+                  </div>
+                }
+                @if (battle.briefing(); as brief) {
+                  @if (brief.alert || brief.contacts.length || brief.paint !== null) {
+                    <div
+                      class="drive-windshield__assistant"
+                      [attr.data-tone]="brief.alert?.tone ?? 'idle'"
+                      [attr.data-windshield-assistant]="brief.contacts.length"
+                    >
+                      <div class="drive-windshield__assistant-head">
+                        <span class="drive-windshield__assistant-title">◈ Battle assistant</span>
+                        @if (brief.paint !== null) {
+                          <span
+                            class="drive-windshield__assistant-paint"
+                            [attr.data-assistant-paint]="brief.paint"
+                          >{{ brief.paint }} paint · {{ brief.score }} pts</span>
+                        }
+                      </div>
+                      @if (brief.alert; as alert) {
+                        <p
+                          class="drive-windshield__assistant-alert"
+                          [attr.data-assistant-alert]="alert.tone"
+                        >{{ alert.text }}</p>
+                      }
+                      @if (brief.contacts.length) {
+                        <ul class="drive-windshield__assistant-contacts">
+                          @for (contact of brief.contacts; track contact.id) {
+                            <li
+                              [class.drive-windshield__assistant-contact--hot]="contact.hot"
+                              [class.drive-windshield__assistant-contact--foe]="contact.isFoe"
+                              [attr.data-assistant-contact]="contact.id"
+                            >
+                              <span class="drive-windshield__assistant-kind">{{ contact.typeLabel }}</span>
+                              <span class="drive-windshield__assistant-name">{{ contact.name }}</span>
+                              <span class="drive-windshield__assistant-bearing">
+                                {{ contact.clock }} · {{ contact.bearingDeg.toFixed(0) }}°
+                              </span>
+                              <span class="drive-windshield__assistant-elevation">{{ contact.elevationText }}</span>
+                              <span class="drive-windshield__assistant-range">{{ contact.rangeText }}</span>
+                            </li>
+                          }
+                        </ul>
+                        @if (brief.contactCount > brief.contacts.length) {
+                          <p class="drive-windshield__assistant-empty">
+                            +{{ brief.contactCount - brief.contacts.length }} more on scope
+                          </p>
+                        }
+                      } @else if (!brief.alert) {
+                        <p class="drive-windshield__assistant-empty">Radar clear · no contacts</p>
+                      }
+                      @if (brief.ship; as ship) {
+                        <p class="drive-windshield__assistant-ship" [attr.data-assistant-ship]="ship.rangeText">
+                          <span class="drive-windshield__assistant-kind">{{ ship.typeLabel }}</span>
+                          <span class="drive-windshield__assistant-name">{{ ship.name }}</span>
+                          <span>{{ ship.clock }} · {{ ship.bearingDeg.toFixed(0) }}°</span>
+                          <span>{{ ship.rangeText }}</span>
+                          <span class="drive-windshield__assistant-detail">{{ ship.detail }}</span>
+                        </p>
+                      }
+                    </div>
+                  }
+                }
+                <p class="drive-windshield__controls">
+                  {{ controlsText() }}
+                </p>
+              </div>
+            </div>
+          }
+
+          <p class="drive-assistant-sr" role="status" aria-live="polite">
+            {{ battle.alert()?.text ?? '' }}
+          </p>
+
+          @if (mirrorOn()) {
+            <!-- The rear-view mirror. A carve-out of the picture rather than a
+                 second camera: the cars on it are the same placements the layer
+                 is drawing, projected onto the glass by `mirrorView`. -->
+            <div class="drive-mirror" id="drive-mirror" aria-hidden="true">
+              <div class="drive-mirror__glass">
+                @for (car of mirror(); track $index) {
+                  <span
+                    class="drive-mirror__car"
+                    [attr.data-tone]="car.tone"
+                    [attr.data-police]="car.police ? '1' : null"
+                    [attr.data-depth]="car.depth.toFixed(2)"
+                    [style.left.%]="50 + car.x * 45"
+                    [style.bottom.%]="7 + car.depth * 58"
+                    [style.transform]="'scale(' + (1 - car.depth * 0.4).toFixed(2) + ')'"
+                  ></span>
+                }
+              </div>
+            </div>
+          }
+
+          <div
+            class="drive-hud"
+            id="drive-hud"
+            [class.drive-hud--collision]="collision() !== null"
+            [attr.data-lat]="cityHud()?.lat"
+            [attr.data-lon]="cityHud()?.lon"
+            [attr.data-bearing]="cityHud()?.bearing"
+            [attr.data-altitude]="altitude().toFixed(1)"
+            [attr.data-flight-altitude]="pilotActive() ? flightAltitude().toFixed(1) : null"
+            [attr.data-plane-models]="planeModels()"
+            [attr.data-planes]="planeAttitudes()"
+            [attr.data-camera]="cameraFrame()"
+            [attr.data-slip]="slipDeg().toFixed(1)"
+            [attr.data-extrusions]="extrusionIds()"
+            [attr.data-flight]="flightFrame()"
+            [attr.data-pattern]="patternId()"
+            [attr.data-facade]="facadeSwap()"
+            [attr.data-imagery]="imageryState()"
+            [attr.data-ground]="groundIds()"
+            [attr.data-civic]="civicKinds()"
+            [attr.data-signage]="signageKinds()"
+          >
+            <span class="drive-hud__mileage">{{ progress() }}</span>
+            <span class="drive-hud__speed">{{ speedText() }}</span>
+            @if (!pilotActive()) {
+              <span class="drive-hud__limit">{{ policeLimit() }} mph limit</span>
+            }
+            @if (multiplayer.online() && !pilotActive() && speed() < 1) {
+              <!-- A room's grid is a place to be shot at: a car that has just
+                   joined is told the one press that leaves it. -->
+              <span class="drive-hud__go">Hold {{ controlLabel('throttle') }} to go</span>
+            }
+            @if (checkpointText(); as gates) {
+              <!-- The room's lap is five gates, and this is the one it is
+                   counting next: a driver mid-race could not see where they
+                   were on the loop, only that the lap was still 0. The arrow
+                   turns to the gate relative to the nose, like the map edge's. -->
+              <span
+                class="drive-hud__checkpoint"
+                role="status"
+                [attr.data-checkpoint-gate]="checkpointGuide()?.gate"
+                [attr.data-checkpoint-gates]="checkpointGuide()?.gates"
+                [attr.data-checkpoint-metres]="(checkpointGuide()?.metres ?? 0).toFixed(0)"
+                [attr.data-checkpoint-off]="checkpointOff().toFixed(0)"
+              >
+                <span
+                  class="drive-hud__checkpoint-arrow"
+                  aria-hidden="true"
+                  [style.transform]="'rotate(' + checkpointOff().toFixed(0) + 'deg)'"
+                >↑</span>
+                {{ gates }}
+              </span>
+            }
+            @if (raceLive()) {
+              <!-- The race's own three numbers, from the room: the lap being
+                   driven, this car's place in the field, and the bell. A race
+                   is three laps, so "lap 0" alone said nothing about how far
+                   in a driver was. -->
+              <span
+                class="drive-hud__race"
+                role="status"
+                [attr.data-race-round]="match()?.round"
+                [attr.data-race-lap]="multiplayer.self()?.lap ?? 0"
+                [attr.data-race-place]="racePlace()?.position ?? null"
+                [attr.data-race-field]="racePlace()?.field ?? null"
+                [attr.data-race-route]="raceRoutePaint()"
+                [attr.data-race-gates]="raceGateCount()"
+              >
+                🏁 {{ raceLapText() }}
+                @if (racePositionText(); as place) {
+                  · {{ place }}
+                }
+                · ⏱ {{ matchClock() }}
+              </span>
+            }
+            <!-- The page's own scale, on screen: the car and the street are
+                 the same metres the buildings are extruded in, so a person can
+                 hold one against the other rather than take it on trust. -->
+            @if (pilotActive()) {
+              <!-- A plane is not a car on a street: the scale chip would be a
+                   claim about a body that is not on the road. -->
+              <span class="drive-hud__scale drive-hud__ambient"
+                [attr.data-flight-top]="flyTopSpeedMph">
+                ✈ flying · {{ flyTopSpeedMph }} mph top
+              </span>
+            } @else {
+              <span
+                class="drive-hud__scale drive-hud__ambient"
+                [attr.data-car-length]="carLengthMetres"
+                [attr.data-street-width]="streetWidthMetres"
+                title="The drawn car is a 4.6 m saloon and this street is 9.2 m of carriageway — the metres OpenStreetMap's buildings are extruded in"
+              >🚗 {{ carLengthMetres }} m car · {{ streetWidthMetres }} m street</span>
+            }
+            @if (pilotActive()) {
+              <span class="drive-hud__flight" role="status">🚁 {{ flightText() }}</span>
+            } @else {
+              <span class="drive-hud__altitude">{{ altitudeText() }}</span>
+            }
+            @if (slipText(); as drift) {
+              <span class="drive-hud__slip" role="status">{{ drift }}</span>
+            }
+            @if (lookText(); as look) {
+              <span
+                class="drive-hud__look"
+                [attr.data-look-yaw]="lookYaw().toFixed(0)"
+                [attr.data-look-pitch]="lookPitch().toFixed(0)"
+              >{{ look }}</span>
+            }
+            @if (roamStraightText(); as straightLine) {
+              <span class="drive-hud__line">{{ straightLine }}</span>
+            }
+            @if (policeText(); as police) {
+              <!-- A cruiser behind the car: the chip says so, and the mirror
+                   and the lights are the rest of it. -->
+              <span
+                class="drive-hud__police"
+                role="status"
+                [attr.data-police]="policeMode()"
+                [attr.data-police-limit]="policeLimit()"
+              >{{ police }}</span>
+            }
+            @if (collisionText(); as hit) {
+              <span class="drive-hud__collision" role="status" [attr.data-collision]="collision()">
+                @if (collision() === 'building') {
+                  <!-- A wall hit is cleared in reverse, so the chip points at the
+                       pedal that does it rather than only naming the wall. -->
+                  <span class="drive-hud__collision-arrow" aria-hidden="true">↓</span>
+                }
+                {{ hit }}
+              </span>
+            }
+            @if (knockedLine(); as knocked) {
+              <span
+                class="drive-hud__knock"
+                role="status"
+                [class.drive-hud__knock--fading]="knockFading()"
+              >{{ knocked }}</span>
+            }
+            @if (mapEdgeText(); as edge) {
+              <!-- The map's edge, and the countdown that ends a drift past it:
+                   the arrow points at the edge while it is far, and back at
+                   the street once the car is near or past it. That angle is
+                   relative to the nose, because the map turns with the car. -->
+              <span
+                class="drive-hud__map-edge"
+                role="status"
+                [attr.data-map-edge]="mapEdgeLevel() === 'outside' ? 'outside' : 'near'"
+                [attr.data-map-edge-level]="mapEdgeLevel()"
+              >
+                <span
+                  class="drive-hud__map-edge-arrow"
+                  aria-hidden="true"
+                  [style.transform]="'rotate(' + mapEdgeTurn().toFixed(0) + 'deg)'"
+                >↑</span>
+                {{ edge }}
+              </span>
+            }
+            @if (mapSizeText(); as size) {
+              <!-- The corridor's width, beside the edge marker it belongs to. -->
+              <span class="drive-hud__map-size" title="Map corridor radius">{{ size }}</span>
+            }
+            @if (mapUndoHint(); as hint) {
+              <!-- The ghost corridor's old size, while the undo is still open. -->
+              <span class="drive-hud__map-ghost" title="The size the undo would bring back">
+                {{ hint }}
+              </span>
+            }
+            @if (mapChangeText(); as notice) {
+              <!-- A live resize is announced to everyone; the host gets the
+                   one click that takes it back before the window closes. -->
+              <span class="drive-hud__map-change" role="status">
+                {{ notice }}
+                @if (mapUndo(); as undo) {
+                  <button
+                    type="button"
+                    class="drive-hud__map-undo"
+                    title="Take back the resize"
+                    (click)="undoMapResize()"
+                  >↩ {{ undo.seconds }}s</button>
+                }
+              </span>
+            }
+            @if (conditionsText(); as conditions) {
+              <span class="drive-hud__weather">{{ conditions }}</span>
+            }
+            @if (gripText(); as grip) {
+              <span class="drive-hud__grip" role="status">{{ grip }}</span>
+            }
+            @if (cityHud()) {
+              <!-- Only once there is a road under the car: a level over no road
+                   would name vehicles nothing is drawing. -->
+              <span
+                class="drive-hud__traffic"
+                role="status"
+                [class.drive-hud__traffic--busy]="trafficLevel() === 'busy' || trafficLevel() === 'jammed'"
+                [class.drive-hud__traffic--clear]="trafficLevel() === 'clear'"
+                [attr.data-traffic]="trafficLevel()"
+                [attr.data-traffic-count]="trafficVehicles()"
+              >{{ trafficText() }}</span>
+              <span class="drive-hud__traffic-note drive-hud__ambient">{{ trafficNote() }}</span>
+              @if (!cityReady() && signBoard().length) {
+                <!-- The board the car is about to pass, as WORDS only where
+                     there is no map to stand it on: in the city view it is a
+                     marker at its own coordinate. Silent when none is near — a
+                     sign is a place, not a claim about the road. -->
+                <span
+                  class="drive-hud__sign"
+                  role="status"
+                  [attr.data-sign]="signHeading()"
+                >
+                  <span class="drive-hud__sign-head">🪧 {{ signHeading() }}</span>
+                  @for (line of signBoard(); track $index) {
+                    <span class="drive-hud__sign-line" [attr.data-sign-line]="$index">{{ line }}</span>
+                  }
+                </span>
+              }
+              @if (alertLine(); as warning) {
+                <!-- A regional notice has no coordinate, so it is a sentence
+                     rather than a place on the road. -->
+                <span class="drive-hud__alert" role="status" [attr.data-alerts]="alertMore() + 1">
+                  <span class="drive-hud__alert-head">
+                    ⚠ AZ 511 alert@if (alertWhere(); as where) { · {{ where }}}
+                  </span>
+                  <span class="drive-hud__alert-text">{{ warning }}</span>
+                  @if (alertMore() > 0) {
+                    <span class="drive-hud__alert-more">+{{ alertMore() }} more in force</span>
+                  }
+                </span>
+              }
+            }
+            @if (!multiplayer.playerId() && sequence().length) {
+              <!-- Solo has no room scoreboard. This is the score a police round
+                   takes from, shown in the same corner as the road's tallies. -->
+              <span
+                class="drive-hud__score"
+                role="status"
+                [attr.data-solo-score]="soloScore()"
+              >Solo score {{ soloScore() }} pts</span>
+              @if (timeAttackView(); as attack) {
+                <!-- The solo time attack: one measured mile from the drop. The
+                     record is this browser's, so the chip shows the best even
+                     before the first attempt. -->
+                <span
+                  class="drive-hud__time-attack"
+                  [class.drive-hud__time-attack--record]="attack.record"
+                  [attr.data-time-attack]="attack.state"
+                  [attr.data-time-attack-best]="attack.best"
+                  [attr.data-time-attack-record]="attack.record ? 'yes' : null"
+                >
+                  @if (attack.state === 'done') {
+                    🏁 {{ attack.clock }}
+                    {{
+                      attack.record
+                        ? '· new best!'
+                        : attack.matched
+                          ? '· matched best'
+                          : '· best ' + attack.best
+                    }}
+                    <button
+                      type="button"
+                      class="drive-hud__time-attack-again"
+                      title="Start the mile again from the drop"
+                      (click)="startAgain()"
+                    >↻</button>
+                  } @else {
+                    ⏱ {{ attack.state === 'running' ? attack.clock : 'fastest mile' }}
+                    · best {{ attack.best }}
+                  }
+                </span>
+              }
+              @if (stuntVisible() && !multiplayer.playerId()) {
+                <!-- The chain: what the last few seconds of driving were worth.
+                     The bar is how far through the current multiplier step it
+                     has got, so it fills while a drift is carried and empties
+                     when the chain lapses. -->
+                <span
+                  class="drive-hud__stunt"
+                  role="status"
+                  [class.drive-hud__stunt--hot]="stuntChain() >= 4"
+                  [attr.data-stunt-chain]="stuntChain()"
+                  [attr.data-stunt-points]="stuntPoints()"
+                  [attr.data-stunt-kind]="stuntKind() ?? 'idle'"
+                  [attr.data-stunt-best]="stuntBest()"
+                >
+                  <span class="drive-hud__stunt-mult">×{{ stuntChain() }}</span>
+                  <span class="drive-hud__stunt-label">{{ stuntName() }}</span>
+                  <span class="drive-hud__stunt-track" aria-hidden="true">
+                    <span class="drive-hud__stunt-fill" [style.width.%]="stuntBar()"></span>
+                  </span>
+                </span>
+              }
+            }
+            @if (poiText(); as places) {
+              <span class="drive-hud__places drive-hud__ambient">{{ places }}</span>
+            }
+            @if (landscapeText(); as land) {
+              <span class="drive-hud__landscape drive-hud__ambient">{{ land }}</span>
+            }
+            @if (cityHud(); as city) {
+              <span class="drive-hud__shot drive-hud__ambient">{{ city.heading }} · {{ city.where }}</span>
+              @if (city.street; as street) {
+                <span class="drive-hud__street drive-hud__ambient">{{ street }}</span>
+              }
+            }
+          </div>
+        }
+
+        @if (cityError(); as cityWhy) {
+          <p class="drive-stage__error">{{ cityWhy }}</p>
+        }
+      </div>
+
+      <!--
+        Touch: two sticks rather than a D-pad. The left one steers and pedals,
+        the right one looks, and Fire sits between them at the thumb that is
+        not steering. Hidden on a mouse-and-keyboard screen by the stylesheet.
+      -->
+      <div class="drive-touch" aria-label="Touch controls">
+        <div
+          class="drive-stick drive-stick--left"
+          role="group"
+          aria-label="Left stick: steer and pedals"
+          (pointerdown)="onStickDown('left', $event)"
+          (pointermove)="onStickMove('left', $event)"
+          (pointerup)="onStickUp('left', $event)"
+          (pointercancel)="onStickUp('left', $event)"
+          (contextmenu)="$event.preventDefault()"
+        >
+          <span class="drive-stick__ring" aria-hidden="true"></span>
+          <span
+            class="drive-stick__knob"
+            aria-hidden="true"
+            [style.transform]="'translate(' + leftStick().x + 'px,' + leftStick().y + 'px)'"
+          ></span>
+          <span class="drive-stick__label" aria-hidden="true">Drive</span>
+        </div>
+        <div class="drive-touch__actions">
+          <button
+            type="button"
+            class="drive-touch__lift"
+            aria-label="Climb"
+            [class.drive-touch__lift--on]="up()"
+            title="Climb while flying, or lift the camera over the street"
+            (pointerdown)="hold('up', true)"
+            (pointerup)="hold('up', false)"
+            (pointerleave)="hold('up', false)"
+            (pointercancel)="hold('up', false)"
+            (contextmenu)="$event.preventDefault()"
+          >▲ Climb</button>
+          <button
+            type="button"
+            class="drive-touch__fire"
+            aria-label="Fire"
+            [class.drive-touch__fire--on]="fire()"
+            [title]="
+              multiplayer.online()
+                ? 'Fire a paintball'
+                : 'Join the free-for-all first — paintballs are the room’s'
+            "
+            (pointerdown)="pressFire()"
+            (pointerup)="fire.set(false)"
+            (pointerleave)="fire.set(false)"
+            (pointercancel)="fire.set(false)"
+            (contextmenu)="$event.preventDefault()"
+          >Fire</button>
+          <button
+            type="button"
+            class="drive-touch__lift"
+            aria-label="Descend"
+            [class.drive-touch__lift--on]="down()"
+            title="Descend while flying, or bring the camera back down"
+            (pointerdown)="hold('down', true)"
+            (pointerup)="hold('down', false)"
+            (pointerleave)="hold('down', false)"
+            (pointercancel)="hold('down', false)"
+            (contextmenu)="$event.preventDefault()"
+          >▼ Descend</button>
+        </div>
+        <div
+          class="drive-stick drive-stick--right"
+          role="group"
+          aria-label="Right stick: look around"
+          (pointerdown)="onStickDown('right', $event)"
+          (pointermove)="onStickMove('right', $event)"
+          (pointerup)="onStickUp('right', $event)"
+          (pointercancel)="onStickUp('right', $event)"
+          (contextmenu)="$event.preventDefault()"
+        >
+          <span class="drive-stick__ring" aria-hidden="true"></span>
+          <span
+            class="drive-stick__knob"
+            aria-hidden="true"
+            [style.transform]="'translate(' + rightStick().x + 'px,' + rightStick().y + 'px)'"
+          ></span>
+          <span class="drive-stick__label" aria-hidden="true">Look</span>
+        </div>
+      </div>
+
+      @if (controlsOpen()) {
+        <!--
+          Keyboard and controller are separate tabs on purpose: they are two
+          devices, and rebinding one must not silently move the other.
+        -->
+        <div
+          class="drive-sheet drive-controls"
+          id="drive-controls-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drive-controls-heading"
+        >
+          <div class="drive-sheet__panel">
+            <div class="drive-sheet__head">
+              <h2 id="drive-controls-heading">Controls</h2>
+              <button
+                type="button"
+                class="drive-btn drive-btn--quiet"
+                id="drive-controls-close"
+                (click)="closeControls()"
+                title="Back to the street (Escape)"
+              >✕ Close</button>
+            </div>
+            <div class="drive-controls__tabs" role="tablist" aria-label="Device">
+              <button
+                type="button"
+                role="tab"
+                id="drive-controls-tab-keys"
+                class="drive-chip"
+                [attr.aria-selected]="controlsTab() === 'keys'"
+                (click)="setControlsTab('keys')"
+              >⌨ Keyboard</button>
+              <button
+                type="button"
+                role="tab"
+                id="drive-controls-tab-pad"
+                class="drive-chip"
+                [attr.aria-selected]="controlsTab() === 'pad'"
+                (click)="setControlsTab('pad')"
+              >🎮 Controller</button>
+            </div>
+
+            @if (controlsTab() === 'keys') {
+              <p class="drive-hint">
+                Click a binding, then press the key you want. Escape cancels —
+                and no key is bound to two actions, so the one that had it is
+                swapped rather than silenced.
+              </p>
+              @if (controlsNotice(); as notice) {
+                <p class="drive-hint drive-controls__notice" role="status">{{ notice }}</p>
+              }
+              <ul class="drive-controls__list" id="drive-controls-keys">
+                @for (row of controlActions; track row.action) {
+                  <li>
+                    <span class="drive-controls__what">
+                      <strong>{{ row.label }}</strong>
+                      <small>{{ row.hint }}</small>
+                    </span>
+                    <button
+                      type="button"
+                      class="drive-bind"
+                      [id]="'drive-bind-' + row.action"
+                      [class.drive-bind--waiting]="isRemapping('keys', row.action)"
+                      [attr.aria-label]="'Change ' + row.label"
+                      (click)="beginRemap('keys', row.action)"
+                    >{{ isRemapping('keys', row.action) ? 'Press a key…' : controlLabel(row.action) }}</button>
+                  </li>
+                }
+              </ul>
+              <p class="drive-hint drive-controls__page-keys">
+                Page shortcuts: <kbd>Esc</kbd> closes the round result, and
+                <kbd>Shift</kbd>+<kbd>R</kbd> puts a moved result back and unpins it.
+              </p>
+            } @else {
+              <p class="drive-hint">
+                Press a binding, then a button on the pad. The sticks and the
+                analog triggers stay where they are: left stick steers and
+                pedals, right stick looks, RT accelerates and LT brakes.
+              </p>
+              <ul class="drive-controls__list" id="drive-controls-pad">
+                @for (row of padActions; track row.action) {
+                  <li>
+                    <span class="drive-controls__what">
+                      <strong>{{ row.label }}</strong>
+                      <small>{{ row.hint }}</small>
+                    </span>
+                    <button
+                      type="button"
+                      class="drive-bind"
+                      [id]="'drive-bind-pad-' + row.action"
+                      [class.drive-bind--waiting]="isRemapping('pad', row.action)"
+                      [attr.aria-label]="'Change controller ' + row.label"
+                      (click)="beginRemap('pad', row.action)"
+                    >{{ isRemapping('pad', row.action) ? 'Press a button…' : padLabel(row.action) }}</button>
+                  </li>
+                }
+              </ul>
+              @if (controllerName(); as controller) {
+                <p class="drive-hint">🎮 {{ controller }} connected</p>
+              } @else {
+                <p class="drive-hint">No controller is connected yet.</p>
+              }
+            }
+
+            <div class="drive-controls__map">
+              <span class="drive-controls__what">
+                <strong>Map size</strong>
+                <small>
+                  @if (mapSizeLocked()) {
+                    Only the room's host can resize the map.
+                  } @else if (mapRoundUsed()) {
+                    One map size change per round.
+                  } @else {
+                    How far either side of the street is in the map. Online the
+                    room takes the change at once and pulls every car inside it.
+                  }
+                </small>
+                @if (mapUndoHint(); as hint) {
+                  <small class="drive-controls__ghost" role="status">
+                    Undo would restore {{ hint }}
+                  </small>
+                }
+              </span>
+              <div class="drive-controls__map-actions">
+                <select
+                  class="drive-controls__select"
+                  id="drive-map-radius"
+                  aria-label="Map size"
+                  [value]="mapRadiusShown()"
+                  [disabled]="mapSizeLocked() || mapRoundUsed()"
+                  (change)="setMapRadiusMiles($event)"
+                >
+                  @for (miles of mapRadiusChoices; track miles) {
+                    <option [value]="miles">{{ miles }} mi</option>
+                  }
+                  @if (!mapRadiusIsChoice(mapRadiusShown())) {
+                    <option [value]="mapRadiusShown()">{{ mapRadiusShown() }} mi</option>
+                  }
+                </select>
+                @if (mapUndo(); as undo) {
+                  <button
+                    type="button"
+                    class="drive-controls__undo"
+                    title="Take back the resize you just made"
+                    (click)="undoMapResize()"
+                  >↩ {{ undo.label }} · {{ undo.seconds }}s</button>
+                }
+              </div>
+            </div>
+
+            <div class="drive-controls__foot">
+              <button type="button" class="drive-btn drive-btn--quiet" id="drive-controls-reset" (click)="resetControls()">
+                ↻ Reset {{ controlsTab() === 'pad' ? 'controller' : 'keyboard' }} to defaults
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (sequence().length > 1 && overtureOpen()) {
+        <!-- The same panel, over the street. A dialog because a drive is
+             immersive: the setup form is hidden, and this is the one control
+             that changes what the street is drawn FROM. -->
+        <div
+          class="drive-sheet"
+          id="drive-overture-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drive-sheet-heading"
+        >
+          <div class="drive-sheet__panel">
+            <div class="drive-sheet__head">
+              <h2 id="drive-sheet-heading">Buildings on this street</h2>
+              <button
+                type="button"
+                class="drive-btn drive-btn--quiet"
+                id="drive-overture-close"
+                (click)="closeOverturePanel()"
+                title="Back to the street (Escape)"
+              >
+                ✕ Close
+              </button>
+            </div>
+            <ng-container *ngTemplateOutlet="overturePanel"></ng-container>
+          </div>
+        </div>
+      }
+
+      <div class="drive-actions">
+        @if (sequence().length) {
+          <!-- The way out lives with the other presses, not in the top bar:
+               the top-left corner is the HUD's, and a Menu button there sat on
+               the speed and the mileage. -->
+          <button
+            type="button"
+            class="drive-btn drive-btn--quiet"
+            id="drive-setup"
+            (click)="leaveDrive()"
+          >
+            {{ menuLabel }}
+          </button>
+        }
+        @if (controllerName(); as controller) {
+          <span class="drive-controller" role="status">🎮 {{ controller }} connected</span>
+        }         @else {
+          <span class="drive-controller drive-controller--off">
+            🎮 Connect a gamepad and press any button
+          </span>
+        }
+        @if (multiplayer.playerId()) {
+          <!-- Talking to the car while being painted: one press hears one
+               question and the room's own numbers answer it. Beside Stop
+               rather than over the pads, so a thumb on the wheel never opens
+               the microphone by accident. -->
+          <div class="drive-radio" aria-label="Battle assistant">
+            <button
+              type="button"
+              class="drive-btn drive-radio__ask"
+              id="drive-radio-ask"
+              [class.drive-btn--go]="battle.listening()"
+              [disabled]="battle.listening() || battle.transcribing() || !battle.canAsk()"
+              (click)="battle.ask()"
+              [attr.aria-label]="
+                battle.listening()
+                  ? 'Listening for a battle question'
+                  : battle.canAsk()
+                    ? 'Ask the battle assistant'
+                    : 'Voice questions are not available in this browser'
+              "
+              [title]="
+                battle.canAsk()
+                  ? 'Ask about the battle: status, score, who is near, who hit me, the monster. V asks too.'
+                  : 'Voice questions need Chrome or Edge; the alerts still speak.'
+              "
+            >
+              🎙
+              @if (battle.listening()) {
+                Listening…
+              } @else if (battle.transcribing()) {
+                Thinking…
+              } @else {
+                Voice
+              }
+            </button>
+            <button
+              type="button"
+              class="drive-btn drive-radio__alerts"
+              id="drive-radio-alerts"
+              [attr.aria-pressed]="!battle.alertsMuted()"
+              [attr.aria-label]="
+                battle.alertsMuted() ? 'Battle alerts are off' : 'Battle alerts are on'
+              "
+              [title]="
+                battle.alertsMuted()
+                  ? 'Turn the spoken battle alerts back on'
+                  : 'Mute the spoken battle alerts'
+              "
+              (click)="battle.toggleAlerts()"
+            >
+              {{ battle.alertsMuted() ? '🔇' : '🔊' }}
+            </button>
+            @if (battle.canListen()) {
+              <!-- Hands-free on the hosted page: the press opens the continuous
+                   listener, and only "Hey Dorey" (or a follow-up inside its
+                   window) is answered. Off by default — a microphone that
+                   opens itself is not a drive feature. -->
+              <button
+                type="button"
+                class="drive-btn drive-radio__wake"
+                id="drive-radio-wake"
+                [class.drive-btn--go]="battle.handsFree()"
+                [attr.aria-pressed]="battle.handsFree()"
+                [attr.aria-label]="
+                  battle.handsFree()
+                    ? 'Hands-free is on — stop listening for Hey Dorey'
+                    : 'Listen for Hey Dorey'
+                "
+                [title]="
+                  battle.handsFree()
+                    ? 'Stop the always-on listener'
+                    : 'Hands-free: say “Hey Dorey”, then a battle question'
+                "
+                (click)="battle.toggleHandsFree()"
+              >
+                👂 Wake
+              </button>
+            }
+            @if (battle.lastHeard(); as heard) {
+              <p class="drive-radio__heard">Heard “{{ heard }}”</p>
+            }
+            @if (battle.lastAnswer(); as answer) {
+              <p class="drive-radio__answer" role="status">{{ answer }}</p>
+            }
+            @if (battle.modelProgress(); as percent) {
+              <!-- The download that used to happen inside the first press:
+                   started at a join, so the model is warm by the time a
+                   question is asked. It only fetches weights. -->
+              <p class="drive-radio__model" role="status">
+                🎙 Voice model {{ percent }}% — spoken questions stay on this device
+              </p>
+            }
+          </div>
+        }
+        @if (sequence().length > 1) {
+          <!-- The battle coach: this box's own model, asked about the street on
+               screen. Press-driven only, so a model turn never queues in front
+               of the player; the arithmetic answers beside it stay the facts. -->
+          <div class="drive-coach" aria-label="Battle coach">
+            <div class="drive-coach__prompts">
+              @for (prompt of coachPrompts; track prompt) {
+                <button
+                  type="button"
+                  class="drive-btn drive-coach__prompt"
+                  [disabled]="coachBusy()"
+                  (click)="askCoach(prompt)"
+                >
+                  {{ prompt }}
+                </button>
+              }
+            </div>
+            <div class="drive-coach__ask">
+              <input
+                type="text"
+                class="drive-coach__input"
+                id="drive-coach-question"
+                [value]="coachQuestion()"
+                (input)="coachQuestion.set($any($event.target).value)"
+                (keydown.enter)="askCoach()"
+                [disabled]="coachBusy()"
+                placeholder="Ask the coach about this street…"
+                aria-label="Ask the battle coach"
+              />
+              <button
+                type="button"
+                class="drive-btn drive-btn--go drive-coach__go"
+                id="drive-coach-ask"
+                [disabled]="coachBusy()"
+                (click)="askCoach()"
+              >
+                @if (coachBusy()) {
+                  Thinking…
+                } @else {
+                  🧠 Ask
+                }
+              </button>
+            </div>
+            @if (coachError(); as error) {
+              <p class="drive-coach__error" role="alert">{{ error }}</p>
+            }
+            @if (coachAnswer(); as answer) {
+              <p class="drive-coach__answer" role="status">{{ answer }}</p>
+            }
+          </div>
+        }
+        @if (sequence().length > 1 && canRecord) {
+          <!-- A local take of the street: the canvas is captured and the file is
+               downloaded here, so a recording never leaves the machine. -->
+          <button
+            type="button"
+            class="drive-btn drive-record"
+            id="drive-record"
+            [class.drive-btn--go]="recording()"
+            [attr.aria-pressed]="recording()"
+            (click)="toggleRecording()"
+            [title]="
+              recording()
+                ? 'Stop recording and save the clip to this machine'
+                : 'Record this drive to a file on this machine — up to five minutes, MP4 where this browser can'
+            "
+          >
+            @if (recording()) {
+              ⏺ {{ recordClock() }} · Stop recording
+            } @else {
+              ⏺ Record
+            }
+          </button>
+        }
+        <button type="button" class="drive-btn" [disabled]="!running()" (click)="stopDrive()">
+          ⏹ Stop
+        </button>
+        @if (finished()) {
+          <button type="button" class="drive-btn drive-btn--go" (click)="startAgain()">
+            ↻ Drive again
+          </button>
+        }
+      </div>
+
+      <p class="drive-hint">
+        W/S accelerate and brake, A/D or the left and right arrows steer, and the
+        up and down arrows climb a flying aircraft or lift the camera over the
+        street and set it back down — in a car the camera is what climbs, and on
+        a touch screen the ▲ Climb and ▼ Descend buttons do the same while the
+        left stick's up/down also climbs in flight. A gamepad's
+        triggers are analog: a trigger pulled halfway accelerates halfway. In
+        multiplayer, Space or the pad's A button fires a paintball from the roof
+        marker:
+        a hit on another player's car is a point, three hits wreck it, and the
+        paint stays on the car it hit for a moment (a miss costs nothing). The
+        street camera rides at a
+        windscreen's eye: a map camera aims by zoom, so the zoom is derived from
+        the stage — about four metres off the road at any screen size — and the
+        windscreen frame and the cockpit carry the last of that read.
+        The camera follows the
+        road continuously over OpenStreetMap building footprints and AWS
+        Terrarium elevation tiles. Buildings take their colour and height from
+        their own tags, and their windows light up after dark; mapped lane paint,
+        traffic controls, stop/yield signs, crossings, street lamps, trees,
+        benches, bus stops, fire hydrants, post boxes and bins come from the
+        OpenStreetMap read, and steering onto the pavement knocks one over —
+        a building is the only thing that stops the car. The down pad (or S)
+        brakes, and backs the car up once it has stopped, which is how a wrong
+        turn is undone. Hospitals, schools, stations, shops and other tagged
+        places wear their own badge on the building, with a logo where one can
+        be fetched, and the plan view in the corner shows the next blocks from
+        above with a legend naming the places its dots are. A street a roam
+        found once is saved on this box, so the same corner drives again without
+        asking the map service (and still drives when it is down) — Read this
+        street again is the press that asks anyway — and a press that finds
+        nothing asks again by itself. The Light chips move the
+        sun and the sky, and Auto follows this box's clock and weather.
+        Gamepad: the left stick drives — left and right steer, up accelerates
+        and down brakes, then reverses — and the right trigger accelerates and
+        the left trigger brakes beside it, both by how far they are pulled. The
+        right stick looks around at any time (up lifts the view to the horizon,
+        side to side turns it) without pressing anything first, and the view
+        eases back down the road the moment the stick is released — a glance,
+        not a mode; the Free look chip, a drag and Q/E R/F stay where they are
+        put. The street camera projects a cluster on the windscreen with the
+        speed, the heading on a sliding compass tape and the view height, so
+        which way the car points is readable without the corner panel, and the
+        drive stays in that camera — there is no second one to switch to. The
+        A fires, B hops the car, Y changes the turret and the D-pad climbs a
+        flying aircraft or raises and lowers the view — and every one of those
+        can be moved in ⚙ Controls.
+        In a room, press V or 🎙 Voice to
+        ask about paint, points, who is near or what hit you: the words are
+        heard on this device (the first press downloads a small model, once)
+        and the answer is spoken locally. 👂 Wake listens for “Hey Dorey”.
+      </p>
+    </section>
+  }
+</section>

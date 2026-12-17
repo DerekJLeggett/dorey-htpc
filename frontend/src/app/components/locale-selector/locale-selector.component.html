@@ -1,0 +1,62 @@
+<div class="locale-selector" (keydown)="onDropdownKeydown($event)">
+  <button
+    type="button"
+    class="locale-button"
+    (click)="toggleDropdown()"
+    [attr.aria-expanded]="showDropdown()"
+    aria-haspopup="true"
+    aria-label="Select country and language"
+  >
+    <img
+      [src]="locale.flagPath()"
+      [alt]="locale.getCurrentCountry()?.name || 'Country flag'"
+      class="flag-icon"
+      onerror="this.src='assets/flags/unknown.svg'"
+    />
+  </button>
+
+  @if (showDropdown()) {
+    <div class="locale-backdrop" (click)="closeDropdown()"></div>
+    <div class="locale-dropdown" role="menu" aria-label="Country and language">
+      <div class="dropdown-header">
+        <h3>Select Country &amp; Language</h3>
+      </div>
+      <div class="dropdown-content">
+        @for (country of locale.getCountries(); track country.code) {
+          <button
+            type="button"
+            class="country-option"
+            [class.active]="locale.countryCode() === country.code"
+            (click)="selectCountry(country.code)"
+            role="menuitemradio"
+            [attr.aria-checked]="locale.countryCode() === country.code"
+          >
+            <img
+              [src]="'assets/flags/' + country.code + '.svg'"
+              [alt]="country.name"
+              class="country-flag"
+              onerror="this.src='assets/flags/unknown.svg'"
+            />
+            <div class="country-info">
+              <span class="country-name">{{ country.name }}</span>
+              <span class="country-languages">
+                @for (lang of country.languages; track lang; let last = $last) {
+                  <button
+                    type="button"
+                    class="lang-chip"
+                    [class.lang-chip-active]="locale.countryCode() === country.code && locale.languageCode() === lang"
+                    (click)="selectLanguage(lang); $event.stopPropagation()"
+                    [attr.aria-label]="'Use ' + lang + ' for ' + country.name"
+                  >{{ lang }}</button>
+                }
+              </span>
+            </div>
+            @if (locale.countryCode() === country.code) {
+              <span class="active-indicator">✓</span>
+            }
+          </button>
+        }
+      </div>
+    </div>
+  }
+</div>

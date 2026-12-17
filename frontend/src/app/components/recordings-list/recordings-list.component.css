@@ -1,0 +1,516 @@
+/* Over-subscribed OTA windows: more shows scheduled at once than the host
+   has tuners. Amber (a decision is needed), never red (nothing broke). */
+.dvr-trouble-headline {
+	font-weight: 700;
+	font-size: 0.95rem;
+}
+.dvr-trouble-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+}
+.dvr-trouble-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	font-size: 0.88rem;
+}
+.dvr-trouble-state {
+	padding: 0.05rem 0.45rem;
+	border-radius: 999px;
+	background: #6a4a00;
+	color: #ffe9b0;
+	font-size: 0.78rem;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+}
+.dvr-trouble-state.dvr-trouble-waiting {
+	background: #2f5a2f;
+	color: #cfeccf;
+}
+.dvr-trouble-show {
+	font-weight: 600;
+	color: #fff;
+}
+.dvr-trouble-channel,
+.dvr-trouble-when {
+	color: #e0c98a;
+}
+.dvr-trouble-reason {
+	flex: 1 1 100%;
+	font-size: 0.82rem;
+	color: #f0dfae;
+}
+.dvr-trouble-cancel {
+	margin-left: auto;
+	padding: 0.3rem 0.7rem;
+	font-size: 0.8rem;
+	background: #b26a00;
+	color: #fff;
+	border: none;
+	border-radius: 4px;
+	cursor: pointer;
+}
+.dvr-trouble-cancel:hover,
+.dvr-trouble-cancel:focus {
+	background: #d17f00;
+}
+.dvr-trouble-more {
+	margin: 0;
+	font-size: 0.82rem;
+	color: #f0dfae;
+}
+
+/* One tile per SHOW, in a real grid. The page opens grouped by show, so this
+   grid IS the library: three or more columns on a TV, never one tall stack. */
+.recordings-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+	gap: 1rem;
+}
+
+/* Live streams the host stopped because nothing was watching them. Neutral,
+   not amber: nothing needs a decision and nothing failed — this is the answer
+   to "why did that channel end on its own?". */
+.show-tile {
+	background: #23283a;
+	border-radius: 12px;
+	box-shadow: 0 2px 12px rgba(0,0,0,0.12);
+	padding: 2rem 1rem 1.5rem 1rem;
+	color: #fff;
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	transition: box-shadow 0.18s, background 0.18s;
+}
+.show-tile:hover, .show-tile:focus {
+	background: #2a2f44;
+	box-shadow: 0 4px 24px rgba(25, 114, 210, 0.18);
+}
+.show-title {
+	font-size: 1.3rem;
+	font-weight: 600;
+	margin-bottom: 0.5rem;
+	text-align: center;
+}
+.show-episodes-count {
+	font-size: 1rem;
+	color: #b0b8d0;
+}
+/* What the show is, from the same guide metadata the capture tiles read. Muted
+   on purpose: a tile's title and episode count stay the loud facts. */
+.show-pills {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.3rem;
+	margin-top: 0.45rem;
+}
+.show-pill {
+	font-size: 0.72rem;
+	line-height: 1.2;
+	padding: 0.12rem 0.45rem;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.07);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	color: #cdd5e8;
+	white-space: nowrap;
+}
+.show-pill--kind {
+	color: #9fd0ff;
+	border-color: rgba(159, 208, 255, 0.35);
+}
+.show-pill--rating {
+	color: #f3d9a4;
+	border-color: rgba(243, 217, 164, 0.35);
+}
+.show-resumed {
+	font-size: 0.85rem;
+	color: #ffb74d;
+	margin-top: 0.35rem;
+	/* A button that reads as the label it replaced, so it is D-pad reachable. */
+	background: none;
+	border: 0;
+	padding: 0;
+	font-family: inherit;
+	cursor: pointer;
+	text-decoration: underline dotted;
+}
+
+/* The chip that narrows the library to the captures an update interrupted, and
+   the sections it narrows into. Amber, the same tone the marker wears. */
+.resumed-filter {
+	display: flex;
+	justify-content: center;
+	margin: 0 0 0.75rem;
+}
+.resumed-filter__btn {
+	font-size: 0.9rem;
+	font-family: inherit;
+	color: #ffb74d;
+	background: rgba(255, 183, 77, 0.08);
+	border: 1px solid rgba(255, 183, 77, 0.45);
+	border-radius: 999px;
+	padding: 0.35rem 0.9rem;
+	cursor: pointer;
+}
+.resumed-filter__btn:hover,
+.resumed-filter__btn:focus-visible {
+	background: rgba(255, 183, 77, 0.16);
+}
+.resumed-filter__btn[aria-pressed='true'] {
+	background: rgba(255, 183, 77, 0.22);
+	border-color: #ffb74d;
+}
+.resumed-deploy {
+	margin: 0 0 1.5rem;
+}
+.resumed-deploy-head {
+	color: #ffb74d;
+	font-size: 1.05rem;
+	font-weight: 600;
+	margin: 0.25rem 0 0.75rem;
+}
+.episode-resumed {
+	color: #ffb74d;
+	font-size: 0.85rem;
+	margin-top: 0.4rem;
+	/* A button that reads as the label it replaced, so the D-pad can reach it. */
+	background: none;
+	border: 0;
+	padding: 0;
+	font-family: inherit;
+	cursor: pointer;
+	text-decoration: underline dotted;
+}
+
+/* Episodes list for a show */
+.episodes-list {
+	padding: 2rem 1rem;
+}
+.back-to-shows {
+	background: none;
+	border: none;
+	color: #1976d2;
+	font-size: 1rem;
+	margin-bottom: 1.5rem;
+	cursor: pointer;
+}
+.episodes-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+	gap: 1.2rem;
+}
+.episode-tile {
+	background: #23283a;
+	border-radius: 10px;
+	padding: 1.2rem 1rem;
+	color: #fff;
+	display: flex;
+	flex-direction: column;
+	gap: 0.7rem;
+	box-shadow: 0 1px 8px rgba(0,0,0,0.10);
+}
+.episode-meta {
+	font-size: 1rem;
+	color: #b0b8d0;
+	margin-bottom: 0.5rem;
+}
+.episode-actions {
+	display: flex;
+	gap: 0.7rem;
+}
+.episode-actions button {
+	background: #1976d2;
+	color: #fff;
+	border: none;
+	border-radius: 6px;
+	padding: 0.5em 1.1em;
+	font-size: 1em;
+	cursor: pointer;
+	transition: background 0.18s;
+}
+.episode-actions button:hover {
+	filter: brightness(1.15);
+}
+/* Everything in the drawer's row is secondary: the row above it is "watch it"
+   and "open it", which is all a series of twenty episodes should offer. */
+.episode-actions--secondary {
+	flex-wrap: wrap;
+}
+.episode-actions--secondary button {
+	background: #37474f;
+}
+/* Delete is the one action here that cannot be undone, so it does not sit
+   between Protect and Download (nor wear the hover green those did). */
+.episode-danger {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.7rem;
+	margin-top: 0.4rem;
+}
+.episode-danger button {
+	background: #b71c1c;
+	color: #fff;
+	border: none;
+	border-radius: 6px;
+	padding: 0.5em 1.1em;
+	font-size: 1em;
+	cursor: pointer;
+}
+.episode-danger button:hover {
+	background: #c62828;
+}
+.episode-danger__why {
+	font-size: 0.85rem;
+	color: #b0b8d0;
+}
+.iptv-modal-overlay { /* Add any custom styles if needed */ }
+.video-player-modal { /* Add any custom styles if needed */ }
+
+.playback-timeline-overlay {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 0.75rem 1rem 1rem;
+	background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.14));
+	pointer-events: none;
+	z-index: 3;
+}
+
+.playback-timeline-track {
+	width: 100%;
+	height: 6px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.25);
+	overflow: hidden;
+}
+
+.playback-timeline-progress {
+	height: 100%;
+	background: rgba(255, 255, 255, 0.9);
+	transition: width 120ms linear;
+}
+
+.playback-timeline-time {
+	display: flex;
+	justify-content: space-between;
+	margin-top: 0.35rem;
+	color: rgba(255, 255, 255, 0.92);
+	font-size: 0.8rem;
+	font-weight: 600;
+	text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.transport-controls {
+	position: relative;
+}
+
+.transport-button {
+	transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, filter 0.18s ease;
+}
+
+.transport-button:hover {
+	filter: brightness(1.08);
+}
+
+.transport-button:focus,
+.transport-button:focus-visible {
+	outline: 4px solid #fde68a;
+	outline-offset: 4px;
+	box-shadow: 0 0 0 6px rgba(251, 191, 36, 0.35), 0 0 28px rgba(251, 191, 36, 0.45);
+	transform: translateY(-2px) scale(1.03);
+	z-index: 2;
+}
+
+.transport-button-secondary:focus,
+.transport-button-secondary:focus-visible {
+	border-color: #fbbf24 !important;
+}
+
+.transport-button-primary:focus,
+.transport-button-primary:focus-visible {
+	box-shadow: 0 0 0 6px rgba(96, 165, 250, 0.4), 0 0 28px rgba(59, 130, 246, 0.45);
+	outline-color: #bfdbfe;
+}
+
+.transport-button-danger:focus,
+.transport-button-danger:focus-visible {
+	box-shadow: 0 0 0 6px rgba(248, 113, 113, 0.38), 0 0 28px rgba(239, 68, 68, 0.45);
+	outline-color: #fecaca;
+}
+
+.show-poster, .episode-image {
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	object-fit: cover;
+	border-radius: 8px;
+	margin-bottom: 0.7rem;
+}
+.episode-title { font-weight: 600; font-size: 1.05rem; }
+.episode-description { margin: 0; color: #cfd5e6; font-size: 0.95rem; line-height: 1.35; }
+.episode-genres { color: #9aa4c4; font-size: 0.9rem; }
+.episode-cast { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.cast-member { display: flex; flex-direction: column; align-items: center; width: 64px; font-size: 0.75rem; text-align: center; color: #b0b8d0; }
+.cast-member img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; margin-bottom: 0.2rem; }
+
+.transcript-search-label { display: block; font-size: 0.85rem; font-weight: 600; color: #fff; margin-bottom: 0.35rem; }
+.transcript-search-input {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 0.45rem 0.7rem;
+	border-radius: 8px;
+	border: 1px solid rgba(128, 128, 128, 0.35);
+	background: #171b28;
+	color: #fff;
+	font-size: 0.9rem;
+}
+.transcript-hit {
+	display: flex;
+	align-items: baseline;
+	gap: 0.75rem;
+	width: 100%;
+	text-align: left;
+	margin-top: 0.45rem;
+	padding: 0.45rem 0.6rem;
+	border: 1px solid rgba(128, 128, 128, 0.25);
+	border-radius: 8px;
+	background: #171b28;
+	color: #cfd5e6;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+.transcript-hit:hover { border-color: #ff7a18; }
+.transcript-hit-ts { flex: none; font-family: ui-monospace, monospace; color: #9aa4c4; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.transcript-hit-name { flex: none; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #90caf9; font-weight: 600; }
+.transcript-hit-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Suggested recordings: the DVR's read of what this library watches. Sits
+   below the grid: the library leads with what can be watched, and a plan for
+   later is not one of them. */
+.auto-record-panel {
+	max-width: 1100px;
+	margin: 0 auto 0.9rem;
+	padding: 0.75rem 1rem;
+	border: 1px solid #2f4f4f;
+	border-radius: 8px;
+	background: #12201f;
+	color: #cfe8e6;
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+}
+.auto-record-summary {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	cursor: pointer;
+	list-style: none;
+}
+.auto-record-summary::-webkit-details-marker { display: none; }
+.auto-record-summary::before {
+	content: '▸';
+	flex: none;
+	color: #8fd6c9;
+}
+.auto-record-panel[open] > .auto-record-summary::before { content: '▾'; }
+.auto-record-summary:focus-visible { outline: 2px solid #ff7a18; outline-offset: 3px; }
+.auto-record-summary__count {
+	padding: 0 0.45rem;
+	border-radius: 999px;
+	background: #1d3b39;
+	color: #8fd6c9;
+	font-size: 0.78rem;
+	font-weight: 600;
+}
+.auto-record-summary__hint { color: #8fa8a6; font-size: 0.8rem; }
+.auto-record-head {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+.auto-record-head strong { font-size: 0.95rem; }
+.auto-record-mode select {
+	background: #0f0f0f;
+	color: #eee;
+	border: 1px solid #3a3a3a;
+	border-radius: 6px;
+	padding: 0.2rem 0.35rem;
+	font: inherit;
+	font-size: 0.85rem;
+}
+.auto-record-model { color: #8fa8a6; font-size: 0.8rem; }
+.auto-record-note { margin: 0; color: #b7cfcd; font-size: 0.85rem; }
+.auto-record-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.auto-record-row {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	padding: 0.3rem 0;
+	border-top: 1px solid #223434;
+	font-size: 0.9rem;
+}
+.auto-record-show { font-weight: 600; min-width: 10rem; }
+.auto-record-channel { color: #9fb8b6; }
+.auto-record-when { color: #9fb8b6; font-variant-numeric: tabular-nums; }
+.auto-record-basis {
+	flex: none;
+	padding: 0 0.35rem;
+	border-radius: 999px;
+	background: #1d3b39;
+	color: #8fd6c9;
+	font-size: 0.75rem;
+}
+.auto-record-reason { color: #a9c2c0; font-size: 0.85rem; flex: 1 1 12rem; }
+
+
+/* Filters: the library's own controls, above the grid. Every option is the
+   shell's own count, so a value nothing carries is never offered. */
+.lib-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; margin: 0 0 1rem; }
+.lib-filters__field { display: flex; flex-direction: column; gap: .15rem; font-size: .72rem; color: #9aa4b2; }
+.lib-filters__field select { background: rgba(20,23,31,0.9); color: inherit;
+  border: 1px solid rgba(128,128,128,0.35); border-radius: 8px; padding: .25rem .45rem;
+  font-size: .8rem; max-width: 16rem; }
+.lib-filters__clear, .lib-filters__view { background: rgba(128,128,128,0.18); color: inherit;
+  border: 1px solid rgba(128,128,128,0.3); border-radius: 8px; padding: .3rem .6rem;
+  font-size: .78rem; cursor: pointer; }
+.lib-filters__clear:disabled { opacity: .45; cursor: default; }
+.lib-filters__view[aria-pressed='true'] { background: rgba(79,70,229,0.35);
+  border-color: rgba(79,70,229,0.6); }
+.lib-filters__count { font-size: .75rem; opacity: .7; font-variant-numeric: tabular-nums;
+  margin-left: auto; }
+
+/* One tile per capture. */
+.capture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .9rem; }
+.capture-tile { display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;
+  background: rgba(15,17,23,0.6); border: 1px solid rgba(128,128,128,0.25); }
+.capture-tile__face { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9;
+  padding: 0; border: none; background: #0b0d12; cursor: pointer; }
+.capture-tile__poster { width: 100%; height: 100%; object-fit: cover; display: block; }
+.capture-tile__noposter { display: flex; width: 100%; height: 100%; align-items: center;
+  justify-content: center; color: #5f6b7a; }
+.capture-tile__play { position: absolute; right: .4rem; bottom: .4rem; width: 1.9rem; height: 1.9rem;
+  border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: rgba(79,70,229,0.9); color: #fff; font-size: .75rem; }
+.capture-tile__body { display: flex; flex-direction: column; gap: .25rem;
+  padding: .5rem .6rem .6rem; min-width: 0; }
+.capture-tile__title { font-size: .85rem; font-weight: 600; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.capture-tile__episode { font-size: .75rem; opacity: .85; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.capture-tile__meta { font-size: .7rem; opacity: .6; font-variant-numeric: tabular-nums; }
+.capture-tile__pills { display: flex; flex-wrap: wrap; gap: .25rem; }
+.capture-tile__pill { font-size: .66rem; padding: .05rem .4rem; border-radius: 999px;
+  background: rgba(128,128,128,0.2); }
+.capture-tile__pill--rating { background: rgba(79,70,229,0.3); }
+.capture-tile .episode-resumed { align-self: flex-start; }

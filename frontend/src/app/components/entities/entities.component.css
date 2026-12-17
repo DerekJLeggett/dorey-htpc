@@ -1,0 +1,102 @@
+/* The outlets chart: name, bar, count, in three columns so every bar starts and
+   ends on the same line and the counts line up for comparison. The width is a
+   percentage of the busiest outlet, set inline from `outletChart()`. */
+/* The row is a BUTTON: the whole bar is the hit target, because a 9px track is
+   not something to aim at with a remote and the list behind it is the point. */
+.outlet-chart__pick {
+  display: grid;
+  grid-template-columns: minmax(5rem, 11rem) 1fr 3.5rem;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.15rem 0.3rem;
+  margin: 0;
+  background: none;
+  border: 0;
+  border-radius: 0.35rem;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.outlet-chart__pick:hover,
+.outlet-chart__pick:focus-visible {
+  background: rgba(127, 127, 127, 0.12);
+  outline: none;
+}
+
+/* Which bar the list below belongs to, so the open one is not a guess. */
+.outlet-chart__pick--open {
+  background: rgba(25, 118, 210, 0.1);
+  box-shadow: inset 2px 0 0 #1976d2;
+}
+
+/* The pieces one outlet contributed, under the chart. */
+.outlet-sources {
+  border-left: 3px solid #1976d2;
+  padding-left: 0.75rem;
+}
+
+.outlet-sources__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.outlet-sources__row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.15rem 0;
+}
+
+.outlet-sources__title {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outlet-chart__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outlet-chart__track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bg-secondary, rgba(127, 127, 127, 0.18));
+  overflow: hidden;
+}
+
+.outlet-chart__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1976d2, #42a5f5);
+}
+
+/* An outlet the shell has not profiled yet: still read, not yet rated, so the
+   bar is drawn the same and only its colour says the difference. */
+.outlet-chart__fill--unrated {
+  background: linear-gradient(90deg, #90a4ae, #cfd8dc);
+}
+
+.outlet-chart__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A low-confidence badge is amber, and Bootstrap's warning background does not
+   carry its own ink: white on #ffc107 measures 1.63:1, which axe fails and a TV
+   makes unreadable. Dark ink on the same amber is ~10:1. */
+.badge-warn {
+  background: #ffc107;
+  color: #212529 !important;
+}

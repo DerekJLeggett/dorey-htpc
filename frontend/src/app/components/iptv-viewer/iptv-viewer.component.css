@@ -1,0 +1,1253 @@
+/* Highlight selected EPG cell for TV remote navigation */
+.selected-epg-cell {
+  outline: 3px solid #1976d2;
+  background: #e3f2fd !important;
+  z-index: 10;
+}
+
+/* The selected channel cell shows a strong outline for sighted TV users.
+   It is no longer role=button (the inner ★ favorite button made it a
+   nested-interactive violation), so spell the same state out for keyboard
+   users via :focus-visible instead of relying on the removed role. */
+.selected-epg-channel:focus-visible {
+  outline: 3px solid #1976d2;
+  outline-offset: -3px;
+}
+
+:host {
+  --epg-row-height: 96px;
+  display: block;
+  height: 100%;
+  min-height: 0;
+  /* overflow: hidden; */
+}
+/* Skip links for TV remote keyboard navigation */
+.skip-links:focus-within {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 99999;
+}
+
+.skip-links a:focus {
+  position: relative;
+  left: 0;
+}
+
+/* TV-focused cell in EPG grid */
+.tv-focused {
+  outline: 4px solid #f7b500 !important;
+  outline-offset: -4px;
+  box-shadow: 0 0 0 6px rgba(247, 181, 0, 0.3) inset, 
+              0 4px 20px rgba(247, 181, 0, 0.6) !important;
+  background: #fff9e6 !important;
+  z-index: 5 !important;
+  transform: scale(1.02);
+  transition: all 0.2s ease;
+}
+
+/* Larger focus indicators for buttons */
+button:focus,
+a:focus,
+.tag-chip:focus {
+  outline: 4px solid #1976d2 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(25, 118, 210, 0.3);
+}
+
+/* Modal close buttons */
+.modal-close-btn:focus {
+  outline: 4px solid #f44336 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(244, 67, 54, 0.3);
+}
+
+/*
+ * Player chrome autohide: the transport pill, close button and legend fade
+ * out while video is actively playing (see playerControlsHidden in the TS).
+ * Opacity only — the controls stay in the layout for screen readers and keep
+ * their geometry for Playwright, but pointer-events drop so the video (native
+ * controls, double-tap fullscreen) is directly interactive underneath.
+ */
+.player-chrome-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* EPG grid focus improvements */
+.epg-grid-scroll:focus {
+  outline: 3px solid #1976d2;
+  outline-offset: -3px;
+}
+
+.epg-show-block:focus {
+  outline: 4px solid #1976d2 !important;
+  outline-offset: -4px;
+  box-shadow: 0 0 0 4px rgba(25, 118, 210, 0.3) inset;
+  z-index: 10;
+}
+
+/* Increase tap/click target sizes for TV remotes */
+@media (min-width: 1200px) {
+  button,
+  .tag-chip {
+    min-height: 48px;
+    font-size: 1.1rem;
+    padding: 0.75rem 1.25rem;
+  }
+  
+  .epg-html-grid td {
+    min-height: var(--epg-row-height);
+  }
+}
+
+.epg-html-grid tbody tr.epg-channel-row {
+  height: var(--epg-row-height);
+}
+
+.epg-html-grid tbody td.epg-sticky-channel,
+.epg-html-grid tbody td.epg-program-cell {
+  height: var(--epg-row-height);
+  min-height: var(--epg-row-height);
+  box-sizing: border-box;
+}
+
+.epg-html-grid tbody td.epg-sticky-channel,
+.epg-html-grid thead th.epg-sticky-channel {
+  /* 200px, not 180: the cell carries the artwork plus a source icon, the
+     stream chip, the ⓘ and the ★ — five items, and at 180 the star was laid
+     out past the clipped edge (see the button rule below). */
+  min-width: 200px;
+  max-width: 200px;
+  overflow: hidden;
+}
+
+/*
+ * The dense channel cell is a DATA GRID, not a page of actions. The tv/touch
+ * 44px tap floor (styles/tv-mode.css, styles.css) gives the ⓘ and ★ buttons
+ * 44px each — with their gaps that is more than the artwork, source icon and
+ * stream chip leave in the sticky column, so the ★ was laid out
+ * OUTSIDE the cell's `overflow: hidden` box (or: invisible but unclickable;
+ * e2e iptv-epg-guide.spec.ts "favorite star stays clickable beside the stream
+ * metadata chip"). The whole <td> is the target here — the D-pad focuses the
+ * cell and a click anywhere in it opens the channel — so the two icon buttons
+ * keep a compact box instead of a full tap target.
+ */
+.epg-html-grid tbody td.epg-sticky-channel button {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+/* The flex layout lives on an inner wrapper: display:flex on the <td> itself
+   removed it from the table layout, so station cells and program cells got
+   different heights and overlapped. */
+.epg-channel-inner {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+  flex-wrap: nowrap;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.epg-html-grid tbody td.epg-sticky-channel,
+.epg-html-grid tbody td.epg-program-cell {
+  height: var(--epg-row-height);
+  max-height: var(--epg-row-height);
+  vertical-align: middle;
+  overflow: hidden;
+}
+
+.epg-channel-logo {
+  width: 72px;
+  height: 72px;
+  /* Shrink under metadata pressure (stream chip + badges share the 200px
+     sticky cell) so the ★ favorite button never gets pushed out of the
+     clipped cell — regression-tested in e2e/tests/iptv-epg-guide.spec.ts. */
+  flex: 0 1 72px;
+  min-width: 36px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.epg-channel-badge {
+  width: 72px;
+  height: 72px;
+  /* Shrinkable like the logo: a channel with no artwork still carries the
+     source icon and the stream chip in the same 200px cell, and a rigid 72px
+     badge pushes the ★ out of the clipped cell. */
+  flex: 0 1 72px;
+  min-width: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #1f2937, #3b82f6);
+  color: #f8fafc;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  user-select: none;
+}
+
+.epg-channel-name {
+  display: -webkit-box;
+  line-clamp: 2;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+/* Dead favorite in the lineup: channel id with no catalog row anymore. */
+.epg-ghost-name {
+  color: #4b5563;
+  font-style: italic;
+}
+
+.epg-program-cell {
+  overflow: hidden;
+}
+
+.epg-program-cell .epg-show-block {
+  height: 100%;
+  min-height: calc(var(--epg-row-height) - 1rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Sticky EPG header and channel column */
+
+
+
+/* Sticky channel column (first column) */
+
+.epg-html-grid thead th:first-child {
+  z-index: 104;
+}
+
+.epg-grid-container {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.epg-grid-scroll {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  cursor: grab;
+  user-select: none;
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+}
+
+.epg-grid-scroll-touch {
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  touch-action: pan-y !important;
+}
+
+.epg-grid-scroll.dragging {
+  cursor: grabbing;
+}
+
+
+.epg-html-grid thead th:first-child {
+  z-index: 40;
+}
+
+.epg-html-grid thead tr:nth-child(2) th {
+  top: 48px; /* height of first header row */
+}
+/* Highlight for current EPG slot */
+.current-epg-slot {
+  border: 2.5px solid #1976d2 !important;
+  box-shadow: 0 0 0 2px #90caf9 inset;
+  background: #e3f2fd !important;
+  z-index: 1;
+}
+
+/* Program cell hover effect */
+.epg-html-grid td:not(.epg-sticky-channel):hover {
+  background: #e3f2fd !important;
+  box-shadow: 0 4px 20px rgba(25, 118, 210, 0.15);
+  transform: scale(1.04);
+  z-index: 2;
+  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+}
+/* Tag chip styles for category filter */
+.tag-chip {
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  background: rgba(99, 102, 241, 0.08);
+  color: #dfe7ff;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  outline: none;
+  margin-bottom: 0.2rem;
+}
+
+.tag-chip:hover {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.5);
+  transform: translateY(-1px);
+}
+
+.tag-chip.active {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(99, 102, 241, 0.72));
+  color: #fff !important;
+  border-color: transparent !important;
+  box-shadow: 0 8px 18px rgba(99, 102, 241, 0.22);
+}
+
+.tag-chip:focus {
+  outline: 3px solid rgba(99, 102, 241, 0.45);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.18);
+}
+
+/* Record button styles */
+.record-btn {
+  margin-left: 1rem;
+  background: #fff;
+  border: 1px solid #d32f2f;
+  color: #d32f2f;
+  border-radius: 50%;
+  width: 2em;
+  height: 2em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.5em;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.record-btn:focus,
+.record-btn:hover {
+  background: #ffd6d6;
+  outline: 4px solid #d32f2f;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(211, 47, 47, 0.3);
+}
+
+.record-icon {
+  font-weight: bold;
+  font-size: 1.2em;
+  letter-spacing: 0.05em;
+}
+
+.record-btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.record-btn.recording {
+  background: #e53935;
+  color: #fff;
+  border-color: #b71c1c;
+}
+
+.record-btn.scheduled {
+  background: #d32f2f;
+  color: #fff;
+  border-color: #b71c1c;
+}
+
+.record-btn.scheduled .record-icon {
+  font-weight: bold;
+  font-size: 1.2em;
+  letter-spacing: 0.05em;
+}
+
+.epg-recording-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #e53935;
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.75rem;
+  margin-left: 0.5em;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+
+.epg-recording-badge.is-recording {
+  background: #b71c1c;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
+}
+
+.tv-controls-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 0.9rem;
+  padding: 0.65rem 0.9rem;
+  width: 100%;
+  max-width: 860px;
+  border-radius: 10px;
+  background: rgba(18, 18, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f5f5f5;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.transport-controls {
+  position: relative;
+}
+
+@keyframes dvr-spin {
+  to { transform: rotate(360deg); }
+}
+
+.transport-button {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, filter 0.18s ease;
+}
+
+.transport-button:hover {
+  filter: brightness(1.08);
+}
+
+.transport-button:focus,
+.transport-button:focus-visible {
+  outline: 4px solid #fde68a !important;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 6px rgba(251, 191, 36, 0.35), 0 0 28px rgba(251, 191, 36, 0.45);
+  transform: translateY(-2px) scale(1.03);
+  z-index: 2;
+}
+
+.transport-button-secondary:focus,
+.transport-button-secondary:focus-visible {
+  border-color: #fbbf24 !important;
+}
+
+.transport-button-primary:focus,
+.transport-button-primary:focus-visible {
+  box-shadow: 0 0 0 6px rgba(96, 165, 250, 0.4), 0 0 28px rgba(59, 130, 246, 0.45);
+  outline-color: #bfdbfe !important;
+}
+
+.transport-button-danger:focus,
+.transport-button-danger:focus-visible {
+  box-shadow: 0 0 0 6px rgba(248, 113, 113, 0.38), 0 0 28px rgba(239, 68, 68, 0.45);
+  outline-color: #fecaca !important;
+}
+
+.tv-controls-legend.is-hidden {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+
+.tv-controls-legend span {
+  white-space: nowrap;
+}
+
+.tv-controls-legend strong {
+  color: #90caf9;
+  font-weight: 700;
+  margin-right: 0.25rem;
+}
+
+@media (max-width: 900px) {
+  .tv-controls-legend {
+    font-size: 0.82rem;
+    gap: 0.4rem 0.75rem;
+  }
+}
+
+/* Favorite (star) button styles */
+.favorite-btn {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  background: none;
+  border: none;
+  color: #bbb;
+  font-size: 1.6rem;
+  cursor: pointer;
+  z-index: 2;
+  padding: 0.2em 0.4em;
+  transition: color 0.2s;
+}
+
+.favorite-btn.favorited {
+  color: #f7b500;
+  text-shadow: 0 1px 4px #0003;
+}
+
+.favorite-btn:focus {
+  outline: 4px solid #f7b500;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(247, 181, 0, 0.3);
+}
+
+.favorite-btn:hover {
+  color: #f7b500;
+}
+
+.channel-card {
+  position: relative;
+}
+
+.iptv-container {
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.epg-main {
+  flex: 1;
+  overflow: auto;
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+}
+
+.iptv-header {
+  text-align: center;
+  margin-bottom: 30px;
+}
+
+.iptv-header h1 {
+  font-size: 2.5rem;
+  margin-bottom: 10px;
+  color: var(--text-primary, #333);
+}
+
+.subtitle {
+  color: var(--text-secondary, #666);
+  font-size: 1.1rem;
+}
+
+/* Video Player Section */
+.video-section {
+  margin-bottom: 30px;
+  background: var(--bg-secondary, #f5f5f5);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.video-player-wrapper {
+  position: relative;
+}
+
+.video-player {
+  width: 100%;
+  max-height: 600px;
+  background: #000;
+  display: block;
+}
+
+.youtube-player {
+  width: 100%;
+  height: 600px;
+  border: none;
+}
+
+.now-playing {
+  padding: 20px;
+  background: var(--bg-primary, #fff);
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.channel-logo-small {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #f0f0f0;
+}
+
+.channel-info {
+  flex: 1;
+}
+
+.channel-info h2 {
+  margin: 0 0 5px 0;
+  font-size: 1.5rem;
+  color: var(--text-primary, #333);
+}
+
+.channel-info p {
+  margin: 0 0 10px 0;
+  color: var(--text-secondary, #666);
+  font-size: 0.95rem;
+}
+
+.channel-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.badge {
+  padding: 4px 12px;
+  background: var(--accent-color, #007bff);
+  color: white;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.stop-button {
+  padding: 10px 24px;
+  background: #dc3545;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 600;
+  transition: background 0.2s;
+}
+
+.stop-button:hover {
+  background: #c82333;
+}
+
+.no-channel {
+  padding: 80px 20px;
+  text-align: center;
+  color: var(--text-secondary, #666);
+}
+
+.tv-icon {
+  font-size: 4rem;
+  margin-bottom: 20px;
+}
+
+/* Filters Section */
+.filters-section {
+  display: flex;
+  gap: 15px;
+  flex-wrap: wrap;
+  margin-bottom: 30px;
+  padding: 20px;
+  background: var(--bg-secondary, #f5f5f5);
+  border-radius: 8px;
+  align-items: flex-end;
+}
+
+.filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 150px;
+}
+
+.filter-group label {
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: #dfe7ff;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.filter-group select,
+.search-input {
+  padding: 0.72rem 0.9rem;
+  border: 1px solid rgba(99, 102, 241, 0.22);
+  border-radius: 12px;
+  font-size: 0.96rem;
+  background: rgba(15, 23, 42, 0.72);
+  color: #edf2ff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.filter-group select:focus,
+.search-input:focus {
+  outline: none;
+  border-color: rgba(99, 102, 241, 0.7);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+}
+
+.search-input {
+  min-width: 250px;
+}
+
+.clear-filters {
+  padding: 0.64rem 1rem;
+  background: rgba(148, 163, 184, 0.12);
+  color: #edf2ff;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 700;
+  transition: all 0.2s ease;
+}
+
+.clear-filters:hover {
+  background: rgba(99, 102, 241, 0.18);
+  border-color: rgba(99, 102, 241, 0.55);
+  transform: translateY(-1px);
+}
+
+.channel-count {
+  margin-left: auto;
+  padding: 0.52rem 0.9rem;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(99, 102, 241, 0.72));
+  color: white;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  box-shadow: 0 8px 18px rgba(99, 102, 241, 0.18);
+}
+
+/* Channel Grid */
+.channels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+  margin-bottom: 40px;
+}
+
+.channel-card {
+  background: var(--bg-primary, #fff);
+  border: 2px solid var(--border-color, #ddd);
+  border-radius: 12px;
+  padding: 15px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.channel-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  border-color: var(--accent-color, #007bff);
+}
+
+.channel-card.active {
+  border-color: var(--accent-color, #007bff);
+  background: rgba(0, 123, 255, 0.05);
+  box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.1);
+}
+
+.channel-logo {
+  width: 100%;
+  height: 120px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #f0f0f0;
+}
+
+.channel-details h3 {
+  margin: 0 0 8px 0;
+  font-size: 1.1rem;
+  color: var(--text-primary, #333);
+}
+
+.channel-description {
+  margin: 0 0 10px 0;
+  color: var(--text-secondary, #666);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.channel-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tag {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.tag.country {
+  background: #e3f2fd;
+  color: #1976d2;
+}
+
+.tag.category {
+  background: #f3e5f5;
+  color: #7b1fa2;
+}
+
+.tag.resolution {
+  background: #e8f5e9;
+  color: #388e3c;
+}
+
+/* Loading State */
+.loading {
+  text-align: center;
+  padding: 40px;
+  color: var(--text-secondary, #666);
+}
+
+.spinner {
+  width: 50px;
+  height: 50px;
+  border: 4px solid rgba(0, 0, 0, 0.1);
+  border-top-color: var(--accent-color, #007bff);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 0 auto 20px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Error Message */
+.error-message {
+  padding: 15px;
+  background: #f8d7da;
+  color: #721c24;
+  border: 1px solid #f5c6cb;
+  border-radius: 6px;
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+/* No Results */
+.no-results {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--text-secondary, #666);
+}
+
+.no-results p {
+  font-size: 1.1rem;
+  margin-bottom: 20px;
+}
+
+.no-results button {
+  padding: 10px 24px;
+  background: var(--accent-color, #007bff);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 600;
+  transition: background 0.2s;
+}
+
+.no-results button:hover {
+  background: #0056b3;
+}
+  .epg-html-grid td,
+  .epg-html-grid th {
+    min-width: 120px;
+    height: 64px;
+    vertical-align: middle;
+    box-sizing: border-box;
+  }
+
+  .epg-show-block {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 0.5em;
+    box-sizing: border-box;
+  }
+
+  .epg-html-grid th {
+    background: linear-gradient(90deg, #e3eaf7 60%, #bcd6ff 100%);
+    color: #222;
+    border-radius: 8px 8px 0 0;
+    box-shadow: 0 2px 8px #0001;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 0.75em 0.5em;
+  }
+
+  .epg-html-grid td {
+    border-radius: 8px;
+    transition: box-shadow 0.18s cubic-bezier(.4, 1.4, .6, 1);
+    box-shadow: 0 1px 4px #0001;
+    background: #f5f7fa;
+  }
+
+  .epg-html-grid td:focus {
+    outline: 4px solid #1976d2;
+    outline-offset: -4px;
+    box-shadow: 0 0 0 6px rgba(25, 118, 210, 0.3) inset,
+                0 0 0 4px #bcd6ff;
+    z-index: 3;
+  }
+
+  .epg-show-block {
+    cursor: pointer;
+    transition: transform 0.18s cubic-bezier(.4, 1.4, .6, 1), box-shadow 0.18s cubic-bezier(.4, 1.4, .6, 1);
+    box-shadow: 0 1px 4px #0001;
+    border-radius: 8px;
+    outline: none;
+    border: none;
+    display: block;
+    padding: 0.5em;
+  }
+
+  .epg-show-block:hover,
+  .epg-show-block:focus {
+    transform: scale(1.06);
+    box-shadow: 0 4px 16px #1976d2;
+    outline: 4px solid #1976d2;
+    outline-offset: 2px;
+    z-index: 2;
+  }
+
+  .iptv-html-grid-sticky-col {
+    box-shadow: 2px 0 12px -2px #1976d2;
+    background: #fff;
+    border-radius: 8px 0 0 8px;
+    outline: none;
+    transition: box-shadow 0.18s cubic-bezier(.4, 1.4, .6, 1);
+  }
+
+  .iptv-html-grid-sticky-col:focus {
+    outline: 4px solid #1976d2;
+    outline-offset: -4px;
+    box-shadow: 0 0 0 6px rgba(25, 118, 210, 0.3) inset,
+                0 0 0 4px #bcd6ff;
+    z-index: 4;
+  }
+
+  .scheduled {
+    animation: pulseR 1.2s infinite;
+  }
+
+  @keyframes pulseR {
+    0% {
+      box-shadow: 0 0 0 0 #e53935;
+    }
+
+    50% {
+      box-shadow: 0 0 8px 4px #e5393544;
+    }
+
+    100% {
+      box-shadow: 0 0 0 0 #e53935;
+    }
+  }
+
+  .recordings-list-btn,
+  .stop-button,
+  .record-btn {
+    transition: transform 0.18s cubic-bezier(.4, 1.4, .6, 1), box-shadow 0.18s cubic-bezier(.4, 1.4, .6, 1);
+  }
+
+  .recordings-list-btn:hover,
+  .stop-button:hover,
+  .record-btn:hover {
+    transform: scale(1.08);
+    box-shadow: 0 2px 8px #1976d2;
+  }
+/* Responsive Design */
+@media (max-width: 1024px) {
+  /* On tablets and below, hide EPG grid and show simplified mobile view */
+  .desktop-view {
+    display: none !important;
+  }
+  
+  .mobile-view {
+    display: block !important;
+  }
+
+  .iptv-header h1 {
+    font-size: 2rem;
+  }
+
+  .filters-section {
+    flex-direction: column;
+  }
+
+  .filter-group {
+    width: 100%;
+  }
+
+  .search-input {
+    width: 100%;
+  }
+
+  .channel-count {
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .channels-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .now-playing {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .stop-button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 768px) {
+  .iptv-header h1 {
+    font-size: 1.75rem;
+  }
+}
+
+@media (min-width: 1025px) {
+  /* On desktop, show EPG grid and hide mobile view */
+  .desktop-view {
+    display: flex !important;
+  }
+  
+  .mobile-view {
+    display: none !important;
+  }
+}
+
+/* Mobile Station Card Styles */
+.mobile-station-card {
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.mobile-station-card:active {
+  background: #1a1a1a;
+  box-shadow: 0 4px 8px rgba(25, 118, 210, 0.3);
+  transform: translateY(-2px);
+}
+
+.mobile-station-card:hover {
+  border-color: #1976d2;
+  box-shadow: 0 4px 8px rgba(25, 118, 210, 0.3);
+}
+/* Mobile channel list layout (the .mobile-view container is shown below 1024px) */
+.mobile-view {
+  display: none;
+  height: 100%;
+  overflow-y: auto;
+}
+
+/* Compact count + language controls pinned above the mobile channel list */
+.mobile-guide-controls {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.9rem;
+  background: #0b1220;
+  border-bottom: 1px solid rgba(188, 214, 255, 0.18);
+}
+
+.mobile-channel-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  color: #c7d2fe;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.mobile-language-select {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.mobile-language-label {
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.mobile-language-select select {
+  max-width: 10rem;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid rgba(99, 102, 241, 0.22);
+  border-radius: 10px;
+  font-size: 0.85rem;
+  background: rgba(15, 23, 42, 0.72);
+  color: #edf2ff;
+  cursor: pointer;
+}
+
+.mobile-language-select select:focus {
+  outline: none;
+  border-color: rgba(99, 102, 241, 0.7);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+}
+
+.mobile-station-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.85rem 0.9rem 2.5rem;
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+.mobile-station-card {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  box-sizing: border-box;
+  background: #12161f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.9rem;
+  padding: 0.55rem 0.6rem;
+  color: #fff;
+}
+
+.mobile-station-main {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0.2rem;
+}
+
+.mobile-station-logo {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #000;
+  flex: 0 0 auto;
+}
+
+.mobile-station-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #1e293b;
+  color: #93c5fd;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.mobile-station-name {
+  font-weight: 600;
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.mobile-station-play {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: #93c5fd;
+  font-size: 0.9rem;
+}
+
+.mobile-station-fav {
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0.3rem;
+  flex: 0 0 auto;
+}
+
+.mobile-station-fav:hover {
+  color: #ffd600;
+}
+
+.mobile-station-empty {
+  color: #94a3b8;
+  text-align: center;
+  padding: 2rem 1rem;
+}
+
+.mobile-station-card,
+.mobile-station-empty {
+  scroll-margin-top: var(--app-header-height, 4.5rem);
+}
+
+/* NO top padding here on purpose. A hardcoded 13.5rem sat at this spot from
+   the days the bar really was ~216px tall, so on a 420px viewport (header
+   106px) the channel list began **279px below the header** — a screenful of
+   nothing before the first channel a thumb could reach. `main.app-content`
+   already pays for the fixed header out of `--app-header-height` (measured
+   106px there), so anything added here is paid twice: a calc() of the same
+   variable still left 177px of blank. The 63px that remain are the mobile
+   view's own heading and filter row, which is content. */

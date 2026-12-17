@@ -1,0 +1,1053 @@
+/* EPG theme variables */
+:root {
+	--epg-bg: #f8f9fa;
+	--epg-bg-alt: #e3eaf7;
+	--epg-text: #222;
+	--epg-header-bg: #e3eaf7;
+	--epg-header-text: #222;
+	--epg-border: #bcd6ff;
+	--epg-current-bg: #e3f2fd;
+	--epg-current-border: #1976d2;
+}
+
+/* Keep routed page controls below the fixed global header. The shell
+   publishes the bar's real height as --app-header-height (ResizeObserver in
+   app.ts), so pages reserve exactly that much at every breakpoint. */
+.app-content {
+	padding-top: var(--app-header-height, 3.5rem);
+	box-sizing: border-box;
+	/* tabindex=-1 makes this the skip-link target, but as a flex container
+	   it can stretch over the kiosk bar and block clicks meant for it. The
+	   pointer target must be the page content itself, never the container. */
+	pointer-events: none;
+	/* Scroll HERE, not on the document: the Tauri WebKitGTK webview does not
+	   wheel-scroll the root scroller reliably once html/body carry
+	   overflow-x:hidden (styles.css), which left radio/podcast/RSS pages
+	   stuck (only IPTV worked — it scrolls its own .epg-grid-scroll div).
+	   An inner scroller sidesteps the root-scroller bug on every page. */
+	overflow-y: auto;
+	overflow-x: hidden;
+	overscroll-behavior: contain;
+}
+
+/* Children of the page container are interactive as normal. */
+.app-content > *,
+.app-content > * > * {
+	pointer-events: auto;
+}
+
+/* app-root is a full-viewport flex wrapper; with the skip-link target making
+   .app-content pointer-transparent, app-root's own background must not sit
+   between the user and the page either. Same transparency, children active.
+   (:host compiles to the host's _nghost attribute — a plain `app-root.tv-mode`
+   selector would be scoped with _ngcontent and never match the host.) */
+:host(.tv-mode) {
+	pointer-events: none;
+}
+
+:host(.tv-mode) > * {
+	pointer-events: auto;
+}
+
+/*
+ * TV-mode chrome autohide: the fixed header and kiosk bar slide out of the
+ * viewport (rather than fading to invisible) so they can never intercept
+ * clicks or sit visually over content. Pointer/key/focus activity anywhere
+ * fades them back in.
+ *
+ * Nothing is SLID: a fixed bar translated off the viewport left its strip
+ * unpainted — a full-width WHITE band above every page on the kiosk's software
+ * compositor, which lasted until something else invalidated the area (bench
+ * 2026-10-30, Pi 4B). Fading keeps the bar's own background covering its strip,
+ * and pointer-events: none is what actually gets it out of the way.
+ */
+.tv-chrome-hidden {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/*
+ * FADE, DO NOT SLIDE. Translating the bar out of the viewport left the strip
+ * it vacated unpainted: under the kiosk's software compositor that area came
+ * out WHITE (a full-width band above every page, bench 2026-10-30, Pi 4B) and
+ * never repainted until something else invalidated it. The bar is fixed and
+ * `pointer-events: none` already keeps it out of the way, so keeping it in
+ * place at opacity 0 costs nothing and leaves its own background covering the
+ * strip. (.tv-chrome-hidden's opacity/pointer-events rule does the fading.)
+ */
+
+/* Brand link takes the h1's white instead of the global a-rule's bootstrap
+   blue: #0d6efd on the #191919 header is 3.9:1, below the 4.5:1 AA bar axe
+   flags (every route, mobile layouts worst). The link is a heading, not a
+   text link — inherit the heading color. */
+.global-header h1 a {
+	color: inherit;
+}
+
+/* ── Global chrome bar ────────────────────────────────────────────────────
+   The shell's entire navigation in ONE compact row: filters, brand, the five
+   sections, live status chips, and a single More menu. A fixed height means
+   the bar can never wrap into the tall block it used to become when a page
+   or a TV-mode font bump pushed the pills onto a second row.
+
+   Remote-first: nothing here uses hover, and no control carries a roving
+   tabindex — every tab, chip and button is a plain focusable element, so the
+   D-pad's spatial search can reach the whole bar (Left/Right along the row,
+   Down into the page, Up back to the bar). */
+.global-header {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 9999;
+	height: 3.25rem;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0 0.6rem;
+	background: rgba(0, 0, 0, 0.92);
+	border-bottom: 1px solid #333;
+	transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+.gh-brand {
+	margin: 0;
+	flex: 0 0 auto;
+	color: #fff;
+	font-size: 1rem;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.gh-brand a {
+	color: #fff;
+	font-weight: 700;
+	text-decoration: none;
+	letter-spacing: 0.01em;
+}
+
+.gh-nav {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.gh-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	height: 2.25rem;
+	padding: 0 0.7rem;
+	border-radius: 999px;
+	background: #f4f6fa;
+	color: #1259a8;
+	font-weight: 600;
+	font-size: 0.92rem;
+	line-height: 1;
+	text-decoration: none;
+	white-space: nowrap;
+	transition: background 0.15s ease, color 0.15s ease;
+}
+
+.gh-tab:hover {
+	background: #fff;
+}
+
+.gh-tab.active {
+	background: #1976d2;
+	color: #fff;
+}
+
+.gh-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	margin-left: auto;
+	flex: 0 0 auto;
+}
+
+/* OTA headroom gone for a full-HD channel. Amber, like the library's deferral
+   panel: nothing broke, but the next live view or recording has to wait. */
+.gh-ota-slot {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	height: 2.25rem;
+	padding: 0 0.65rem;
+	border: 1px solid #b26a00;
+	border-radius: 999px;
+	background: #33270a;
+	color: #ffd479;
+	font-size: 0.8rem;
+	font-weight: 600;
+	white-space: nowrap;
+	max-width: 18rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* An SD subchannel still fits (the box is between its HD slots): quieter than
+   the full state, because nothing the user can watch is being turned away. */
+.gh-ota-slot--sd {
+	border-color: #4a5568;
+	background: #1d232c;
+	color: #cbd5e1;
+}
+
+/* Time, disk, load and temperature. A quiet chip, not an alarm: the bar's
+   loud colours belong to a recording and a warning, and this is the answer to
+   "is the box healthy?" which is usually "yes". Tabular figures keep the
+   clock from twitching as its digits change. Hidden below 900px — a phone has
+   its own clock, and that bar's width belongs to the tabs. */
+.gh-sys {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	height: 2.25rem;
+	padding: 0 0.7rem;
+	border: 1px solid #2f3b45;
+	border-radius: 999px;
+	background: #12181d;
+	color: #cfd8dc;
+	font-size: 0.8rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.gh-sys:hover {
+	background: #1b242c;
+	color: #eceff1;
+}
+
+.gh-sys__facts {
+	color: #90a4ae;
+	font-weight: 500;
+}
+
+/* A live chip wins the width here too: below 1500px the bar keeps the tabs and
+   this one gives up its prose (the sentence is in its title/aria-label). */
+@media (max-width: 1500px) {
+	.global-header.gh-condense .gh-sys__facts {
+		display: none;
+	}
+}
+
+@media (max-width: 900px) {
+	.gh-sys {
+		display: none;
+	}
+}
+
+/* An UNREAD system notice (a deploy that cut a recording, a stalled index):
+   amber rather than green, because it is something the user did not ask for and
+   may still have to act on. Dismissing it is reading it (see App.systemChip). */
+.gh-notice-wrap {
+	display: inline-flex;
+	align-items: center;
+	border: 1px solid #7a5a1f;
+	border-radius: 999px;
+	background: #2a2114;
+	color: #ffd08a;
+	overflow: hidden;
+	max-width: 22rem;
+}
+
+.gh-notice {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	height: 2.25rem;
+	padding: 0 0.6rem;
+	border: none;
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-size: 0.8rem;
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+.gh-notice__title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.gh-notice__dismiss {
+	height: 2.25rem;
+	padding: 0 0.55rem;
+	border: none;
+	border-left: 1px solid #7a5a1f;
+	background: none;
+	color: #d8b071;
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+/* The chip's second destination (About → Media health), between the title and
+   the dismiss: the bell row has always offered both, and the drawer is where a
+   stalled index is actually judged. */
+.gh-notice__action {
+	height: 2.25rem;
+	padding: 0 0.5rem;
+	border: none;
+	border-left: 1px solid #7a5a1f;
+	background: none;
+	color: #d8b071;
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.gh-notice:hover,
+.gh-notice:focus-visible {
+	background: #352a17;
+}
+
+.gh-notice__action:hover,
+.gh-notice__action:focus-visible,
+.gh-notice__dismiss:hover,
+.gh-notice__dismiss:focus-visible {
+	color: #ffe6b8;
+}
+
+/* A partial capture the recovery worker repaired: informative, not a problem —
+   the airing was rebooked, so this is a green-ish "handled" chip that fades on
+   its own (see App.PARTIAL_REPAIR_CHIP_MS). Clicking it opens the library. */
+.gh-repair {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	height: 2.25rem;
+	padding: 0 0.65rem;
+	border: 1px solid #2f6f4f;
+	border-radius: 999px;
+	background: #12281d;
+	color: #9ae6b4;
+	font: inherit;
+	font-size: 0.8rem;
+	font-weight: 600;
+	white-space: nowrap;
+	max-width: 20rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+.gh-repair:hover,
+.gh-repair:focus-visible {
+	background: #17372a;
+}
+
+/* The show names are the first thing to give way when the bar is tight. */
+.gh-repair__who {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-weight: 400;
+	color: #7fd3a0;
+}
+
+/* The picker components are custom elements (inline by default); making their
+   hosts inline-flex keeps them on the bar's line and lets the phone rule in
+   styles.css shrink the profile chip. */
+.gh-locale,
+.gh-profile {
+	display: inline-flex;
+	align-items: center;
+}
+
+.gh-icon-btn {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 2.25rem;
+	min-width: 2.25rem;
+	padding: 0 0.5rem;
+	border: 1px solid #5a6270;
+	border-radius: 999px;
+	background: #141414;
+	color: #fff;
+	font-size: 1rem;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.gh-icon-btn:hover {
+	background: #1f1f1f;
+}
+
+.gh-badge {
+	position: absolute;
+	top: -6px;
+	right: -6px;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 4px;
+	background: #e53935;
+	color: #fff;
+	font-size: 0.72rem;
+	font-weight: 700;
+	line-height: 18px;
+	text-align: center;
+	border-radius: 999px;
+}
+
+.gh-rec-wrap,
+.gh-bell {
+	position: relative;
+	display: inline-flex;
+}
+
+.gh-rec {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	height: 2.25rem;
+	padding: 0 0.65rem;
+	border: 1px solid #a33;
+	border-radius: 999px;
+	background: #341010;
+	color: #fdeaea;
+	font-size: 0.8rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.gh-rec__time {
+	font-weight: 400;
+	opacity: 0.85;
+}
+
+.gh-update {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	height: 2.25rem;
+	padding: 0 0.65rem;
+	border: 1px solid #3a7ca5;
+	border-radius: 999px;
+	background: #0e2233;
+	color: #cfe8f7;
+	font-size: 0.8rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.gh-popover {
+	position: absolute;
+	right: 0;
+	top: calc(100% + 8px);
+	width: 300px;
+	max-height: 420px;
+	overflow-y: auto;
+	background: #161616;
+	border: 1px solid #444;
+	border-radius: 8px;
+	box-shadow: 0 8px 24px #000c;
+	z-index: 12000;
+	padding: 0.6rem;
+}
+
+.gh-popover--wide {
+	width: 320px;
+}
+
+.gh-popover__title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5em;
+	font-size: 0.75rem;
+	color: #889;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	margin-bottom: 0.4rem;
+}
+
+/* Dismissing the feed is a small, quiet action beside its title — a full-width
+   button would compete with "Manage recordings", which is the destination. */
+.gh-popover__title-action {
+	background: none;
+	border: 1px solid #3a3a3a;
+	border-radius: 4px;
+	color: #99a;
+	padding: 0.1em 0.5em;
+	font-size: 0.75rem;
+	letter-spacing: 0.04em;
+	text-transform: none;
+	cursor: pointer;
+}
+
+.gh-popover__title-action:hover {
+	color: #dde;
+	border-color: #556;
+}
+
+/* All / Notices / Events: quiet segmented control, because it is a way of
+   looking at the feed rather than an action on it. */
+.gh-popover__seg {
+	display: inline-flex;
+	border: 1px solid #3a3a3a;
+	border-radius: 4px;
+	overflow: hidden;
+}
+
+.gh-popover__seg-btn {
+	background: none;
+	border: none;
+	border-right: 1px solid #3a3a3a;
+	color: #889;
+	padding: 0.12em 0.45em;
+	font: inherit;
+	font-size: 0.72rem;
+	letter-spacing: 0.04em;
+	text-transform: none;
+	cursor: pointer;
+}
+
+.gh-popover__seg-btn:last-child {
+	border-right: none;
+}
+
+.gh-popover__seg-btn.on {
+	background: #2a2a2a;
+	color: #dde;
+}
+
+.gh-popover__seg-btn:hover,
+.gh-popover__seg-btn:focus-visible {
+	color: #dde;
+}
+
+.gh-popover__empty {
+	color: #99a;
+	font-size: 0.9em;
+	padding: 0.4em 0;
+}
+
+.gh-popover__list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.gh-rec-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	padding: 0.45em 0.2em;
+	border-bottom: 1px solid #2a2a2a;
+	font-size: 0.88em;
+	color: #ccd;
+}
+
+.gh-rec-row:last-child {
+	border-bottom: none;
+}
+
+.gh-rec-row__main {
+	flex: 1;
+	min-width: 0;
+}
+
+.gh-rec-row__name {
+	display: block;
+	color: #fff;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.gh-rec-row__status {
+	font-weight: 600;
+	margin-right: 0.2em;
+}
+
+.gh-rec-row__time {
+	color: #778;
+	font-size: 0.92em;
+}
+
+.gh-popover__action {
+	background: #2e7d32;
+	color: #fff;
+	border: none;
+	border-radius: 4px;
+	padding: 0.3em 0.6em;
+	cursor: pointer;
+	font-size: 0.95em;
+}
+
+.gh-popover__action--stop {
+	background: #7f1d1d;
+}
+
+.gh-popover__wide-action {
+	margin-top: 0.5em;
+	width: 100%;
+	padding: 0.45em;
+	background: #1565c0;
+	color: #fff;
+	border: none;
+	border-radius: 4px;
+	cursor: pointer;
+	font-size: 0.9em;
+}
+
+/* More menu: fixed to the viewport just under the bar, so it is never
+   clipped by the header and never pushes page content around. */
+.gh-menu-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 12040;
+	background: transparent;
+}
+
+.gh-menu {
+	position: fixed;
+	top: var(--app-header-height, 3.5rem);
+	right: 0.6rem;
+	z-index: 12041;
+	min-width: 16rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+	padding: 0.4rem;
+	background: #14181c;
+	border: 1px solid #3a4550;
+	border-radius: 12px;
+	box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+}
+
+.gh-menu__title {
+	padding: 0.3rem 0.6rem 0.2rem;
+	font-size: 0.7rem;
+	text-transform: uppercase;
+	letter-spacing: 0.09em;
+	color: #8b98a5;
+}
+
+.gh-menu__item {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	padding: 0.55rem 0.7rem;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: #e7edf3;
+	font-size: 0.95rem;
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.gh-menu__item:hover {
+	background: #1e262e;
+}
+
+.gh-menu__item:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+
+.gh-menu__sep {
+	height: 1px;
+	margin: 0.25rem 0.4rem;
+	background: #2c343c;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tv-chrome-autohide {
+		transition: none !important;
+	}
+}
+
+[data-theme="dark"] {
+	--epg-bg: #181c1f;
+	--epg-bg-alt: #23272a;
+	--epg-text: #e3eaf7;
+	--epg-header-bg: #23272a;
+	--epg-header-text: #fff;
+	--epg-border: #333b44;
+	--epg-current-bg: #22334a;
+	--epg-current-border: #90caf9;
+}
+
+/* Global focus indicator for TV remote navigation */
+:where(a, button, input, select, textarea, [tabindex], [role="button"], [role="link"]):focus-visible {
+	outline: 3px solid #ffd54f !important;
+	outline-offset: 2px;
+	box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.45);
+}
+
+/* Main menu button style for navbar, matching category button look */
+.main-menu-btn {
+	padding: 0.6rem 1.2rem;
+	border: 2px solid #444;
+	border-radius: 20px;
+	cursor: pointer;
+	font-weight: 600;
+	font-size: 1rem;
+	color: #fff;
+	background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+	margin-right: 0.5rem;
+	transition: all 0.3s;
+	outline: none;
+}
+.main-menu-btn:hover, .main-menu-btn.active, .main-menu-btn[routerLinkActive] {
+	background: linear-gradient(135deg, #5a189a 0%, #1a1a2e 100%);
+	border-color: #ffd700;
+	color: #ffd700;
+	box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+}
+.main-menu-btn.dropdown-toggle::after {
+	display: none;
+}
+/* Site settings in navbar */
+.navbar-settings {
+	display: flex;
+	align-items: center;
+	margin-left: auto;
+}
+
+/*
+ * Narrow screens keep the SAME one-row bar: the tab labels collapse to their
+ * icons (still recognisable at arm's length on a tablet) instead of wrapping
+ * the header into a tall block. Only phones may wrap onto a second compact
+ * row rather than drop a destination, and the ResizeObserver keeps
+ * --app-header-height in step so pages still start below it.
+ *
+ * 1180 px, not 900: the bar carries EIGHT destinations now (IPTV, Recordings,
+ * Coming up, Radio, Music, Podcasts, RSS, About) and the labelled row no longer
+ * fits a 1024-px laptop window — flex would squeeze the pills until
+ * "Recordings" reads as half a word. Between there and 1400 the labels stay
+ * but tighten: eight full-size pills overflow a 1280-px window by a few dozen
+ * pixels, and the bench's own screenshot showed "Recordi" and "Comin".
+ */
+@media (max-width: 1400px) {
+	.gh-brand {
+		font-size: 0.92rem;
+	}
+
+	/* The label carries its own size, so shrinking the tab was not enough: the
+	   pills shrank while their text kept its width, spilled past the pill edge
+	   and the NEXT pill's background painted over the words ("Recordi",
+	   "Comin"). Size the label, and stop the pills shrinking at all — an
+	   overflowing strip must fail the fit test loudly, not eat its own text. */
+	.gh-nav {
+		gap: 0.25rem;
+	}
+
+	.gh-tab {
+		flex: 0 0 auto;
+		padding: 0 0.4rem;
+		gap: 0.2rem;
+		font-size: 0.8rem;
+	}
+
+	.gh-tab__label {
+		font-size: 0.8rem;
+	}
+}
+
+@media (max-width: 1180px) {
+	.global-header {
+		gap: 0.35rem;
+		padding: 0 0.45rem;
+	}
+
+	.gh-tab {
+		padding: 0 0.55rem;
+	}
+
+	.gh-tab__label {
+		display: none;
+	}
+}
+
+/* A live REC or update chip is ~100 px the bar did not budget for. Eight
+   labelled tabs plus a chip overflow at laptop and TV widths, and flex then
+   squeezes the pills until their labels are cut off. Below 1500 px the chips
+   win the labels: the tabs keep their icons (still labelled for screen
+   readers) instead of half-words. The class is raised by the template
+   whenever a chip is on screen — never by hover or focus, so a remote's
+   movement cannot relayout the bar underneath it. */
+@media (max-width: 1500px) {
+	.global-header.gh-condense .gh-tab__label {
+		display: none;
+	}
+
+	.global-header.gh-condense .gh-tab {
+		padding: 0 0.6rem;
+	}
+
+	/* The chips are why the labels went, so they give up their prose too: a
+	   chip's sentence lives in its `title`/`aria-label`, and the bar has to
+	   keep the tabs. Measured on the bench at 1280 with a deploy notice AND
+	   the REC chip on screen, labels already collapsed: the eight icon tabs
+	   needed 414 px and had 333 — 81 px over, most of it the notice's title. */
+	.global-header.gh-condense .gh-notice-wrap {
+		max-width: 9rem;
+	}
+
+	.global-header.gh-condense .gh-notice__title {
+		min-width: 0;
+	}
+
+	.global-header.gh-condense .gh-rec__time {
+		display: none;
+	}
+
+	.global-header.gh-condense .gh-ota-slot {
+		max-width: 9rem;
+	}
+}
+
+@media (max-width: 640px) {
+	.gh-brand {
+		display: none;
+	}
+
+	/* The profile chip's name is hidden by styles.css (a scoped rule cannot
+	   reach that component's internals); its panel still opens in full. */
+}
+
+@media (max-width: 480px) {
+	.global-header {
+		height: auto;
+		min-height: 3rem;
+		flex-wrap: wrap;
+		padding: 0.35rem 0.45rem;
+	}
+
+	/* A thumb, not a cursor: the icon pills measured 36x44 here (icon 20px plus
+	   8.8px of side padding each side, under a 32px min-width), which is the
+	   one control a phone user presses all day. 2.75rem square is the floor;
+	   eight of them plus the ☰ wrap onto a second row, which this breakpoint
+	   already allows (flex-wrap above). */
+	.gh-tab {
+		height: 2.75rem;
+		min-width: 2.75rem;
+		padding: 0 0.65rem;
+		justify-content: center;
+	}
+
+	.gh-icon-btn {
+		height: 2.75rem;
+		min-width: 2.75rem;
+	}
+
+	/* The nav must WRAP, or the bar only looks right. Measured at 320px with
+	   2.75rem pills: the 5th-8th sat at x=343..443 on a 320px screen while
+	   `documentElement.scrollWidth` read 0 — the header CLIPS its overflow, so
+	   three destinations were painted off-screen and unreachable. Wrapping is
+	   the same thing the header itself does one level up. */
+	.gh-nav {
+		flex-wrap: wrap;
+		row-gap: 0.25rem;
+		justify-content: flex-start;
+	}
+
+	.gh-actions {
+		gap: 0.25rem;
+	}
+
+	.navbar-settings {
+		margin-left: 0.5rem;
+	}
+
+	/* The TV kiosk bar is a D-pad for a REMOTE (Up/Down/OK/Back). A phone has
+	   the page's own controls under a thumb, and the bar measured 390px wide on
+	   a 320px screen — clipped, and pure clutter over the last row of content.
+	   !important because the element carries display:flex INLINE in app.html. */
+	.tv-kiosk-bar {
+		display: none !important;
+	}
+}
+
+/* --- "No shell" note: a browser tab has no app behind it --- */
+/* Every page's data load returns early when no shell answers its commands, so
+   the page renders empty. This is the one sentence that says why, above the
+   router outlet (see app.html); it is a notice, not an error, so it uses the
+   app's amber rather than a red a reader would read as a failure. */
+.no-shell {
+	flex: 0 0 auto;
+	margin: 0;
+	padding: 0.7rem 1rem;
+	background: #fff8e1;
+	border-bottom: 1px solid #f0d48a;
+	color: #6b4e00;
+	font-size: 0.86rem;
+	line-height: 1.45;
+}
+
+.no-shell code {
+	font-size: 0.92em;
+}
+
+/* The tuner or the SDR was here and is not any more. Red rather than amber: a
+   cable is a fault a person fixes, not a state the app is in. */
+.usb-health {
+	flex: 0 0 auto;
+	margin: 0;
+	padding: 0.7rem 1rem;
+	background: #fdecea;
+	border-bottom: 1px solid #e8b4ae;
+	color: #7a1f16;
+	font-size: 0.9rem;
+	line-height: 1.45;
+}
+
+/* --- Skip link: hidden until keyboard-focused, then overlays the header --- */
+.skip-link {
+	position: fixed;
+	top: -48px;
+	left: 1rem;
+	z-index: 12001;
+	background: #1565c0;
+	color: #fff;
+	padding: 0.5rem 1rem;
+	border-radius: 0 0 8px 8px;
+	font-weight: 600;
+	text-decoration: none;
+	transition: top 0.2s ease;
+}
+
+.skip-link:focus-visible,
+.skip-link:focus {
+	top: 0;
+}
+
+/* --- Nav submenu toggles: visible keyboard focus ring (hover CSS opened
+   the submenus but the ▼ buttons had no focus indicator at all) --- */
+.submenu-toggle:focus-visible {
+	outline: 2px solid #90caf9;
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+
+/* Cloud favorites sync status chip (header, next to the flag). Hidden while
+   idle; shows syncing / synced / offline states only when relevant. */
+.fav-sync-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 999px;
+    border: 1px solid #777;
+    background: #121212;
+    color: #fff;
+    font-size: 0.92rem;
+    line-height: 1;
+}
+
+.fav-sync-chip[data-state='syncing'] {
+    color: #ffd54f;
+    border-color: #ffd54f;
+}
+
+.fav-sync-chip[data-state='ok'] {
+    color: #7fbf7f;
+    border-color: #7fbf7f;
+}
+
+.fav-sync-chip[data-state='offline'] {
+    color: #e57373;
+    border-color: #e57373;
+}
+
+/* Header REC indicator: pulsing dot while any capture runs (all engines). */
+.capture-rec-dot {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 999px;
+    background: #ef4444;
+    display: inline-block;
+    animation: capture-rec-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes capture-rec-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .capture-rec-dot {
+        animation: none;
+    }
+}
+
+
+/* --- A section's own row (Guide/Recordings/Coming up, Radio/Music) --- */
+/* The header is a flex row, so the row asks for the full width on a line of its
+   own. `order` keeps it after the tabs and the chips whatever the DOM order, and
+   small pills keep it a single D-pad stop wide on a TV. */
+.global-header {
+	flex-wrap: wrap;
+}
+
+/* A section with sub-pages is TWO rows, so the bar has to be allowed to grow:
+   the fixed 3.25rem height clipped the sub-row behind the page it belonged to.
+   min-height keeps a one-row bar identical, and --app-header-height follows
+   the real box through the ResizeObserver in app.ts. */
+.global-header.gh-has-subnav {
+	height: auto;
+	min-height: 3.25rem;
+	padding-top: 0.2rem;
+	padding-bottom: 0.2rem;
+	row-gap: 0.1rem;
+}
+
+.gh-subnav {
+	display: flex;
+	align-items: center;
+	gap: 0.3rem;
+	flex: 1 0 100%;
+	order: 99;
+	min-width: 0;
+	padding: 0.18rem 0.15rem 0.22rem;
+	border-top: 1px solid rgba(255, 255, 255, 0.1);
+	overflow-x: auto;
+	scrollbar-width: thin;
+}
+
+.gh-subnav__link {
+	display: inline-flex;
+	align-items: center;
+	height: 1.75rem;
+	padding: 0 0.8rem;
+	border-radius: 8px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: #cfe0f2;
+	font-weight: 600;
+	font-size: 0.82rem;
+	line-height: 1;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.gh-subnav__link:hover {
+	background: rgba(255, 255, 255, 0.12);
+}
+
+.gh-subnav__link:focus-visible {
+	outline: 2px solid #90caf9;
+	outline-offset: 2px;
+}
+
+.gh-subnav__link.active {
+	background: #1976d2;
+	border-color: #4a9ae8;
+	color: #fff;
+}

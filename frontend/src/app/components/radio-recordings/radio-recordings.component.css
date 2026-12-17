@@ -1,0 +1,255 @@
+:host {
+  display: block;
+  min-height: 100dvh;
+  background:
+    radial-gradient(circle at 85% 15%, rgba(255, 196, 112, 0.24), transparent 42%),
+    radial-gradient(circle at 15% 80%, rgba(75, 192, 200, 0.2), transparent 45%),
+    linear-gradient(160deg, #0f1117 0%, #1a1f2e 55%, #111319 100%);
+  color: #f6f7fb;
+  font-family: "Avenir Next", "Trebuchet MS", "Gill Sans", sans-serif;
+}
+
+.rr-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 5.5rem 1rem 2rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.rr-hero,
+.rr-toolbar,
+.rr-panel,
+.rr-library,
+.rr-alert {
+  background: rgba(16, 19, 29, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(10px);
+}
+
+.rr-hero,
+.rr-toolbar,
+.rr-panel,
+.rr-library {
+  padding: 1.1rem;
+}
+
+.rr-eyebrow {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.72rem;
+  color: #8fd3ff;
+}
+
+.rr-lead {
+  color: #d8ddeb;
+  max-width: 70ch;
+}
+
+.rr-hero-actions,
+.rr-filter-grid,
+.rr-playlist-actions,
+.rr-selected-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.rr-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: end;
+}
+
+.rr-toolbar {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.rr-search {
+  width: 100%;
+  background: #0b101a;
+  color: #eff4ff;
+  border: 1px solid rgba(160, 191, 255, 0.6);
+  border-radius: 12px;
+  padding: 0.7rem 0.8rem;
+}
+
+.rr-filter-grid {
+  justify-content: space-between;
+}
+
+.rr-select,
+.rr-input,
+.rr-textarea {
+  width: 100%;
+  background: #0b101a;
+  color: #eff4ff;
+  border: 1px solid rgba(160, 191, 255, 0.58);
+  border-radius: 9px;
+  padding: 0.55rem 0.65rem;
+}
+
+.rr-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(320px, 0.9fr);
+  gap: 1rem;
+}
+
+.rr-column {
+  min-width: 0;
+}
+
+.rr-section-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  align-items: center;
+  margin-bottom: 0.8rem;
+}
+
+.rr-track-list,
+.rr-playlist-list {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.rr-track-card,
+.rr-playlist-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 0.8rem;
+}
+
+.rr-track-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.8rem;
+  align-items: center;
+}
+
+.rr-track-card.is-active {
+  border-color: rgba(47, 141, 255, 0.8);
+  box-shadow: 0 0 0 1px rgba(47, 141, 255, 0.25);
+}
+
+.rr-track-title {
+  background: none;
+  border: none;
+  color: #fff;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  display: grid;
+  gap: 0.18rem;
+  cursor: pointer;
+}
+
+.rr-track-title span,
+.rr-playlist-card p,
+.rr-playlist-meta,
+.rr-track-meta,
+.rr-lead {
+  color: #c9d2e8;
+}
+
+.rr-track-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  font-size: 0.9rem;
+  margin-top: 0.35rem;
+}
+
+.rr-playlist-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.rr-playlist-preview {
+  margin: 0.65rem 0 0;
+  padding-left: 1.1rem;
+  color: #d9e6ff;
+}
+
+.rr-label {
+  display: block;
+  margin: 0.5rem 0 0.35rem;
+  color: #c3cfeb;
+  font-weight: 600;
+}
+
+.rr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0.55rem 0.95rem;
+  font-weight: 700;
+  font-size: 0.92rem;
+  text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.rr-btn-primary {
+  background: linear-gradient(135deg, #2f8dff 0%, #29c79d 100%);
+  color: #071622;
+}
+
+.rr-btn-secondary {
+  background: transparent;
+  color: #d8e4ff;
+  border-color: rgba(149, 184, 255, 0.65);
+}
+
+.rr-btn-danger {
+  background: rgba(255, 99, 120, 0.18);
+  color: #ffc2cb;
+  border-color: rgba(255, 99, 120, 0.4);
+}
+
+.rr-btn-small {
+  padding: 0.35rem 0.7rem;
+  font-size: 0.82rem;
+}
+
+.rr-empty {
+  padding: 1.2rem;
+  text-align: center;
+  color: #bfc8df;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 12px;
+}
+
+.rr-empty-small {
+  padding: 0.8rem;
+}
+
+.rr-alert {
+  padding: 0.7rem 0.85rem;
+}
+
+.rr-alert-error {
+  color: #ffc2cb;
+  background: rgba(255, 99, 120, 0.2);
+}
+
+.rr-audio {
+  width: 100%;
+}
+
+@media (max-width: 920px) {
+  .rr-layout,
+  .rr-hero {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
+}

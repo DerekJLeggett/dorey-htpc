@@ -1,0 +1,173 @@
+#!/bin/sh
+# The BROWSER kiosk client: Chromium, fullscreen, on this box's own gateway.
+#
+# This is the opt-in alternative to the default (the app's own webview). It
+# exists because the LAN gateway already serves the COMPLETE app — the shim
+# fakes `__TAURI_INTERNALS__`, so the library, the DVR, the tuners, the guide,
+# podcasts, music and every AI surface render exactly as they do in the
+# webview — while Chromium is a far better-behaved video client than
+# WebKitGTK. Every media invariant in AGENTS.md is a WebKitGTK workaround
+# (asset:// response caching freezing a growing playlist, MSE reattach
+# wedging on a used element, the dmabuf renderer streaking a TV), and the
+# notes say plainly that Chrome/Chromium are unaffected by them.
+#
+# What it needs, which is why setup-kiosk.sh does it for you when you choose
+# this client:
+#
+#   * thedorey-headless.service ENABLED for this user — that unit is the
+#     engine (tuners, DVR, the gateway on :8780); this script is only the
+#     screen. The two kiosk shapes are mutually exclusive on purpose: one app
+#     instance, or two processes fighting over the dongle and the gateway.
+#   * chromium installed. Debian/Pi OS package names differ by release, and a
+#     Chromium app window is a legitimate substitute, so the binary is looked
+#     up, not assumed.
+#
+# WHAT IT DOES NOT GET, compared with the webview client — all of it the
+# gateway's deliberate refusals (see DENIED_PREFIXES in lan_server.rs):
+#   * the in-app updater (the UI hides it for a LAN client; a browser kiosk
+#     updates with the deb, i.e. deploy-headless.sh — which is the right shape
+#     for a wall-mounted box anyway);
+#   * the desktop's own in-app browser WINDOW — an external link takes the
+#     SAME tab instead (a full navigation, so the site gets its own origin and
+#     no sandbox; that is what fixes sites which refuse a framed page). The app
+#     is this browser's HOME PAGE and the tab's own Back undoes the
+#     navigation; `/external` remains the app's viewer for anything that must
+#     stay framed;
+#   * launch-on-startup / the native folder picker (host-machine dialogs; About
+#     hides those controls on a LAN client).
+# Everything else — recording, playing, the guide, the library, the AI surfaces,
+# the phone remote — is the same app, because it IS the same app.
+#
+# The one measurement that decides whether this is the better default on a
+# given box is the VPU. MEASURED on the bench (Pi 4B, Pi OS Trixie, chromium
+# 156, this exact kiosk path, a real 1920x1080 59.94p H.264 capture):
+# `video_decode: enabled`, V3D, 900 frames in 15.0 s = 60.0 fps, page rAF
+# 60.6/s — so it keeps up here, beside WebKitGTK's 61.9 fps reference.
+#
+# Two traps when re-checking another box:
+#   * `--headless=new` DISABLES the GPU (17.7 fps, disabled_software), which
+#     looks like a Chromium that cannot decode. Measure the composited path.
+#   * Chromium's droppedVideoFrames counter is not usable on this class of box
+#     (3/900 on a fresh page, ~52-59 % later). Judge by decoded fps + rAF.
+# `scripts/chromium-decode-check.py <capture>` does both and refuses to pass a
+# headless run.
+#
+# Decode flags below are a starting point (`VaapiVideoDecoder`,
+# `--enable-accelerated-video-decode`, `--ignore-gpu-blocklist`), overridable
+# with THEDOREY_KIOSK_BROWSER_FLAGS; a software-decoding Chromium is worse than
+# the webview kiosk (avdec_h264 ceilings at ~43.8 fps on a Pi 4B).
+set -eu
+
+URL="${THEDOREY_KIOSK_URL:-http://127.0.0.1:${THEDOREY_LAN_PORT:-8780}/}"
+PROFILE="${THEDOREY_KIOSK_PROFILE:-$HOME/.cache/thedorey-kiosk-browser}"
+
+# The engine must be up before the browser paints: a kiosk that shows
+# ERR_CONNECTION_REFUSED on a boot race looks exactly like a broken app. The
+# headless unit starts at login and needs a moment (Tauri setup, catalog load).
+i=0
+while [ "$i" -lt 60 ]; do
+    if curl -fsS -m 2 -o /dev/null "$URL" 2>/dev/null; then
+        break
+    fi
+    i=$((i + 1))
+    sleep 1
+done
+if [ "$i" -ge 60 ]; then
+    echo "kiosk-browser: $URL never answered — is thedorey-headless.service running for $USER?" >&2
+    echo "kiosk-browser: systemctl --user status thedorey-headless" >&2
+    # Exit non-zero so systemd restarts this unit (Restart=always) rather than
+    # leaving a browser on a dead page forever.
+    exit 1
+fi
+
+BIN="${THEDOREY_KIOSK_BROWSER:-}"
+if [ -z "$BIN" ]; then
+    for candidate in chromium chromium-browser google-chrome google-chrome-stable; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            BIN=$candidate
+            break
+        fi
+    done
+fi
+if [ -z "$BIN" ]; then
+    echo "kiosk-browser: no Chromium found (looked for chromium, chromium-browser, google-chrome)" >&2
+    echo "kiosk-browser: sudo apt install chromium   # or set THEDOREY_KIOSK_BROWSER" >&2
+    exit 1
+fi
+
+# A stable profile on purpose: the app keeps its per-client preferences in
+# localStorage (theme, TV mode, caption language, spoken voice), and a temp
+# profile would reset them on every restart and re-download every asset.
+mkdir -p "$PROFILE"
+
+# --use-fake-ui-for-media-stream GRANTS THE MICROPHONE without a prompt, and
+# that is the only reason the assistant can hear this box at all. A kiosk has
+# nobody to answer Chromium's permission bubble, so `getUserMedia` rejects with
+# NotAllowedError and the app reports "Mic unavailable" on a machine whose
+# webcam the OS sees perfectly (bench 2026-11-12: a Logitech C270 was the
+# PulseAudio default source while `media_stream_mic` had NO exception in the
+# kiosk profile). The flag auto-ACCEPTS the request; it does not substitute a
+# fake device (`--use-fake-device-for-media-stream` would), so the real capture
+# device — the box's own mic — is what "Hey Dorey" hears.
+#
+# --autoplay-policy is load-bearing, not a preference: a recording started by
+# the app's own `player://recording` event (or the phone remote) calls play()
+# with NO user gesture in this page, and Chromium's default policy blocks
+# exactly that — the picture would arrive and sit paused.
+#
+# The RENDERER CAP is what answers "why does one kiosk have four Chromium
+# processes": Chromium is multiprocess by design (a browser process, a zygote
+# pair, a GPU process, one utility per service, a renderer per frame), and a
+# single-page kiosk was paying for a renderer per frame out of the box.
+# MEASURED on a Pi 4B (2026-10-30, Pi OS Trixie, chromium 156, 1080p59.94
+# output): the default split is 11 processes / 1232 MB of summed RSS, the cap
+# is 9 / 1029 MB — and the page still decodes on the VPU at 58.7 fps
+# (scripts/chromium-decode-check.py --attach against this very browser:
+# `video_decode: enabled`, V3D, 880 frames in 15.0 s), with the compositor's
+# frame non-flat in a grim capture. Two is the floor worth asking for: the
+# top-chrome omnibox popup holds one renderer even in kiosk mode, so 2 means
+# "the page and its own child frame share one process". Lower is not better —
+# at 1 the browser UI rides in the page's renderer, and a popup fault would
+# take the picture with it.
+#
+# Decode flags are a starting point for the VPU, not a claim: Pi OS builds
+# differ, so the flags are overridable and the honest verdict comes from the
+# before/after fps measurement above, not from this line.
+# --password-store=basic is what keeps the APP on screen. Without it Chromium
+# asks gnome-keyring to unlock the login keyring, and on a kiosk that dialog is
+# the whole picture: "Unlock Login Keyring / Authentication required" sat over
+# the TV after a restart (bench media-box 2026-11-12) with nobody able to answer it
+# and the app never starting. A kiosk stores no passwords worth a keyring, so
+# the basic store is the honest choice, not a workaround.
+RENDERERS="${THEDOREY_KIOSK_RENDERERS:-2}"
+RENDERER_FLAG=""
+case "$RENDERERS" in
+    0) ;; # keep Chromium's own split
+    [1-9]*) RENDERER_FLAG="--renderer-process-limit=$RENDERERS" ;;
+    *) echo "kiosk-browser: THEDOREY_KIOSK_RENDERERS='$RENDERERS' is not a number — leaving the default split" >&2 ;;
+esac
+# Full kiosk: no tab strip, no toolbar, one page on the TV. An external link
+# is a plain same-tab navigation — the app is not framing it — and the app is
+# the browser's HOME PAGE, so Alt+Home returns to it and the tab's own Back
+# undoes the navigation. (Voice needs the app loaded, so it is not a way back
+# from a third-party page.)
+exec "$BIN" \
+    --kiosk \
+    --homepage="$URL" \
+    --ozone-platform=wayland \
+    --no-first-run \
+    --no-default-browser-check \
+    --noerrdialogs \
+    --disable-infobars \
+    --disable-session-crashed-bubble \
+    --disable-pinch \
+    --overscroll-history-navigation=0 \
+    --autoplay-policy=no-user-gesture-required \
+    --use-fake-ui-for-media-stream     --password-store=basic \
+    --enable-accelerated-video-decode \
+    --enable-features=VaapiVideoDecoder,VaapiVideoDecodeLinuxGL \
+    --ignore-gpu-blocklist \
+    --user-data-dir="$PROFILE" \
+    ${RENDERER_FLAG:-} \
+    ${THEDOREY_KIOSK_BROWSER_FLAGS:-} \
+    "$URL"

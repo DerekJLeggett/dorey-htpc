@@ -1,0 +1,550 @@
+<div class="tw">
+  <header class="tw__head">
+    <h2>Gaming</h2>
+    <p class="tw__sub">
+      Your Steam library beside Twitch's live channels: pick a game, read what Steam says about it, and watch the
+      biggest channel playing it — Twitch's own player, so the app never fetches a stream.
+    </p>
+    @if (status()?.note) {
+      <p class="tw__hint">{{ status()!.note }}</p>
+    }
+  </header>
+
+  <!-- A plain browser has no shell to mint the app token with, which is a
+       different answer from "not configured yet". -->
+  @if (shellless()) {
+    <p class="shellless-note" role="status">
+      Twitch search runs through the app on the recording box: a browser tab on its own cannot mint the app access
+      token or reach Twitch's API. Open <code>http://&lt;host&gt;:8780</code> or run the desktop app.
+    </p>
+  }
+
+  <!-- The channels this profile follows. These are LOCAL rows: a follow needs
+       no client pair, so this list is drawn on a box that cannot reach Twitch
+       at all — the live badges come from one read that is allowed to fail. -->
+  @if (follows().length) {
+    <section class="tw__card" aria-label="Followed channels">
+      <h3>Following <span class="tw__count">{{ follows().length }}</span></h3>
+      <ul class="tw-follows">
+        @for (row of follows(); track row.channelId) {
+          <li class="tw-follow">
+            <button type="button" class="tw-follow__open" (click)="openFollow(row)"
+              [attr.aria-label]="'Show videos from ' + (row.displayName || row.login)">
+              <span class="tw-chan__art">
+                @if (row.thumbnailUrl) {
+                  <img [proxiedArtwork]="row.thumbnailUrl" [alt]="row.displayName"
+                    (error)="hideThumb($event)" />
+                } @else {
+                  <span aria-hidden="true">{{ (row.displayName || row.login).charAt(0) }}</span>
+                }
+              </span>
+              <span class="tw-chan__text">
+                <strong>{{ row.displayName || row.login }}</strong>
+                @if (row.live) {
+                  <span class="tw-live">● live · {{ viewersLabel(row.viewers) }}</span>
+                  @if (row.streamTitle) {<span class="tw-chan__title">{{ row.streamTitle }}</span>}
+                } @else if (row.gameName) {
+                  <span class="tw-chan__game">{{ row.gameName }}</span>
+                }
+              </span>
+            </button>
+            <button type="button" class="tw-follow__off" [disabled]="followsBusy()"
+              (click)="unfollowRow(row)">Unfollow</button>
+          </li>
+        }
+      </ul>
+      @if (followsNote()) {
+        <p class="tw__note" role="status">{{ followsNote() }}</p>
+      }
+    </section>
+  }
+
+  <!-- Every account and key lives in About → Connection & Storage now, so a
+       kiosk with a remote never types a credential on the TV, and there is one
+       place to look instead of two. -->
+  <section class="tw__card" aria-label="Accounts">
+    <div class="tw__card-head">
+      <h3>Accounts</h3>
+      <a class="tw__link-btn" routerLink="/about">About →</a>
+    </div>
+    <p class="tw__hint">
+      Twitch's client id, the Steam Web API key and the Steam sign-in are in
+      <strong>About → Connection &amp; Storage</strong>. A Public Twitch app's device
+      code — and the QR a phone scans to type it — is there too, so nothing needs a
+      keyboard on this screen.
+    </p>
+    @if (steamAccount()?.signedIn) {
+      <p class="tw__note">Signed in to Steam as {{ steamAccount()!.personaName ?? 'this account' }}.</p>
+    } @else {
+      <p class="tw__note">Not signed in to Steam yet — the library below appears once you are.</p>
+    }
+  </section>
+
+  <section class="tw__card" aria-label="Search Twitch">
+    <div class="tw__row">
+      <label class="tw__field tw__field--wide">
+        <span>Channel or game</span>
+        <input class="form-control" type="search" [(ngModel)]="query" (keydown.enter)="search()"
+          placeholder="e.g. shroud, valorant, speedrunning"
+          aria-label="Channel or game to search Twitch for" />
+      </label>
+      <button type="button" class="tw__btn" [disabled]="searching() || shellless()"
+        (click)="search()">{{ searching() ? 'Searching…' : 'Search' }}</button>
+    </div>
+    @if (status()?.searchNote) {
+      <p class="tw__hint">{{ status()!.searchNote }}</p>
+    }
+    @if (error()) {
+      <p class="tw__note tw__note--bad" role="alert">{{ error() }}</p>
+    }
+  </section>
+
+  <!-- The signed-in account's own library. Steam's header art is a URL built
+       from the app id, so the grid costs ONE call; news and the live channel
+       are read when a game is opened, because each is a call of its own. -->
+  <section class="tw__card steam-lib" aria-label="Steam library">
+    <div class="tw__card-head">
+      <h3>Your Steam library</h3>
+      @if (library()?.games?.length) {
+        <span class="tw__count">{{ library()!.games.length }}</span>
+      }
+    </div>
+
+    @if (steamAccount()?.signedIn) {
+      <p class="tw__hint">
+        The games this Steam account owns, most played first. A press on one reads its Steam news beside the
+        biggest channel streaming it on Twitch right now.
+      </p>
+      <div class="tw__row">
+        <button type="button" class="tw__btn" [disabled]="libraryBusy() || shellless()"
+          (click)="loadLibrary()">
+          {{ libraryBusy() ? 'Reading your library…' : library() ? 'Refresh' : 'Load my Steam library' }}
+        </button>
+      </div>
+    } @else {
+      <p class="tw__hint">Sign in with Steam above and this lists the games that account owns.</p>
+    }
+
+      <!-- Starting the client itself is the one thing a kiosk cannot do with a
+           remote. The row is the SHELL's allowlist, and an app it could not
+           find says so instead of offering a press that can only fail. -->
+      @if (apps().length) {
+        <div class="tw__row steam-lib__launch">
+          @for (app of apps(); track app.id) {
+            <span class="steam-lib__app">
+              <button type="button" class="tw__btn" [disabled]="!app.installed || launching() === app.id"
+                [title]="app.note ?? ''" (click)="launch(app)">
+                {{ app.installed ? (launching() === app.id ? 'Starting…' : 'Launch ' + app.label) : app.label + ' is not installed' }}
+              </button>
+              <!-- The way OUT of a client launched on this box: cage shows one
+                   surface and has no Alt-Tab, so nothing else can close it. -->
+              @if (app.installed) {
+                <button type="button" class="tw__btn steam-lib__off"
+                  [disabled]="closing() === app.id"
+                  [attr.aria-label]="'Close ' + app.label"
+                  [title]="'Close ' + app.label + ' on this box'"
+                  (click)="closeApp(app)">✕</button>
+              }
+            </span>
+          }
+        </div>
+      }
+      @if (launchNote()) {
+        <p class="tw__note" role="status">{{ launchNote() }}</p>
+      }
+
+    @if (libraryNote()) {
+      <p class="tw__note" role="status">{{ libraryNote() }}</p>
+    }
+
+    @if (library(); as lib) {
+      @if (lib.games.length) {
+        <ul class="steam-lib__grid">
+          @for (game of lib.games; track game.appId) {
+            <li class="steam-lib__tile">
+              <button type="button" class="steam-lib__press" (click)="openLibraryGame(game)"
+                [attr.aria-label]="'Steam news and Twitch channels for ' + game.name">
+                <span class="steam-lib__art">
+                  @if (game.headerUrl) {
+                    <img [proxiedArtwork]="game.headerUrl" [alt]="game.name" (error)="hideThumb($event)" />
+                  } @else {
+                    <span aria-hidden="true">🎮</span>
+                  }
+                </span>
+                <span class="steam-lib__name">{{ game.name }}</span>
+                <span class="steam-lib__time">{{ playtimeLabel(game.playtimeMinutes) }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    }
+
+  </section>
+
+  <!-- Browse before typing: `/helix/games/top` is one read, and a press on a
+       pill opens that category — its live channels (each followable) beside
+       its videos. Hidden while a listing is open, where the game card already
+       says which category it is. -->
+  @if (topGames().length && !picked()) {
+    <section class="tw__card" aria-label="Browse categories">
+      <h3>Browse &amp; follow</h3>
+      <p class="tw__hint">
+        Pick a category to see the channels live on it right now. A follow is kept on this box — no Twitch account
+        is involved.
+      </p>
+      <ul class="tw-pills">
+        @for (game of topGames(); track game.id; let i = $index) {
+          <li>
+            <button type="button" class="tw-pill" [ngClass]="pillTone(i)" (click)="openGame(game)"
+              [attr.aria-label]="'Browse ' + game.name + ' channels and videos'">
+              {{ game.name }}
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  @if (searchedFor()) {
+    @if (channels().length) {
+      <section class="tw__card" aria-label="Channels">
+        <h3>Channels</h3>
+        <ul class="tw-channels">
+          @for (channel of channels(); track channel.id) {
+            <li class="tw-chan">
+              <button type="button" class="tw-chan__press" (click)="openChannel(channel)"
+                [attr.aria-label]="'Show videos from ' + channel.displayName">
+                <span class="tw-chan__art">
+                  @if (channel.thumbnailUrl) {
+                    <img [proxiedArtwork]="channel.thumbnailUrl" [alt]="channel.displayName"
+                      (error)="hideThumb($event)" />
+                  } @else {
+                    <span aria-hidden="true">{{ channel.displayName.charAt(0) }}</span>
+                  }
+                </span>
+                <span class="tw-chan__text">
+                  <strong>{{ channel.displayName }}</strong>
+                  @if (channel.isLive) {<span class="tw-live">● live</span>}
+                  @if (channel.gameName) {<span class="tw-chan__game">{{ channel.gameName }}</span>}
+                  @if (channel.title) {<span class="tw-chan__title">{{ channel.title }}</span>}
+                </span>
+              </button>
+              <!-- Following is a LOCAL row, so this press works with no client
+                   pair and writes nothing to Twitch. -->
+              <button type="button" class="tw-chan__follow" [disabled]="followsBusy()"
+                [attr.aria-pressed]="isFollowed(channel.id)"
+                (click)="followChannel(channel)">
+                {{ isFollowed(channel.id) ? 'Following' : 'Follow' }}
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (categories().length) {
+      <section class="tw__card" aria-label="Games and categories">
+        <h3>Games &amp; categories</h3>
+        <ul class="tw-games">
+          @for (category of categories(); track category.id) {
+            <li class="tw-game">
+              <button type="button" class="tw-game__press" (click)="openCategory(category)"
+                [attr.aria-label]="'Show videos for ' + category.name">
+                <span class="tw-game__art">
+                  @if (category.boxArtUrl) {
+                    <img [proxiedArtwork]="category.boxArtUrl" [alt]="category.name"
+                      (error)="hideThumb($event)" />
+                  } @else {
+                    <span aria-hidden="true">🎮</span>
+                  }
+                </span>
+                <span class="tw-game__name">{{ category.name }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (!channels().length && !categories().length && !searching() && !error()) {
+      <p class="tw__note">Twitch matched no channel or game for “{{ searchedFor() }}”.</p>
+    }
+  }
+
+  @if (picked(); as pick) {
+    <section class="tw__card" aria-label="Videos">
+      <div class="tw__card-head">
+        <h3>
+          {{ pick.label }}
+          @if (videos().length) {
+            <span class="tw__count">{{ videos().length }}{{ cursor() ? '+' : '' }}</span>
+          }
+        </h3>
+      </div>
+
+      <!-- Channels that are ON AIR, read with the videos. A live stream is a
+           channel, not a video (its embed takes `?channel=`), so it is a strip
+           of its own rather than a tile in the VOD grid. -->
+      @if (streams().length) {
+        <section class="tw-live-strip" aria-label="Live now">
+          <h4>Live now <span class="tw__count">{{ streams().length }}</span></h4>
+          <ul class="tw-streams">
+            @for (stream of streams(); track stream.id) {
+              <li class="tw-stream">
+                <button type="button" class="tw-stream__press" (click)="watchLive(stream)"
+                  [attr.aria-label]="'Watch ' + stream.userName + ' live'">
+                  <span class="tw-stream__thumb">
+                    @if (stream.thumbnailUrl) {
+                      <img [proxiedArtwork]="stream.thumbnailUrl" [alt]="stream.userName"
+                        (error)="hideThumb($event)" />
+                    } @else {
+                      <span aria-hidden="true">▶</span>
+                    }
+                    <span class="tw-stream__now">● live</span>
+                    <span class="tw-stream__viewers">{{ viewersLabel(stream.viewerCount) }}</span>
+                  </span>
+                  <span class="tw-stream__text">
+                    <strong>{{ stream.userName }}</strong>
+                    @if (stream.title) {<span class="tw-stream__title">{{ stream.title }}</span>}
+                    @if (stream.gameName) {<span class="tw-stream__game">{{ stream.gameName }}</span>}
+                  </span>
+                </button>
+                <!-- A category contains STREAMS, so this is the Follow a
+                     browse press can act on — the same local row the channel
+                     search writes. -->
+                <button type="button" class="tw-stream__follow" [disabled]="followsBusy()"
+                  [attr.aria-pressed]="isFollowed(stream.userId)"
+                  [attr.aria-label]="isFollowed(stream.userId) ? 'Unfollow ' + stream.userName : 'Follow ' + stream.userName"
+                  (click)="followStream(stream)">
+                  {{ isFollowed(stream.userId) ? 'Following' : 'Follow' }}
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+
+      <!-- The game record behind the category, read with the videos: the shell
+           answers the name, the box art and the IGDB id in the same press. -->
+      @if (game(); as info) {
+        <div class="tw-game-head">
+          @if (info.boxArtUrl) {
+            <img class="tw-game-head__art" [proxiedArtwork]="info.boxArtUrl" [alt]="info.name"
+              (error)="hideThumb($event)" />
+          }
+          <div class="tw-game-head__text">
+            <strong>{{ info.name }}</strong>
+            @if (igdbLabel(info)) {
+              <span class="tw-game-head__id">{{ igdbLabel(info) }}</span>
+            }
+            <span class="tw-game-head__note">These are this game's videos on Twitch — broadcasts, highlights and uploads.</span>
+          </div>
+        </div>
+      }
+
+      <!-- What the STORE says about that game, from Steam's own API. The player
+           count is the shell's read; a missing one carries its reason instead
+           of an empty space. -->
+      @if (steamBusy()) {
+        <p class="tw__hint">Reading Steam's store page…</p>
+      }
+      @if (steamNote()) {
+        <p class="tw__note">{{ steamNote() }}</p>
+      }
+      @if (steam(); as store) {
+        <div class="steam-card" aria-label="Steam store">
+          @if (store.headerUrl) {
+            <img class="steam-card__art" [proxiedArtwork]="store.headerUrl" [alt]="store.name ?? ''"
+              (error)="hideThumb($event)" />
+          }
+          <div class="steam-card__text">
+            <strong class="steam-card__name">{{ store.name }}</strong>
+            <span class="steam-card__meta">
+              @if (store.price) { <span class="steam-card__price">{{ store.price }}</span> }
+              @if (store.release) { <span>{{ store.release }}</span> }
+              @if (platformLabel(store.platforms); as platforms) { <span>{{ platforms }}</span> }
+            </span>
+            <span class="steam-card__players">{{ playersLabel(store.playersNow) }}</span>
+            @if (store.genres.length) {
+              <span class="steam-card__genres">{{ store.genres.join(' · ') }}</span>
+            }
+            @if (store.shortDescription) {
+              <p class="steam-card__desc">{{ store.shortDescription }}</p>
+            }
+            @if (store.note) {
+              <span class="steam-card__note">{{ store.note }}</span>
+            }
+            @if (store.storeUrl) {
+              <a class="steam-card__store" [href]="store.storeUrl">Open on Steam</a>
+            }
+          </div>
+        </div>
+      }
+
+      @if (videosBusy()) {
+        <p class="tw__hint">Reading Twitch's videos…</p>
+      }
+      @if (videosNote()) {
+        <p class="tw__note">{{ videosNote() }}</p>
+      }
+      @if (videos().length) {
+        <ul class="tw-videos">
+          @for (video of videos(); track video.id) {
+            <li class="tw-video">
+              <button type="button" class="tw-video__press" [disabled]="!playable(video)"
+                (click)="play(video)" [attr.aria-label]="'Play ' + video.title">
+                <span class="tw-video__thumb">
+                  @if (video.thumbnailUrl) {
+                    <img [proxiedArtwork]="video.thumbnailUrl" [alt]="video.title"
+                      (error)="hideThumb($event)" />
+                  } @else {
+                    <span aria-hidden="true">▶</span>
+                  }
+                  <span class="tw-video__time">{{ durationLabel(video.durationSeconds) }}</span>
+                </span>
+                <span class="tw-video__text">
+                  <strong>{{ video.title }}</strong>
+                  <span class="tw-video__meta">
+                    {{ kindLabel(video.kind) }} · {{ viewsLabel(video.viewCount) }}
+                    @if (video.publishedAt) { · {{ video.publishedAt | date:'mediumDate' }} }
+                  </span>
+                  @if (!playable(video)) {
+                    <span class="tw-video__bad">{{ video.viewable }} — this one cannot be embedded here</span>
+                  }
+                </span>
+              </button>
+            </li>
+          }
+        </ul>
+        @if (cursor()) {
+          <button type="button" class="tw__btn tw__more" [disabled]="moreBusy()"
+            (click)="loadMore()">{{ moreBusy() ? 'Loading…' : 'Load more' }}</button>
+        }
+      }
+    </section>
+  }
+
+  <!-- One game, opened: a DIALOG over the library rather than a panel under
+       the grid. The news and the live channel are a destination of their own,
+       and below the grid they were a second screen a person had to scroll to.
+       The panel is the dialog; the backdrop is the other way out. -->
+  @if (libraryGame(); as game) {
+    <div class="steam-detail" role="dialog" aria-modal="true"
+      [attr.aria-label]="game.name + ' — Steam news and Twitch'"
+      (click)="closeLibraryGame()">
+      <div class="steam-detail__panel" (click)="$event.stopPropagation()">
+      <div class="steam-lib__open" aria-label="Steam library game">
+        <div class="tw__card-head">
+          <h4>{{ game.name }}</h4>
+          <button #libraryClose type="button" class="tw__btn" (click)="closeLibraryGame()"
+            aria-label="Close the game details">✕</button>
+        </div>
+        <p class="steam-lib__played">
+          {{ playtimeLabel(game.playtimeMinutes) }} on this account
+          @if (game.playtimeTwoWeeks) {<span> · {{ playtimeLabel(game.playtimeTwoWeeks) }} in the last two weeks</span>}
+        </p>
+        <div class="steam-lib__split">
+          <div class="steam-lib__news">
+            <h5>Steam news</h5>
+            <!-- A trailer plays in the dialog it was opened from: the same
+                 frame Twitch's player uses, with its own way out. -->
+            @if (newsVideoUrl(); as url) {
+              <div class="steam-lib__video">
+                <div class="steam-lib__video-head">
+                  <strong>{{ newsVideo()?.title }}</strong>
+                  <button type="button" class="tw__btn" (click)="stopNewsVideo()"
+                    aria-label="Stop the video">✕</button>
+                </div>
+                <iframe [src]="url" title="YouTube video"
+                  allow="autoplay; encrypted-media; picture-in-picture"
+                  allowfullscreen frameborder="0"></iframe>
+              </div>
+            }
+            @if (newsBusy()) {
+              <p class="tw__hint">Reading Steam news…</p>
+            }
+            @if (newsNote()) {
+              <p class="tw__note" role="status">{{ newsNote() }}</p>
+            }
+            @if (news()?.items?.length) {
+              <ul class="steam-lib__news-list">
+                @for (item of news()!.items; track item.url) {
+                  <li>
+                    <!-- A YouTube announcement is a PLAY press here; a store
+                         page stays a link, because the dialog is not a browser. -->
+                    @if (youTubeVideoId(item.url)) {
+                      <button type="button" class="steam-lib__news-title steam-lib__news-play"
+                        (click)="playNewsItem(item)"
+                        [attr.aria-label]="'Play ' + item.title + ' here'">
+                        <span aria-hidden="true">▶</span> {{ item.title }}
+                      </button>
+                    } @else {
+                      <a class="steam-lib__news-title" [href]="item.url">{{ item.title }}</a>
+                    }
+                    <span class="steam-lib__news-meta">{{ item.author || item.feed }}</span>
+                    @if (item.contents) {
+                      <p class="steam-lib__news-body">{{ item.contents }}</p>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+          <div class="steam-lib__live">
+            <h5>Live on Twitch</h5>
+            @if (topStreamBusy()) {
+              <p class="tw__hint">Looking for the biggest channel…</p>
+            }
+            @if (topStream(); as stream) {
+              <button type="button" class="steam-lib__stream" (click)="watchLive(stream)"
+                [attr.aria-label]="'Watch ' + stream.userName + ' live'">
+                <span class="steam-lib__thumb">
+                  @if (stream.thumbnailUrl) {
+                    <img [proxiedArtwork]="stream.thumbnailUrl" [alt]="stream.userName"
+                      (error)="hideThumb($event)" />
+                  } @else {
+                    <span aria-hidden="true">▶</span>
+                  }
+                  <span class="tw-stream__now">● live</span>
+                  <span class="tw-stream__viewers">{{ viewersLabel(stream.viewerCount) }}</span>
+                </span>
+                <span class="steam-lib__stream-text">
+                  <strong>{{ stream.userName }}</strong>
+                  @if (stream.title) {<span>{{ stream.title }}</span>}
+                </span>
+              </button>
+            } @else if (!topStreamBusy() && topStreamNote()) {
+              <p class="tw__note" role="status">{{ topStreamNote() }}</p>
+            }
+            <a class="steam-lib__directory" [href]="twitchDirectoryUrl(game.name)">
+              Open the {{ game.name }} directory on Twitch
+            </a>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+  }
+
+  @if (playerUrl()) {
+    <div class="tw-player" role="dialog" aria-modal="true"
+      [attr.aria-label]="'Playing ' + playerTitle()">
+      <div class="tw-player__bar">
+        <strong class="tw-player__title">{{ playerTitle() }}</strong>
+        <button #playerClose type="button" class="tw__btn" (click)="closePlayer()"
+          aria-label="Close the player">✕</button>
+      </div>
+      <div class="tw-player__frame">
+        @if (playerUrl(); as url) {
+          <iframe [src]="url" title="Twitch player" allow="autoplay; fullscreen"
+            allowfullscreen frameborder="0"></iframe>
+        }
+      </div>
+      <p class="tw-player__note">
+        Played by Twitch's own player. If it stays black, that video may not be embeddable — the row's own page on
+        twitch.tv is the fallback.
+      </p>
+    </div>
+  }
+</div>

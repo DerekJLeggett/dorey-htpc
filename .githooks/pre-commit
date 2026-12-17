@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Pre-commit guard: blocks secret files, secret content, and oversized blobs.
+# Escape hatch: git commit --no-verify   (use deliberately, never routinely)
+# Size limit override: MAX_FILE_MB=25 git commit ...
+set -u
+fail=0
+
+# 1) Secret FILENAMES (Added/Copied/Renamed paths only)
+while IFS= read -r -d '' f; do
+  case "$f" in
+    *.pem|*.key|*.keyfile|*.crt|*.p12|*.pfx|*.jks|id_rsa*|id_ed25519*|id_ecdsa*)
+      echo "✋ blocked (secret filename): $f" >&2; fail=1 ;;
+    *.env|.env.*|*passphrase*|*credentials*.json|*secret*)
+      echo "✋ blocked (secret filename): $f" >&2; fail=1 ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACR -z)
+
+# 2) Secret CONTENT in added lines (text files only)
+while IFS= read -r -d '' f; do
+  case "$f" in
+    *.gz|*.tgz|*.gpg|*.zip|*.jar|*.png|*.jpg|*.jpeg|*.gif|*.ico|*.webp|*.svg| \
+    *.mp3|*.mp4|*.wav|*.woff|*.woff2|*.ttf|*.eot|*.map|*.pdf|*.db) continue ;;
+  esac
+  if git diff --cached -U0 -- "$f" 2>/dev/null | \
+       grep -qE '^\+.*(BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY|AKIA[0-9A-Z]{16})'; then
+    echo "✋ blocked (secret content): $f" >&2; fail=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACR -z)
+
+# 3) Oversized files (default 10 MB)
+MAX_FILE_MB="${MAX_FILE_MB:-10}"
+MAX=$(( MAX_FILE_MB * 1024 * 1024 ))
+while IFS= read -r -d '' f; do
+  [ -f "$f" ] || continue
+  sz=$(stat -c %s "$f" 2>/dev/null || echo 0)
+  if [ "$sz" -gt "$MAX" ]; then
+    echo "✋ blocked (oversized: $(( (sz + 1048575) / 1048576 )) MB > ${MAX_FILE_MB} MB): $f" >&2
+    echo "   genuinely needed? commit with --no-verify or raise MAX_FILE_MB" >&2
+    fail=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACR -z)
+
+if [ "$fail" -ne 0 ]; then
+  echo "" >&2
+  echo "commit REJECTED by githooks/pre-commit (see ✋ above)" >&2
+fi
+exit $fail

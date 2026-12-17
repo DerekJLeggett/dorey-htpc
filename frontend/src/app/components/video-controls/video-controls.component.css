@@ -1,0 +1,253 @@
+/*
+ * One transport overlay for every video the app plays. The host box is
+ * click-through (the picture itself owns click-to-pause and pointer moves);
+ * only the controls opt back into pointer events. Everything is sized for a
+ * TV remote's focus ring and a fingertip on a tablet.
+ */
+:host {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  display: block;
+  pointer-events: none;
+}
+
+.vc {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: inherit;
+}
+
+/* ---- back ---- */
+.vc-back {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.9rem;
+  padding: 0 1.05rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  background: rgba(10, 12, 16, 0.82);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.vc-back span {
+  font-size: 1.35rem;
+  line-height: 1;
+  margin-top: -0.15rem;
+}
+
+.vc-back:hover,
+.vc-back:focus-visible {
+  background: rgba(37, 99, 235, 0.85);
+  border-color: #93c5fd;
+  outline: none;
+}
+
+/* ---- scan / glyph ---- */
+.vc-scan {
+  position: absolute;
+  top: 1.1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.5rem 1.1rem;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.82);
+  border: 1px solid rgba(147, 197, 253, 0.5);
+  color: #dbeafe;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-glyph {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 5.5rem;
+  height: 5.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.55);
+  color: #fff;
+  font-size: 2.2rem;
+  line-height: 1;
+  padding-left: 0.35rem;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.vc-glyph-fade {
+  animation: vc-glyph-out 0.65s ease forwards;
+}
+
+@keyframes vc-glyph-out {
+  0% { opacity: 0.95; }
+  60% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+/* ---- bar ---- */
+.vc-bar {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 2.2rem 1rem 1rem;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.35) 60%, transparent);
+  pointer-events: auto;
+  transition: opacity 0.3s ease;
+}
+
+.vc-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.vc-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 3.2rem;
+  min-height: 2.9rem;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(31, 41, 55, 0.9);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vc-btn-text {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-btn-main {
+  min-width: 3.6rem;
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
+.vc-btn:hover,
+.vc-btn:focus-visible {
+  border-color: #93c5fd;
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.vc-note {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.35);
+  color: #dbeafe;
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-clock {
+  color: #e5e7eb;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vc-live {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.85);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-size: 0.78rem;
+}
+
+.vc-track {
+  flex: 1 1 8rem;
+  min-width: 6rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+
+.vc-track:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+.vc-fill {
+  height: 100%;
+  background: #3b82f6;
+  border-radius: 999px;
+}
+
+.vc-track-disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.vc-extra {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-height: 0;
+}
+
+.vc-extra:empty {
+  display: none;
+}
+
+/* ---- idle ----
+   The picture stays clean except the back pill and a thin progress bar, which
+   is always visible. `visibility` (not just opacity) so the faded extras are
+   also out of the tab/D-pad order. */
+.vc-idle .vc-bar {
+  background: none;
+  /* Let the picture's click-to-pause through where the bar used to be. */
+  pointer-events: none;
+}
+
+.vc-idle .vc-bar .vc-btn,
+.vc-idle .vc-bar .vc-clock,
+.vc-idle .vc-bar .vc-extra {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.vc-idle .vc-track {
+  height: 0.3rem;
+  pointer-events: none;
+}
+
+.vc-idle .vc-back {
+  opacity: 0.6;
+  pointer-events: auto;
+}
+
+.vc-idle .vc-glyph {
+  opacity: 0;
+}

@@ -1,0 +1,27 @@
+# TheDorey as a per-user service on a machine WITH a desktop session
+# (the session's real display is reused, tray included).
+#
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now thedorey.service
+#
+# For a machine with NO desktop session use thedorey-headless.service
+# instead, and enable linger so it starts at boot without a login:
+#   sudo loginctl enable-linger $USER
+[Unit]
+Description=TheDorey media server (desktop session)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/thedorey
+# The app's reaper owns its ffmpeg/rtl_fm children; take the whole tree
+# down with the unit (the app also finalizes captures on graceful exit).
+KillMode=mixed
+Restart=on-failure
+RestartSec=5
+# THEDOREY_LAN_PORT / THEDOREY_LAN_BIND can be overridden with a drop-in:
+#   systemctl --user edit thedorey.service
+
+[Install]
+WantedBy=graphical-session.target

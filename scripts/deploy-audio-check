@@ -1,0 +1,91 @@
+#!/bin/sh
+# Will this box be AUDIBLE after a restart?
+#
+# `scripts/deploy-headless.sh` restarts the unit that paints the TV, and on a
+# kiosk box the session then runs `scripts/thedorey-kiosk-audio`, which unmutes
+# what it can. What it cannot fix is a box with NO sound server: that box comes
+# back silent, and the deploy that restarted it would leave nothing in the log
+# saying why (bench 2026-11-22: the server was not running at all and the mixer
+# was muted, which read as "drivers are broken" for a whole session).
+#
+# So the deploy asks here, BEFORE the install — the last moment that changes
+# nothing — and a KIOSK box refuses rather than shipping over a silence it is
+# about to cause. A headless host has no screen to be silent on, so it only
+# says so; and anything unmeasurable warns, because not being able to measure is
+# never evidence that something is broken.
+#
+#   deploy-audio-check [--kiosk] [--helper PATH]
+#
+#   THEDOREY_AUDIO_HELPER            the helper to ask (default the installed one)
+#   THEDOREY_DEPLOY_AUDIO_KIOSK=1    treat this box as a kiosk (a bench)
+#   THEDOREY_DEPLOY_AUDIO=0          honoured by the deploy, not here
+#
+# Exit codes: 0 fine (audible, or a warning that does not stop a deploy),
+# 1 a kiosk box that would come back silent, 2 bad usage.
+set -u
+
+KIOSK=0
+HELPER=${THEDOREY_AUDIO_HELPER:-/usr/local/bin/thedorey-kiosk-audio}
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --kiosk) KIOSK=1 ;;
+        --helper)
+            [ "$#" -ge 2 ] || { echo "--helper needs a path" >&2; exit 2; }
+            HELPER=$2
+            shift
+            ;;
+        -h|--help)
+            sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "unknown argument: $1 (try --help)" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+[ "$KIOSK" = 1 ] || [ "${THEDOREY_DEPLOY_AUDIO_KIOSK:-0}" = 1 ] && KIOSK=1
+if [ "$KIOSK" = 0 ] && systemctl cat thedorey-kiosk.service >/dev/null 2>&1; then
+    KIOSK=1
+fi
+
+if ! command -v pactl >/dev/null 2>&1; then
+    echo "[audio] pactl is not installed here — cannot measure sound"
+    exit 0
+fi
+if [ ! -x "$HELPER" ]; then
+    echo "[audio] no kiosk-audio helper at $HELPER — cannot measure the mixer"
+    exit 0
+fi
+
+report=$("$HELPER" --status 2>&1 || true)
+state=$(printf '%s\n' "$report" | sed -n 's/^kiosk-audio: state: //p' | tail -1)
+server=$(printf '%s\n' "$report" | sed -n 's/^kiosk-audio: server: //p' | tail -1)
+
+case "${state:-}" in
+    audible)
+        echo "[audio] the box is audible (server: ${server:-unknown})"
+        exit 0
+        ;;
+    silent)
+        if [ "$server" = NONE ]; then
+            echo "[audio] NO SOUND SERVER is running here — nothing can play or be recorded" >&2
+            echo "[audio] start it: systemctl --user start pulseaudio.socket pulseaudio.service (or the pipewire units)" >&2
+            if [ "$KIOSK" = 1 ]; then
+                echo "[audio] REFUSING the install: this box is a kiosk, and a restart would bring the screen back silent" >&2
+                echo "[audio] THEDOREY_DEPLOY_AUDIO=0 ships anyway" >&2
+                exit 1
+            fi
+            echo "[audio] not a kiosk box, so nothing here is about to go silent — continuing" >&2
+            exit 0
+        fi
+        echo "[audio] the box would be SILENT (${server:-server unknown}): the kiosk session unmutes at its next start" >&2
+        exit 0
+        ;;
+    *)
+        echo "[audio] could not read the mixer state${state:+ ($state)} — continuing"
+        exit 0
+        ;;
+esac

@@ -1,0 +1,28 @@
+Package: @PACKAGE@
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Section: video
+Priority: optional
+Installed-Size: @SIZE@
+Depends: libc6 (>= @LIBC@), libgtk-3-0t64 | libgtk-3-0, libgdk-pixbuf-2.0-0, espeak-ng, ffmpeg
+Recommends: ccextractor
+Conflicts: the-dorey
+Replaces: the-dorey
+Description: TheDorey network media server (headless, no webview)
+ TheDorey whole backend - IPTV and OTA tuners, the DVR engine, radio and
+ podcast capture, speech-to-text and the local-AI pipelines - behind a
+ network web gateway (port 8780) that serves the complete UI and IPC
+ bridge to any browser on the LAN.
+ .
+ This package ships ONLY that backend: no webview, no WebKitGTK, no
+ GStreamer, no display and no X server. It is the alternative to
+ the-dorey, the desktop shell that bundles the same backend for a screen.
+ A browser (a Chromium kiosk, a TV, a tablet) is the client.
+ .
+ GTK's runtime libraries are still linked (tauri's dialog and menu crates
+ pull them in for BOTH builds) but no GTK main loop and no window is ever
+ created, so the Depends below carry them instead of the 200 MB webview.
+ .
+ Run it as a user unit:
+   systemctl --user enable --now thedorey-headless

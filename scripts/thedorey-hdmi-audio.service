@@ -1,0 +1,15 @@
+# One tick of the audio-output watchdog (scripts/thedorey-hdmi-audio).
+#
+# Install into /etc/systemd/user/ (system-wide, any user) and enable the TIMER,
+# not this unit: the timer is what runs it every 15 s.
+#
+#   sudo install -m 755 scripts/thedorey-hdmi-audio /usr/local/bin/
+#   sudo install -m 644 scripts/thedorey-hdmi-audio.service scripts/thedorey-hdmi-audio.timer /etc/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now thedorey-hdmi-audio.timer
+
+[Unit]
+Description=Route audio to the connected display (HDMI) or the analog output
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/thedorey-hdmi-audio

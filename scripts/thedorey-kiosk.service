@@ -1,0 +1,113 @@
+# TheDorey as a KIOSK DISPLAY: the app is the screen, no desktop session.
+#
+# Install with ONE command (it does the five steps below, then checks the
+# result):  sudo ./scripts/setup-kiosk.sh
+# By hand that is (see LOCAL_STACK.md → "Kiosk display"):
+#   sudo apt install cage wlr-randr grim
+#   sudo install -m 0755 scripts/thedorey-kiosk-session /usr/local/bin/
+#   sudo cp scripts/thedorey-kiosk.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now thedorey-kiosk
+#   sudo systemctl disable --now getty@tty1.service && sudo systemctl mask getty@tty1.service
+#   systemctl --user disable --now thedorey-headless.service   # ONE app instance
+# Diagnosing the picture afterwards: `setup-kiosk.sh --status` (renderer +
+# handshake lines), `--check-screen` (compositor vs KMS scanout, SSIM) and
+# `--cycle` (re-handshake a TV that latched a bad signal).
+#
+# cage is a kiosk Wayland compositor: a single, maximized client on KMS+DRM.
+# WebKitGTK then composites through Mesa on the iGPU (/dev/dri/renderD128 —
+# the user must be in `render`), and the renderer/decode choice belongs to the
+# SESSION wrapper, not to this unit: GL (dmabuf) compositing with VPU video
+# decode by default, `THEDOREY_KIOSK_HARDWARE=0` for the software fallback that
+# was the default through 0.2.342 (see scripts/thedorey-kiosk-session for the
+# measurements behind both). THEDOREY_KIOSK=1 tells
+# the app to show its window fullscreen and skip the tray: a bare compositor
+# has no StatusNotifier host, and a failed tray build aborts setup. Everything
+# else — the LAN gateway on :8780, recordings, tuners — runs exactly as in a
+# desktop session.
+
+[Unit]
+Description=TheDorey kiosk (cage on tty1, the app IS the screen)
+After=systemd-user-sessions.service network-online.target
+Wants=network-online.target
+# A kiosk must never give up: early-boot races (display/EDID, seat, an
+# instance still shutting down) are transient, and restarting is cheap.
+StartLimitIntervalSec=0
+
+[Service]
+User=derek
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=append:/var/log/thedorey-kiosk.log
+StandardError=append:/var/log/thedorey-kiosk.log
+# Wait for a display to report itself connected before claiming the seat:
+# cage started 2 s into boot exited within 2 s because the output was not
+# there yet, and the retries then collided with its own dying processes.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 45); do if grep -lq connected /sys/class/drm/card0-*/status 2>/dev/null; then sleep 2; exit 0; fi; sleep 1; done; exit 0'
+Environment=THEDOREY_KIOSK=1
+Environment=THEDOREY_LAN_PORT=8780
+Environment=GDK_BACKEND=wayland
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+# A 4K TV advertises 4K as its preferred mode, so cage always starts at 4K
+# (30 Hz on this class of box) and the kiosk has to move it down to 1080p. The
+# streaks people report there are NOT a corrupted render: bench 2026-10-29 on a
+# Pi 4B → Sony Bravia, with the TV showing horizontal bands of half-written
+# text, BOTH the compositor's buffer (grim) and the KMS scanout (ffmpeg
+# kmsgrab) were clean 1920x1080 frames — the sink simply never re-locked after
+# the mode switch, which is also why a screenshot kept looking fine while the
+# TV did not. The mode therefore has to be settled INSIDE the compositor
+# session, before the app creates its window, and the sink has to be made to
+# handshake again at the final mode: the wrapper pins the output, cycles it
+# off/on, reads back what it really got, picks the compositor path from that,
+# and then execs the app (see scripts/thedorey-kiosk-session for the
+# measurements). Which of the two streak causes you are looking at is decided
+# by whether a `grim` of the session is streaky too — the sink's fault leaves a
+# clean buffer, a renderer's leaves a wrong one — and the render streak that
+# dominated 2026-10-29/30 was the TV chrome's stale band, not the GPU (fixed in
+# 0.2.343/0.2.344; see the wrapper's renderer note). Software compositing is
+# one env var away (THEDOREY_KIOSK_HARDWARE=0) because a TV must degrade to a
+# readable picture rather than fail. THEDOREY_KIOSK_MODE is the knob —
+# 1920x1080 by default, because a 10-foot UI at 4K on this class of box is
+# unreadably small (and 30 Hz) as well as being the corrupted case.
+Environment=THEDOREY_KIOSK_MODE=1920x1080
+# The runner is cage plus a filter: wlroots logs ~90 [INFO] lines per START
+# (seatd probing, GPU discovery, every connector and its modeset), and a kiosk
+# starts on every deploy, reboot and crash loop — 4,323 of this log's 6,273
+# lines were four repeated boot dumps (2026-10-30), burying the app's own
+# [dvr]/[media]/[ollama] output. cage has no log-level option (only -D, which
+# ADDS debug), so scripts/thedorey-kiosk-run pipes its output through
+# `grep -v '[INFO] '` and KEEPS every WARNING/ERROR, which is what the log is
+# for. See that script before changing this line.
+# THEDOREY_KIOSK_CLIENT picks who paints the screen (read by the runner):
+#
+#   native (default, unset)  the app's own WebKitGTK webview — one process, and
+#                            the measured 60p path (v4l2h264dec → EGLImage at
+#                            61.9 fps on a Pi 4B; see the session wrapper)
+#   browser                  the LAN gateway in Chromium — the SAME app (the
+#                            shim fakes the shell: library, DVR, tuners, guide,
+#                            AI surfaces), a much better HLS client, and none of
+#                            WebKitGTK's bug classes. It needs
+#                            thedorey-headless.service ENABLED as the engine
+#                            (`setup-kiosk.sh` does that for this client) and a
+#                            Chromium build on the box.
+#
+# The browser client gives up the in-app updater and the host-machine dialogs
+# (the gateway refuses those by design — see scripts/thedorey-kiosk-browser).
+# Its VPU decode was MEASURED on the bench (Pi 4B, chromium 156, live kiosk):
+# hardware decode, 60.0 fps on a real 1080p59.94 capture — but a headless run
+# reports software decode and 17.7 fps because headless turns the GPU off, so
+# re-check a new box with scripts/chromium-decode-check.py on the kiosk path.
+#Environment=THEDOREY_KIOSK_CLIENT=browser
+ExecStart=/usr/local/bin/thedorey-kiosk-run
+Restart=always
+RestartSec=15
+# control-group, not mixed: the runner puts cage behind a pipe, so cage is no
+# longer the main process and a TERM to the main process alone would leave the
+# compositor to be SIGKILLed 20 s later (a hard kill skips its seat/VT release).
+KillMode=control-group
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

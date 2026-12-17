@@ -1,0 +1,255 @@
+<!-- Toast -->
+@if (toast()) {
+<div class="pb-toast" [class.pb-toast--error]="toast()!.type === 'error'">{{ toast()!.message }}</div>
+}
+
+<!-- Slide-in filter panel -->
+@if (uiState.showFiltersPanel()) {
+<div class="podcast-filters-backdrop" (click)="uiState.closeFiltersPanel()"></div>
+<div class="podcast-filters-panel" role="dialog" aria-label="Podcast filters">
+  <div class="filters-panel-header">
+    <h2>Filters</h2>
+    <button type="button" class="filters-close" (click)="uiState.closeFiltersPanel()" aria-label="Close filters">✕</button>
+  </div>
+  @if (languages().length > 0) {
+  <div class="filters-panel-section">
+    <label for="language-panel-select" class="filters-label">Language</label>
+    <select id="language-panel-select" class="filters-select" [value]="selectedLanguage()"
+      (change)="onLanguageSelectChange($event)">
+      <option value="">All Languages</option>
+      @for (lang of languages(); track lang[0]) {
+      <option [value]="lang[0]">{{ lang[0] | uppercase }} ({{ lang[1] | number }})</option>
+      }
+    </select>
+  </div>
+  }
+</div>
+}
+
+<!-- Page mode: my subscriptions (default) vs the discovery catalog -->
+<div class="pb-pagemodes">
+  <button class="pb-pagemode" [class.active]="pageView() === 'mine'"
+    (click)="setPageView('mine')"
+    [attr.aria-pressed]="pageView() === 'mine'">❤️ My Subscriptions</button>
+  <button class="pb-pagemode" [class.active]="pageView() === 'browse'"
+    (click)="setPageView('browse')"
+    [attr.aria-pressed]="pageView() === 'browse'">🔎 Browse &amp; Subscribe</button>
+</div>
+
+<!-- Subscriptions-first dashboard (default view) -->
+@if (pageView() === 'mine') {
+<app-podcast-subscribed-list />
+}
+
+@if (pageView() === 'browse') {
+<!-- Hero: search + mode pills -->
+<div class="pb-hero">
+  <div class="pb-search-wrap">
+    <span class="pb-search-icon">🔍</span>
+    <input class="pb-search-input" type="text" placeholder="Search podcasts…"
+      [value]="searchQuery()" (input)="onSearchInput($event)" (keyup.enter)="applySearch()" />
+    @if (searchQuery()) {
+    <button class="pb-search-clear" (click)="clearSearch()" aria-label="Clear search">✕</button>
+    }
+    <button class="pb-search-btn" (click)="applySearch()">Search</button>
+  </div>
+  <div class="pb-modes">
+    <button class="pb-mode" [class.active]="viewMode() === 'top' && !showSubscribedOnly()" (click)="loadTopPodcasts()">🔥 Top</button>
+    <button class="pb-mode" [class.active]="viewMode() === 'recent' && !showSubscribedOnly()" (click)="loadRecentPodcasts()">🆕 Recent</button>
+    <button class="pb-mode" [class.active]="showSubscribedOnly()" (click)="toggleSubscribedOnly()">❤️ Subscribed</button>
+  </div>
+  <div class="pb-filters" role="group" aria-label="Podcast filters">
+    <label class="pb-filter">
+      <span>Type</span>
+      <select aria-label="Filter podcasts by media type"
+        [value]="selectedMedium()" (change)="onMediumChange($event)">
+        <option value="">All types</option>
+        <option value="audio">🎧 Audio</option>
+        <option value="video">📹 Video</option>
+        <option value="music">🎵 Music</option>
+      </select>
+    </label>
+    <label class="pb-filter">
+      <span>Rating</span>
+      <select aria-label="Filter podcasts by content rating"
+        [value]="selectedExplicit()" (change)="onExplicitChange($event)">
+        <option value="">Any rating</option>
+        <option value="clean">Clean</option>
+        <option value="explicit">Explicit</option>
+      </select>
+    </label>
+    <label class="pb-filter">
+      <span>Popularity</span>
+      <select aria-label="Filter podcasts by minimum popularity"
+        [value]="minPopularity()" (change)="onPopularityChange($event)">
+        <option value="0">Any</option>
+        <option value="5">5+ recommendations</option>
+        <option value="10">10+ recommendations</option>
+        <option value="25">25+ recommendations</option>
+        <option value="50">50+ recommendations</option>
+        <option value="100">100+ recommendations</option>
+      </select>
+    </label>
+    @if (hasBrowseFilters()) {
+    <button type="button" class="pb-filter-clear" (click)="clearBrowseFilters()">✕ Clear filters</button>
+    }
+  </div>
+</div>
+
+<!-- Tag pills -->
+@if (availableTags().length > 0) {
+<div class="pb-tags">
+  <button class="pb-tag" [class.active]="selectedCategory() === ''" (click)="onCategoryChange('')">All</button>
+  @for (tag of availableTags(); track tag; let i = $index) {
+  <button class="pb-tag" [class.active]="selectedCategory() === tag" (click)="onCategoryChange(tag)"
+    [style.--c]="tagColor(i)"
+    [style.background]="selectedCategory() === tag ? tagColor(i) : 'rgba(15, 17, 23, 0.7)'"
+    [style.borderColor]="tagColor(i)"
+    [style.color]="selectedCategory() === tag ? '#ffffff' : tagColor(i)">{{ tag }}</button>
+  }
+</div>
+}
+
+<!-- Error banner -->
+@if (error()) {
+<div class="pb-alert">{{ error() }}</div>
+}
+
+<!-- Skeleton loading -->
+@if (loading()) {
+<div class="pb-grid">
+  @for (n of skeletons; track n) {
+  <div class="pb-card pb-card--skel">
+    <div class="pb-card__art pb-skel"></div>
+    <div class="pb-card__body">
+      <div class="pb-skel pb-skel--title"></div>
+      <div class="pb-skel pb-skel--sub"></div>
+      <div class="pb-skel pb-skel--short"></div>
+    </div>
+  </div>
+  }
+</div>
+}
+
+<!-- Podcast grid -->
+@if (!loading() && filteredPodcasts().length > 0) {
+<div class="pb-grid">
+  @for (podcast of filteredPodcasts(); track podcast.id) {
+  <div class="pb-card" [class.pb-card--subscribed]="isSubscribed(podcast.id)" (click)="onSelectPodcast(podcast)" role="button"
+    tabindex="0" (keydown.enter)="onSelectPodcast(podcast)" (keydown.space)="onSelectPodcast(podcast)"
+    [attr.aria-label]="'Open podcast ' + getPodcastTitle(podcast)">
+    <div class="pb-card__art">
+      @if (podcast.imageUrl) {
+      <img [proxiedArtwork]="podcast.imageUrl" [alt]="getPodcastTitle(podcast)" loading="lazy" (error)="onImgError($event, podcast)" />
+      } @else {
+      <div class="pb-card__art-fallback" aria-hidden="true" [style.background]="podcastGradient(podcast.id)">
+        <span>{{ getPodcastInitial(podcast) }}</span>
+      </div>
+      }
+      @if (isSubscribed(podcast.id)) {
+      <span class="pb-card__check" aria-hidden="true">✓</span>
+      }
+    </div>
+    <div class="pb-card__body">
+      <h3 class="pb-card__title">{{ getPodcastTitle(podcast) }}</h3>
+      @if (podcast.itunesAuthor) {
+      <p class="pb-card__author">{{ podcast.itunesAuthor }}</p>
+      }
+      @if (podcast.description) {
+      <p class="pb-card__desc">{{ podcast.description.substring(0, 120) }}{{ podcast.description.length > 120 ? '…' : '' }}</p>
+      }
+      <div class="pb-card__meta">
+        <span>{{ formatEpisodeCount(podcast.episodeCount) }} eps</span>
+        @if (podcast.language) {<span class="pb-card__lang">{{ podcast.language | uppercase }}</span>}
+        @if (podcast.feedGenerator) {<span class="pb-card__lang" [title]="'Publishing software declared by the feed: ' + podcast.feedGenerator">{{ podcast.feedGenerator.length > 20 ? podcast.feedGenerator.slice(0, 20) + '…' : podcast.feedGenerator }}</span>}
+      </div>
+      @if (getPodcastCategories(podcast).length > 0) {
+      <div class="pb-card__cats">
+        @for (cat of getPodcastCategories(podcast).slice(0, 3); track cat; let catIndex = $index) {
+        <span class="pb-card__cat" [style.background]="tagColor(catIndex + (podcast.id % 8))"
+          [style.borderColor]="tagColor(catIndex + (podcast.id % 8))"
+          [style.color]="'#ffffff'" aria-hidden="true">{{ cat }}</span>
+        }
+      </div>
+      }
+      <button class="pb-sub-btn" [class.subscribed]="isSubscribed(podcast.id)"
+        (click)="isSubscribed(podcast.id) ? unsubscribeFromPodcast(podcast, $event) : subscribeToPodcast(podcast, $event)"
+        [attr.aria-pressed]="isSubscribed(podcast.id)">
+        {{ isSubscribed(podcast.id) ? '✓ Subscribed' : '+ Subscribe' }}
+      </button>
+      <button class="pb-play-btn" [disabled]="playingPodcastId() === podcast.id"
+        (click)="playLatestEpisode(podcast, $event)"
+        [attr.aria-label]="'Play latest episode of ' + getPodcastTitle(podcast)">
+        {{ playingPodcastId() === podcast.id ? 'Loading…' : '▶ Play Latest' }}
+      </button>
+    </div>
+  </div>
+  }
+</div>
+
+<!-- Pagination -->
+<div class="pb-pagination">
+  <button class="pb-page-btn" [disabled]="currentPage() === 0" (click)="previousPage()">← Prev</button>
+  <span class="pb-page-info">{{ currentPage() + 1 }} / {{ totalPages() }}</span>
+  <button class="pb-page-btn" [disabled]="currentPage() >= totalPages() - 1" (click)="nextPage()">Next →</button>
+</div>
+}
+
+<!-- Empty state -->
+@if (!loading() && podcasts().length === 0) {
+<div class="pb-empty">
+  <div class="pb-empty__icon">🎙️</div>
+  @if (searchQuery()) {
+  <p>No podcasts found for <strong>"{{ searchQuery() }}"</strong></p>
+  } @else {
+  <p>No podcasts available</p>
+  }
+  @if (shellless) {
+  <p class="shellless-note">
+    The podcast catalogue ships inside the app — a snapshot of Podcast Index it reads offline — so a
+    page with no app behind it has none to browse.
+  </p>
+  }
+  <button class="pb-empty__btn" (click)="loadTopPodcasts()">Back to Top Podcasts</button>
+</div>
+}
+}
+<!-- In-app episodes + player (OPFS offline cache, platform capability) -->
+@if (podcastCache.enabled() && selectedPodcast(); as sp) {
+<div class="pb-episodes-backdrop" (click)="closeEpisodes()"></div>
+<div class="pb-episodes-panel" role="dialog" aria-label="Podcast episodes">
+  <div class="filters-panel-header">
+    <h2>{{ getPodcastTitle(sp) }}</h2>
+    <button type="button" class="filters-close" (click)="closeEpisodes()" aria-label="Close episodes">✕</button>
+  </div>
+  @if (selectedEpisodes().length === 0) {
+  <p class="pb-episodes-empty">No episodes found.</p>
+  }
+  <ul class="pb-episodes-list">
+    @for (ep of selectedEpisodes(); track $index) {
+    <li class="pb-episode" [class.pb-episode--playing]="isEpisodePlaying(sp.id, ep)">
+      <button class="pb-episode__play" (click)="playEpisodeInApp(ep, $event)"
+        [attr.aria-label]="'Play ' + ep.title">{{ isEpisodePlaying(sp.id, ep) && player.playing() ? '⏸' : '▶' }}</button>
+      <div class="pb-episode__text">
+        @if (ep.mediaType === 'video') {<span class="pb-episode__video-badge">VIDEO</span>}
+        <span class="pb-episode__title">{{ ep.title }}</span>
+        @if (ep.pubDate) {<span class="pb-episode__date">{{ formatPubDate(ep.pubDate) }}</span>}
+      </div>
+      <button class="pb-episode__cache" (click)="cacheEpisodeForOffline(ep, $event)"
+        [disabled]="isEpisodeCached(sp.id, ep) || isEpisodeCaching(sp.id, ep)"
+        [attr.aria-label]="'Save offline: ' + ep.title">
+        @if (cacheProgressPercentFor(sp.id, ep); as pct) {
+        {{ pct }}%
+        } @else {
+        {{ isEpisodeCached(sp.id, ep) ? '✓' : '⤓' }}
+        }
+      </button>
+    </li>
+    }
+  </ul>
+</div>
+}
+@if (podcastCache.enabled()) {
+<app-podcast-now-playing />
+}
+<!-- end podcast-browser -->

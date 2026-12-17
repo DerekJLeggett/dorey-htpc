@@ -1,0 +1,16 @@
+[Unit]
+Description=TheDorey voice assistant health check
+Documentation=file:%h/git/rss/AGENTS.md
+# The check reads the shell's own papers (`journalctl --user -u thedorey-headless`
+# and /proc), so it needs nothing from the app except that it has been running.
+After=default.target
+
+[Service]
+Type=oneshot
+# `%h/git/rss` is this bench's checkout; a clone elsewhere changes this line
+# (and nothing else).
+ExecStart=%h/git/rss/scripts/voice-health-check.sh --hours 24 --recent-hours 12
+Nice=10
+
+[Install]
+WantedBy=default.target

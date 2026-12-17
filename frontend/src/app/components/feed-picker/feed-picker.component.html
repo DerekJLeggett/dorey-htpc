@@ -1,0 +1,64 @@
+@if (variant() === 'sidebar') {
+  <div class="feed-picker-sidebar">
+    <div class="sidebar-search">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input
+        type="search"
+        [value]="searchQuery()"
+        (input)="onSearchInput($event)"
+        placeholder="Search feeds"
+        autocomplete="off" />
+    </div>
+
+    <nav class="feeds-nav" aria-label="Subscriptions">
+      @if (loading()) {
+        @for (s of skeletonRows; track s) {
+          <div class="feed-skeleton"></div>
+        }
+      } @else if (error()) {
+        <div class="sidebar-error">
+          <p>{{ error() }}</p>
+          <button (click)="retryRequested.emit()">Retry</button>
+        </div>
+      } @else {
+        @for (feed of filteredFeeds(); track feed.id) {
+          <button
+            type="button"
+            class="feed-row"
+            [class.active]="activeId() === feed.id"
+            (click)="feedSelected.emit(feed.id)">
+            @if (feed.logoUrl) {
+              <img class="feed-icon" [proxiedArtwork]="feed.logoUrl" [alt]="feed.title || 'Feed logo'" loading="lazy" />
+            } @else {
+              <div class="feed-icon-fallback">{{ initials(feed.title) }}</div>
+            }
+            <span class="feed-name">{{ feed.title || 'Untitled Feed' }}</span>
+          </button>
+        }
+
+        @if (filteredFeeds().length === 0 && feeds().length > 0) {
+          <p class="sidebar-no-results">No feeds match "{{ searchQuery() }}"</p>
+        }
+
+        @if (feeds().length === 0) {
+          <p class="sidebar-no-results">No subscriptions yet</p>
+        }
+      }
+    </nav>
+  </div>
+} @else {
+  <div class="mobile-feed-bar" aria-label="Feeds">
+    @for (feed of filteredFeeds(); track feed.id) {
+      <button
+        type="button"
+        class="mobile-feed-chip"
+        [class.active]="activeId() === feed.id"
+        (click)="feedSelected.emit(feed.id)">
+        {{ feed.title || 'Untitled Feed' }}
+      </button>
+    }
+    @if (filteredFeeds().length === 0) {
+      <span class="mobile-feed-empty">No feeds match "{{ searchQuery() }}"</span>
+    }
+  </div>
+}

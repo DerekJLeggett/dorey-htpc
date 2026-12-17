@@ -1,0 +1,139 @@
+#!/bin/sh
+# Make the box audible at KIOSK START — the one audio fault a session can fix
+# for itself.
+#
+# A kiosk that boots with the default sink (or the microphone) muted is
+# indistinguishable from a broken driver: the sink exists, the profile is
+# right, the level is set, and nothing comes out (bench 2026-11-22: the server
+# was not even running on this box, and once it was, both ends were muted).
+# `scripts/thedorey-kiosk-session` runs this before the app so a reboot cannot
+# leave the TV silent, and About reports the same facts through `av_status`.
+#
+# Run ONCE per session start, never from a timer: a viewer muting the box is a
+# decision, and a 15 s tick that unmuted it would be the app arguing with the
+# remote. Re-running the installer or restarting the kiosk applies it again.
+#
+#   (no arguments)   fix what would make the box silent, and say what was done
+#   --check          change nothing; exit 1 when the box would be silent
+#   --status         the same report, always exit 0, ending in a machine-readable
+#                    `kiosk-audio: state: audible|silent` line — setup-kiosk.sh
+#                    --status and the deploy's pre-restart check read that
+#
+# Exit codes: 0 audible (or fixed), 1 silent in --check, 2 no audio server or no
+# pactl in the two modes that would act on it.
+#
+#   THEDOREY_KIOSK_AUDIO_WAIT   seconds to wait for the server (default 10)
+#   THEDOREY_KIOSK_VOLUME       level to restore a 0% sink to (default 75%)
+set -u
+
+MODE=fix
+case "${1:-}" in
+    --check) MODE=check ;;
+    --status) MODE=status ;;
+    "") ;;
+    *) echo "usage: thedorey-kiosk-audio [--check|--status]" >&2; exit 2 ;;
+esac
+
+WAIT=${THEDOREY_KIOSK_AUDIO_WAIT:-10}
+LEVEL=${THEDOREY_KIOSK_VOLUME:-75%}
+
+if ! command -v pactl >/dev/null 2>&1; then
+    echo "kiosk-audio: pactl is not installed (apt install pulseaudio-utils) — cannot report or fix sound"
+    if [ "$MODE" = status ]; then
+        echo "kiosk-audio: server: NONE"
+        echo "kiosk-audio: state: silent"
+        exit 0
+    fi
+    exit 2
+fi
+
+# The server comes up with the session, and this runs as the session starts.
+i=0
+while [ "$i" -lt "$WAIT" ]; do
+    pactl info >/dev/null 2>&1 && break
+    i=$((i + 1))
+    sleep 1
+done
+
+if ! pactl info >/dev/null 2>&1; then
+    echo "kiosk-audio: NO SOUND SERVER is answering on this session — nothing can play or record"
+    echo "kiosk-audio: systemctl --user start pulseaudio.socket pulseaudio.service (or the pipewire units)"
+    if [ "$MODE" = status ]; then
+        echo "kiosk-audio: server: NONE"
+        echo "kiosk-audio: state: silent"
+        exit 0
+    fi
+    exit 2
+fi
+
+server=$(pactl info 2>/dev/null | sed -n 's/^Server Name: //p' | head -n1)
+echo "kiosk-audio: server: ${server:-unknown}"
+
+silent=0
+
+fix_mute() {
+    kind=$1
+    target=$2
+    answer=$(pactl "get-${kind}-mute" "$target" 2>/dev/null) || answer=""
+    case "$answer" in
+        *yes*)
+            if [ "$MODE" = fix ]; then
+                if pactl "set-${kind}-mute" "$target" 0 >/dev/null 2>&1; then
+                    echo "kiosk-audio: unmuted the default $kind"
+                else
+                    echo "kiosk-audio: could NOT unmute the default $kind" >&2
+                    silent=1
+                fi
+            else
+                echo "kiosk-audio: the default $kind is MUTED"
+                silent=1
+            fi
+            ;;
+        *no*) : ;;
+        *)
+            # Unreadable is not muted: an old pactl or a sink being chosen still
+            # answers nothing, and claiming a mute would send somebody after a
+            # setting that is not the problem.
+            echo "kiosk-audio: could not read whether the default $kind is muted"
+            ;;
+    esac
+}
+
+fix_volume() {
+    volumes=$(pactl get-sink-volume "$1" 2>/dev/null | grep -o '[0-9][0-9]*%' | tr -d '%' | sort -n -u)
+    [ -n "$volumes" ] || return 0
+    highest=$(printf '%s\n' "$volumes" | tail -n1)
+    [ "$highest" = 0 ] || return 0
+    if [ "$MODE" = fix ]; then
+        if pactl set-sink-volume "$1" "$LEVEL" >/dev/null 2>&1; then
+            echo "kiosk-audio: the default sink was at 0% — raised it to $LEVEL"
+        else
+            echo "kiosk-audio: could NOT raise the default sink above 0%" >&2
+            silent=1
+        fi
+    else
+        echo "kiosk-audio: the default sink is at 0%"
+        silent=1
+    fi
+}
+
+sink=$(pactl get-default-sink 2>/dev/null) || sink=""
+source=$(pactl get-default-source 2>/dev/null) || source=""
+
+fix_mute sink @DEFAULT_SINK@
+[ -n "$sink" ] && fix_volume "$sink"
+fix_mute source @DEFAULT_SOURCE@
+
+if [ "$MODE" = status ]; then
+    if [ "$silent" = 1 ]; then
+        echo "kiosk-audio: state: silent"
+    else
+        echo "kiosk-audio: state: audible"
+    fi
+    exit 0
+fi
+if [ "$silent" = 1 ]; then
+    exit 1
+fi
+echo "kiosk-audio: the default sink and microphone are audible"
+exit 0

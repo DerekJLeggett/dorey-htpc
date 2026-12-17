@@ -1,0 +1,10 @@
+the-dorey (0.2.0) unstable; urgency=medium
+
+  * Native ATSC tuner scanning (fast path over dvbv5-scan) with pollable
+    progress.
+  * Fix "state not managed" breaking every stateful Tauri command.
+  * Honest error surfacing for failed tuner invokes.
+  * Packaging: correct Maintainer contact, Section/Priority, libc6
+    dependency, copyright, changelog and manual page.
+
+ -- TheDorey contributors <maintainer@example.com>  Wed, 23 Sep 2026 22:00:00 +0000

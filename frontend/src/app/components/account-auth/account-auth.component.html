@@ -1,0 +1,201 @@
+<div class="auth">
+  @if (shellless()) {
+    <p class="shellless-note" role="status">
+      These rows need the app that runs on the recording box: a browser tab on its own cannot keep a token or a
+      key. Open <code>http://&lt;host&gt;:8780</code> or run the desktop app.
+    </p>
+  }
+
+  <!-- Twitch's app credentials. Public data only: no account, no password. -->
+  <div class="auth__row" id="twitch-credentials-row">
+    <h4 class="auth__title">Twitch app</h4>
+    @if (configured()) {
+      <div class="auth__line">
+        <code class="auth__saved">🔑 Twitch client id configured</code>
+        <button type="button" class="btn btn-secondary" (click)="showCredentials.set(!showCredentials())">
+          {{ showCredentials() ? 'Hide' : 'Change' }}
+        </button>
+        <button type="button" class="btn btn-secondary" (click)="clearCredentials()" [disabled]="saving() || shellless()">
+          {{ saving() ? '…' : 'Remove' }}
+        </button>
+      </div>
+    }
+
+    @if (showCredentials() || !configured()) {
+      <p class="auth__hint">
+        The client id from the Twitch developer console (Applications → your app → Manage). A
+        <strong>Public</strong> app has ONLY an id: Twitch gives it a code to type on twitch.tv/activate once. A
+        <strong>Confidential</strong> app also has a secret, which skips even that. No account or password is
+        involved either way.
+      </p>
+      <div class="auth__line">
+        <label class="auth__field">
+          <span>Client id</span>
+          <input class="form-control" type="text" autocomplete="off" spellcheck="false"
+            [value]="clientId()" (input)="clientId.set($any($event.target).value)"
+            aria-label="Twitch client id" />
+        </label>
+        <label class="auth__field">
+          <span>Client secret (Confidential apps only)</span>
+          <input class="form-control" type="password" autocomplete="off"
+            placeholder="leave blank for a Public app"
+            [value]="secret()" (input)="secret.set($any($event.target).value)"
+            (keydown.enter)="saveCredentials()" aria-label="Twitch client secret" />
+        </label>
+        <button type="button" class="btn btn-secondary" [disabled]="saving() || shellless()"
+          (click)="saveCredentials()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+      </div>
+    } @else {
+      <p class="auth__hint">
+        @if (status()?.connected) {
+          @if (status()?.canMint) {
+            Connected: the shell mints an app access token from the saved pair and keeps it until shortly before it
+            expires. Rotating the secret in the Twitch console is a Change + Save.
+          } @else {
+            Connected: a Public app's token came from Twitch's device sign-in, and the shell renews it on its own.
+            Signing out keeps the client id, so authorizing again is one press.
+          }
+        } @else if (status()?.canMint) {
+          The client pair is saved; the first search mints the app access token. No account is involved.
+        } @else {
+          The client id is saved. Press Authorize below and type Twitch's code once — a Public app has no secret.
+        }
+      </p>
+      @if (!status()?.canMint && status()?.connected) {
+        <div class="auth__line">
+          <button type="button" class="btn btn-secondary" [disabled]="saving() || shellless()" (click)="signOut()">
+            {{ saving() ? '…' : 'Sign out' }}
+          </button>
+        </div>
+      }
+    }
+
+    <!-- A Public app's one sign-in: the code, where to type it, and a QR a
+         phone can scan. The code IS what a person needs, so it stays on screen
+         rather than behind a spinner. -->
+    @if (needsAuthorization() || device()) {
+      <div class="auth__device" aria-label="Authorize with Twitch">
+        @if (device(); as wait) {
+          <div class="auth__device-body">
+            <div class="auth__device-text">
+              <p class="auth__hint">
+                Type this code on
+                <a class="auth__link" [href]="activateUrl(wait.verificationUri)" rel="noopener">{{
+                  wait.verificationUri }}</a>,
+                or scan the code beside it. This box is checking for it; nothing else has to be pressed here.
+              </p>
+              <p class="auth__device-code">{{ wait.userCode }}</p>
+              <p class="auth__note" role="status">Waiting for Twitch to confirm the code…</p>
+            </div>
+            <div class="auth__qr">
+              <app-remote-qr [url]="activateUrl(wait.verificationUri)" />
+            </div>
+          </div>
+        } @else {
+          <div class="auth__line">
+            <button type="button" class="btn btn-secondary" [disabled]="authorizing() || shellless()"
+              (click)="authorize()">
+              {{ authorizing() ? 'Asking Twitch…' : 'Authorize' }}
+            </button>
+            <span class="auth__hint">
+              No secret and no password: Twitch shows a short code, you type it once on
+              <a class="auth__link" href="https://www.twitch.tv/activate" rel="noopener">twitch.tv/activate</a>
+              (or scan the QR it appears with), and the shell keeps — and renews — the token it gets back.
+            </span>
+          </div>
+        }
+      </div>
+    }
+    @if (twitchState(); as state) {
+      <p class="auth__note" [title]="state.hint">{{ state.text }}</p>
+    }
+    @if (status()?.note) {
+      <p class="auth__note" role="status">{{ status()!.note }}</p>
+    }
+    @if (authorizeNote()) {
+      <p class="auth__note" role="status">{{ authorizeNote() }}</p>
+    }
+    @if (credentialNote()) {
+      <p class="auth__note" role="status">{{ credentialNote() }}</p>
+    }
+  </div>
+
+  <!-- The machine's Steam Web API key and the Steam sign-in. -->
+  <div class="auth__row" id="steam-key-row">
+    <h4 class="auth__title">Steam</h4>
+    @if (steamKey() === true) {
+      <div class="auth__line">
+        <code class="auth__saved">🔑 Steam Web API key saved</code>
+        <button type="button" class="btn btn-secondary" [disabled]="steamKeyBusy() || shellless()"
+          (click)="clearSteamKey()">{{ steamKeyBusy() ? '…' : 'Remove' }}</button>
+      </div>
+    } @else {
+      <div class="auth__line">
+        <label class="auth__field">
+          <span>Steam Web API key (player counts)</span>
+          <input class="form-control" type="password" autocomplete="off" spellcheck="false"
+            placeholder="32 letters and digits" aria-label="Steam Web API key"
+            (keydown.enter)="saveSteamKey(steamKeyInput)" #steamKeyInput />
+        </label>
+        <button type="button" class="btn btn-secondary" [disabled]="steamKeyBusy() || shellless()"
+          (click)="saveSteamKey(steamKeyInput)">{{ steamKeyBusy() ? 'Saving…' : 'Save' }}</button>
+      </div>
+    }
+    <p class="auth__hint">
+      The store card — art, price, genres and its Steam page — needs no key. A key from
+      <strong>steamcommunity.com/dev/apikey</strong> adds how many people are playing right now, and it is the
+      same key the library's player counts use.
+      @if (steamKey() === null) {
+        <span>This build cannot say whether a Steam key is saved.</span>
+      }
+    </p>
+    @if (steamKeyNote()) {
+      <p class="auth__note" role="status">{{ steamKeyNote() }}</p>
+    }
+
+    <!-- Who is signed in here. OpenID gives an IDENTITY and nothing else, and
+         its callback lands on this box's loopback — not on a phone. -->
+    @if (!shellless()) {
+      @if (steamAccount(); as account) {
+        @if (account.signedIn) {
+          <div class="auth__account">
+            @if (account.avatarUrl) {
+              <img class="auth__avatar" [proxiedArtwork]="account.avatarUrl"
+                [alt]="account.personaName ?? 'Steam profile'" (error)="hideThumb($event)" />
+            }
+            <div class="auth__account-text">
+              <strong>{{ account.personaName ?? 'Steam account' }}</strong>
+              @if (account.presence) {
+                <span class="auth__presence">{{ account.presence }}</span>
+              }
+              @if (account.profileUrl) {
+                <a class="auth__link" [href]="account.profileUrl">Steam profile</a>
+              }
+              @if (account.note) {
+                <span class="auth__note">{{ account.note }}</span>
+              }
+            </div>
+            <button type="button" class="btn btn-secondary" [disabled]="steamSigningIn()"
+              (click)="signOutSteam()">{{ steamSigningIn() ? '…' : 'Sign out' }}</button>
+          </div>
+        } @else {
+          <div class="auth__line">
+            <button type="button" class="btn btn-secondary" [disabled]="steamSigningIn()"
+              (click)="signInWithSteam()">
+              {{ steamSigningIn() ? 'Waiting for Steam…' : 'Sign in with Steam' }}
+            </button>
+          </div>
+        }
+      }
+      <p class="auth__hint">
+        Signing in to Steam opens steamcommunity.com and comes back to a listener on <strong>this box's own
+        loopback address</strong> — so it has to be finished in a browser on this machine. A phone can type
+        Twitch's code (scan the QR above), but it cannot deliver Steam's callback.
+        It identifies the account only: no password is typed in this app and no scope is asked for.
+      </p>
+    }
+    @if (steamAccountNote()) {
+      <p class="auth__note" role="status">{{ steamAccountNote() }}</p>
+    }
+  </div>
+</div>

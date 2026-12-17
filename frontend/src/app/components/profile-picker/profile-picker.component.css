@@ -1,0 +1,220 @@
+/* Profile picker — nav chip + dropdown panel (dark app theme). */
+
+.pp-root {
+  position: relative;
+}
+
+/* Nav chip */
+.pp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: rgba(15, 17, 23, 0.7);
+  border: 1px solid #333;
+  border-radius: 999px;
+  color: #e5e7eb;
+  padding: 0.3rem 0.75rem 0.3rem 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+.pp-chip:hover {
+  border-color: #555;
+  background: rgba(15, 17, 23, 0.9);
+}
+.pp-chip__icon {
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.pp-chip__name {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Panel */
+.pp-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 60;
+  width: 17rem;
+  background: #14161d;
+  border: 1px solid #333;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  padding: 0.75rem;
+}
+.pp-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+.pp-panel__title {
+  font-weight: 700;
+  color: #fff;
+  font-size: 0.95rem;
+}
+.pp-close {
+  background: none;
+  border: 0;
+  color: #9ca3af;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.pp-close:hover { color: #fff; }
+
+/* Profile rows */
+.pp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.pp-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.pp-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(15, 17, 23, 0.7);
+  border: 1px solid #2a2d36;
+  border-radius: 8px;
+  color: #e5e7eb;
+  padding: 0.4rem 0.6rem;
+  cursor: pointer;
+  text-align: left;
+}
+.pp-row:hover { border-color: #555; }
+.pp-row--active {
+  border-color: #2e7d32;
+  background: rgba(46, 125, 50, 0.15);
+}
+.pp-row__icon { font-size: 1.1rem; line-height: 1; }
+.pp-row__name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-row__check { color: #66bb6a; }
+.pp-row__action {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #9ca3af;
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.35rem;
+}
+.pp-row__action:hover { color: #fff; border-color: #444; }
+.pp-row__action--del:hover { color: #f87171; }
+
+/* Create / edit */
+.pp-add {
+  width: 100%;
+  margin-top: 0.5rem;
+  background: none;
+  border: 1px dashed #3a3d46;
+  border-radius: 8px;
+  color: #9ca3af;
+  padding: 0.45rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.pp-add:hover { color: #fff; border-color: #555; }
+
+.pp-form {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid #2a2d36;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.pp-form__label {
+  font-size: 0.75rem;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pp-form__input {
+  background: rgba(15, 17, 23, 0.9);
+  border: 1px solid #333;
+  border-radius: 8px;
+  color: #fff;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.9rem;
+}
+.pp-form__input:focus {
+  outline: none;
+  border-color: #2e7d32;
+}
+
+.pp-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 0.25rem;
+}
+.pp-icon {
+  background: rgba(15, 17, 23, 0.7);
+  border: 1px solid #2a2d36;
+  border-radius: 8px;
+  font-size: 1.05rem;
+  line-height: 1;
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+.pp-icon:hover { border-color: #555; }
+.pp-icon--active {
+  border-color: #2e7d32;
+  background: rgba(46, 125, 50, 0.2);
+}
+
+.pp-form__error {
+  color: #f87171;
+  font-size: 0.8rem;
+  margin: 0;
+}
+
+.pp-form__actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+.pp-btn {
+  background: rgba(15, 17, 23, 0.7);
+  border: 1px solid #333;
+  border-radius: 8px;
+  color: #e5e7eb;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.pp-btn--primary {
+  background: #2e7d32;
+  border-color: #2e7d32;
+  color: #fff;
+}
+.pp-btn--primary:hover { background: #358a39; }
+
+@media (max-width: 640px) {
+  .pp-panel {
+    position: fixed;
+    top: auto;
+    left: 0.75rem;
+    right: 0.75rem;
+    width: auto;
+    z-index: 200;
+  }
+  .pp-chip__name { display: none; }
+}

@@ -1,0 +1,33 @@
+.\" Manual page for thedorey.
+.TH THEDOREY 1 "September 2026" "thedorey 0.2.0" "User Commands"
+.SH NAME
+thedorey \- IPTV, radio, podcasts and RSS desktop client
+.SH SYNOPSIS
+.B thedorey
+.RI [ options ]
+.SH DESCRIPTION
+.B thedorey
+is the desktop client for the thedorey stack: browse and play IPTV
+channels, radio stations, podcasts and RSS feeds, with native storage
+and library access. On Linux desktops with a DVB/ATSC tuner it can
+also scan frequencies and map stations.
+.SH OPTIONS
+The application is normally launched from the desktop menu and takes
+no required options. Setting
+.B WEBKIT_DISABLE_COMPOSITING_MODE=1
+can help on systems with problematic GPU drivers.
+.SH FILES
+.TP
+.I ~/.local/share/com.leggett.thedorey/
+Application data and recordings.
+.SH DIAGNOSTICS
+Tuner scanning requires
+.B dvbv5-scan
+(Debian package
+.IR dvb-tools )
+and access to the adapter devices under
+.IR /dev/dvb .
+.SH SEE ALSO
+The About page inside the application for downloads and updates.
+.SH BUGS
+Report issues to the project maintainer.

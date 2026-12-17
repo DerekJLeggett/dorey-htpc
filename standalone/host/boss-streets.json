@@ -1,0 +1,5 @@
+[
+  { "boss": "phoenix", "minLat": 33.2, "maxLat": 33.9, "minLon": -112.5, "maxLon": -111.6 },
+  { "boss": "godzilla", "minLat": 35.5, "maxLat": 35.85, "minLon": 139.5, "maxLon": 140.0 },
+  { "boss": "kong", "minLat": 40.45, "maxLat": 41.0, "minLon": -74.35, "maxLon": -73.6 }
+]

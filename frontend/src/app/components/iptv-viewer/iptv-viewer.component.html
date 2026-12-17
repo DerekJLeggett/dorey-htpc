@@ -1,0 +1,1384 @@
+<!-- Channel encyclopedia card (Wikipedia extract + official site). Opened
+     from a channel's ⓘ button in the guide or the country browser. -->
+@if (channelInfoName(); as infoName) {
+<app-channel-info-card [name]="infoName" medium="tv" (closed)="closeChannelInfo()" />
+}
+
+<!-- Scheduled Recordings Modal -->
+@if (showScheduledRecordingsModal()) {
+<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+  style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
+  <div class="video-player-modal"
+    style="width: 100%; max-width: 700px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1rem; position:relative;">
+    <button class="modal-close-btn" (click)="closeScheduledRecordingsModal()" aria-label="Close scheduled recordings modal"
+      tabindex="0"
+      style="position:absolute;top:1rem;right:1rem;font-size:2rem;background:none;border:none;color:#fff;cursor:pointer;z-index:10;">&times;</button>
+    <h2 style="color:#388e3c;">Scheduled Recordings</h2>
+    <div style="font-size:0.88em;color:#8aa;margin-bottom:0.8em;">
+      ⏺ Recordings capture in this browser while the app is open (tab may be backgrounded).
+    </div>
+    @if (recordingScheduler.notifications().length > 0) {
+    <div style="margin:0.2em 0 0.9em;">
+      <div style="font-size:0.78em;color:#778;text-transform:uppercase;letter-spacing:0.08em;">Recent activity</div>
+      <ul style="list-style:none;padding:0;margin:0.4em 0 0;max-height:8.5em;overflow-y:auto;">
+        @for (n of recordingScheduler.notifications().slice(0, 8); track n.tsMs + ':' + n.scheduleId) {
+        <li style="font-size:0.85em;color:#aab;padding:0.25em 0;border-bottom:1px solid #2a2a2a;display:flex;align-items:baseline;gap:0.4em;">
+          <span style="min-width:0;flex:1;">
+            <span [style.color]="scheduleStatusColor(n.status === 'started' ? 'recording' : n.status)" style="font-weight:600;">{{ n.status }}</span>
+            — {{ n.showTitle }}
+            <span style="color:#667;">({{ n.tsMs | date:'shortTime' }}{{ n.detail ? ' · ' + n.detail : '' }})</span>
+          </span>
+          <!-- The same per-entry dismissal the bell's feed has: this strip is
+               the feed seen from the guide, and "Clear" is not here at all. -->
+          <button type="button" (click)="recordingScheduler.dismissNotification(n); $event.stopPropagation()"
+            aria-label="Dismiss this entry" title="Dismiss"
+            style="background:none;border:none;color:#667;cursor:pointer;font:inherit;padding:0 0.2em;">✕</button>
+        </li>
+        }
+      </ul>
+    </div>
+    }
+    @if (!scheduledRecordingsLoaded()) {
+    <div style="color:#ccc;">Loading scheduled recordings...</div>
+    } @else if (scheduledRecordings().length === 0) {
+    <div style="color:#ccc;">No upcoming scheduled recordings found.</div>
+    } @else {
+    @if (tunerConflictGroups().length > 0) {
+    <div class="tuner-conflict-panel" role="alert"
+      style="margin-bottom:0.85em;padding:0.75em 1em;background:#3a2f00;border:1px solid #c79a00;border-radius:6px;color:#ffe082;">
+      @for (g of tunerConflictGroups(); track g.startMs + '-' + g.endMs + '-' + g.recordings.length) {
+      <div style="margin-top:0.6em;">
+        <!-- One headline and one sentence per group, from the shared util the
+             library panel uses: an IPTV group is bounded by the recorder's
+             stream slots, an OTA group by the tuners/encoder. -->
+        <div style="font-weight:700;">⚠️ {{ conflictHeadline(g) }}</div>
+        <div style="font-size:0.9em;">
+          {{ describeTunerConflict(g) }} Cancel one:
+        </div>
+        <ul style="list-style:none;padding:0;margin:0.4em 0 0;">
+          @for (r of g.recordings; track r.id) {
+          <li style="display:flex;align-items:center;justify-content:space-between;gap:0.6em;padding:0.3em 0;border-top:1px solid #5a4a00;">
+            <span style="font-size:0.88em;min-width:0;">
+              <strong>{{ r.showTitle }}</strong>
+              <span style="color:#d8c48a;"> · {{ r.channelName }} · {{ r.startMs | date:'shortTime' }}</span>
+            </span>
+            <button type="button" (click)="cancelScheduledRecording(r)"
+              [attr.aria-label]="'Cancel ' + r.showTitle"
+              style="flex:0 0 auto;background:#e53935;color:#fff;border:none;padding:0.35em 0.8em;border-radius:4px;cursor:pointer;font-size:0.85em;">Cancel this one</button>
+          </li>
+          }
+        </ul>
+      </div>
+      }
+    </div>
+    }
+    <ul style="list-style:none;padding:0;max-height:60vh;overflow-y:auto;">
+      @for (rec of scheduledRecordings(); track rec.id ?? rec.recordingId ?? $index) {
+      <li style="margin-bottom:1em;background:#222;border-radius:6px;padding:0.75em 1em;color:#fff;">
+        <div style="font-weight:600;">{{ rec.showTitle ?? rec.title ?? rec.show_title ?? 'Unknown Show' }}</div>
+        <div style="font-size:0.95em;color:#bbb;">Station: {{ rec.stationId ?? rec.station_id ?? 'Unknown' }}</div>
+        @if (rec.startTime ?? rec.start_time) {
+        <div style="font-size:0.95em;color:#bbb;">
+          Start: {{ toLocalDate(rec.startTime ?? rec.start_time) | date:'short' }}
+        </div>
+        }
+        @if (rec.endTime ?? rec.end_time) {
+        <div style="font-size:0.95em;color:#bbb;">
+          End: {{ toLocalDate(rec.endTime ?? rec.end_time) | date:'short' }}
+        </div>
+        }
+        @if (rec.status) {
+        <div style="margin-top:0.4em;">
+          <span [style.color]="scheduleStatusColor(rec.status)"
+            style="font-size:0.9em;font-weight:600;letter-spacing:0.02em;">{{ rec.status }}</span>
+          @if (rec.status === 'recording') {
+          <span style="font-size:0.9em;color:#ffd54f;"> ⏺ in progress…</span>
+          }
+        </div>
+        }
+        @if (scheduleRowReason(rec); as reason) {
+        <div style="margin-top:0.4em;padding:0.45em 0.6em;background:#3a1b1b;color:#ffb3b3;border-left:4px solid #e57373;border-radius:4px;font-size:0.88em;">
+          {{ reason }}
+        </div>
+        }
+        @if (rec.tunerConflictMessage) {
+        <div class="tuner-conflict-row" style="margin-top:0.4em;padding:0.45em 0.6em;background:#3a2f00;color:#ffe082;border-left:4px solid #c79a00;border-radius:4px;font-size:0.88em;">
+          ⚠️ {{ rec.tunerConflictMessage }}
+        </div>
+        }
+        @if (rec.fileName) {
+        <div style="margin-top:0.35em;font-size:0.85em;color:#7fbf7f;">Saved: {{ rec.fileName }}</div>
+        }
+        @if (rec.status === 'scheduled' || rec.status === 'recording') {
+        <button (click)="cancelScheduledRecording(rec)"
+          style="margin-top:0.5em;background:#e53935;color:#fff;border:none;padding:0.5em 1em;border-radius:4px;cursor:pointer;font-size:1em;">
+          {{ rec.status === 'recording' ? 'Stop & Keep Partial' : 'Cancel Recording' }}
+        </button>
+        }
+      </li>
+      }
+    </ul>
+    }
+  </div>
+</div>
+}
+
+<!-- Recent EPG/Scheduling Errors -->
+@if (recentEpgErrors().length > 0) {
+  <div style="margin:1em 0;padding:1em;background:#222;border-radius:6px;max-width:700px;color:#fff;">
+    <h3 style="color:#e53935;margin-bottom:0.5em;">Recent Scheduling Errors</h3>
+    <ul style="list-style:none;padding:0;">
+      @for (err of recentEpgErrors(); track err) {
+        <li style="margin-bottom:0.5em;color:#e53935;">{{ err }}</li>
+      }
+    </ul>
+  </div>
+}
+<!-- Upcoming Movies by Genre Modal -->
+@if (showMovieBrowser()) {
+<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+  style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
+  <div class="video-player-modal"
+    style="width: 100%; max-width: 760px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1rem; position:relative;">
+    <button class="modal-close-btn" (click)="closeMovieBrowser()" aria-label="Close upcoming movies"
+      tabindex="0"
+      style="position:absolute;top:1rem;right:1rem;font-size:2rem;background:none;border:none;color:#fff;cursor:pointer;z-index:10;">&times;</button>
+    <h2 style="color:#fff;margin-right:2.5rem;">Upcoming Movies</h2>
+    <div style="color:#9aa4c4;font-size:0.85em;margin-bottom:0.75em;">
+      Films in the guide's next 7 days, across the channels on this screen.
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.75em;">
+      <button type="button" (click)="movieGenre.set('')" [attr.aria-pressed]="movieGenre() === ''"
+        [style.background]="movieGenre() === '' ? '#1976d2' : 'rgba(255,255,255,0.06)'"
+        style="border:1px solid rgba(188,214,255,0.2);color:#e5eefb;border-radius:999px;padding:0.2rem 0.7rem;font-size:0.78rem;font-weight:600;cursor:pointer;">
+        All <span style="opacity:0.75;font-weight:400;">{{ upcomingMovies().length }}</span>
+      </button>
+      @for (bucket of upcomingMovieGenres(); track bucket.name) {
+      <button type="button" (click)="toggleMovieGenre(bucket.name)" [attr.aria-pressed]="movieGenre() === bucket.name"
+        [style.background]="movieGenre() === bucket.name ? '#1976d2' : 'rgba(255,255,255,0.06)'"
+        style="border:1px solid rgba(188,214,255,0.2);color:#e5eefb;border-radius:999px;padding:0.2rem 0.7rem;font-size:0.78rem;font-weight:600;cursor:pointer;">
+        {{ bucket.name }} <span style="opacity:0.75;font-weight:400;">{{ bucket.count }}</span>
+      </button>
+      }
+    </div>
+    @if (showSearchDeepLoading()) {
+    <div style="color:#8ab4f8;font-size:0.85em;margin-bottom:0.6em;">Checking the full 7-day guide…</div>
+    }
+    @if (shownUpcomingMovies().length === 0) {
+    <div style="color:#ccc;">
+      @if (upcomingMovies().length === 0) {
+      No movies in the guide's next 7 days. Films appear here when the guide labels an airing a movie.
+      } @else {
+      No {{ movieGenre() }} movies in this window.
+      }
+    </div>
+    } @else {
+    <ul style="list-style:none;padding:0;margin:0;max-height:62vh;overflow-y:auto;">
+      @for (movie of shownUpcomingMovies(); track movie.key) {
+      <li style="margin-bottom:0.8em;background:#222;border-radius:6px;padding:0.7em 0.9em;color:#fff;">
+        <div style="display:flex;align-items:baseline;gap:0.5em;flex-wrap:wrap;">
+          <span style="font-weight:600;">{{ movie.title }}</span>
+          @if (isMovieOnNow(movie)) {
+          <span style="background:#43a047;color:#fff;border-radius:4px;padding:0.05rem 0.4rem;font-size:0.72rem;font-weight:700;">ON NOW</span>
+          }
+        </div>
+        <div style="font-size:0.9em;color:#bbb;">
+          {{ movie.startMs | date:'EEE d MMM, h:mm a' }} &ndash; {{ movie.endMs | date:'h:mm a' }}
+          · {{ movie.channel }}
+          @if (movie.genres.length) { · {{ movie.genres.join(' · ') }} }
+        </div>
+        <div style="margin-top:0.55em;display:flex;gap:0.5em;flex-wrap:wrap;align-items:center;">
+          @if (isMovieOnNow(movie)) {
+          <button type="button" (click)="watchUpcomingMovie(movie)"
+            style="background:#1976d2;color:#fff;border:none;padding:0.4em 0.9em;border-radius:4px;cursor:pointer;font-size:0.9em;">Watch channel</button>
+          }
+          @if (isShowScheduled(movie.entry)) {
+          <span style="color:#43a047;font-weight:600;font-size:0.9em;">Already scheduled</span>
+          } @else {
+          <button type="button" (click)="recordUpcomingMovie(movie)" [disabled]="recordLoading()"
+            style="background:#43a047;color:#fff;border:none;padding:0.4em 0.9em;border-radius:4px;cursor:pointer;font-size:0.9em;">Record this movie</button>
+          }
+        </div>
+      </li>
+      }
+    </ul>
+    }
+    @if (recordError()) {
+    <div role="alert" style="color:#e53935;margin-top:0.6em;">{{ recordError() }}</div>
+    }
+    @if (recordNotice()) {
+    <div style="color:#ffe082;margin-top:0.6em;">{{ recordNotice() }}</div>
+    }
+  </div>
+</div>
+}
+
+<!-- Show Search Results Modal -->
+@if (showShowSearchResults()) {
+<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+  style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
+  <div class="video-player-modal"
+    style="width: 100%; max-width: 700px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1rem; position:relative;">
+    <button class="modal-close-btn" (click)="closeShowSearchResults()" aria-label="Close show search results"
+      tabindex="0"
+      style="position:absolute;top:1rem;right:1rem;font-size:2rem;background:none;border:none;color:#fff;cursor:pointer;z-index:10;">&times;</button>
+    <h2 style="color:#fff;">Upcoming Episodes: "{{ showSearchSelected() }}"</h2>
+    @if (showSearchDeepLoading()) {
+    <div style="color:#8ab4f8;font-size:0.9em;margin-bottom:0.75em;">Searching the full 7-day guide…</div>
+    }
+    @if (showSearchResults().length === 0) {
+    <div style="color:#ccc;">@if (showSearchDeepLoading()) { Checking the current window… } @else { No upcoming episodes found. }</div>
+    }
+    <ul style="list-style:none;padding:0;max-height:60vh;overflow-y:auto;">
+      @for (epg of showSearchResults(); track epg?.id) {
+      <li style="margin-bottom:1em; background:#222; border-radius:6px; padding:0.75em 1em; color:#fff;">
+        <div style="font-weight:600;">{{ epg?.title }}</div>
+        <div style="font-size:0.95em; color:#bbb;">
+          {{ toLocalDate(epg?.start_time || epg?.startTime) | date:'short' }} &ndash;
+          {{ toLocalDate(epg?.end_time || epg?.endTime) | date:'short' }}
+        </div>
+        <div style="font-size:0.95em; color:#bbb;">Channel: {{ epg?.['stationName'] }}</div>
+        <div style="margin-top:0.5em; color:#ccc;">{{ epg?.description }}</div>
+        @if (isShowScheduled(epg)) {
+        <div style="margin-top:0.75em;color:#43a047;font-weight:600;">Already scheduled</div>
+        } @else {
+        <button (click)="recordShowFromSearch(epg)" [disabled]="recordLoading()"
+          style="margin-top:0.75em;background:#43a047;color:#fff;border:none;padding:0.5em 1em;border-radius:4px;cursor:pointer;font-size:1em;">
+          @if (recordLoading()) {
+          <span>Scheduling...</span>
+          } @else if (recordSuccess()) {
+          <span>Scheduled!</span>
+          } @else {
+          <span>Record This Episode</span>
+          }
+        </button>
+        @if (recordError()) {
+        <div style="color:#e53935;margin-top:0.5em;">{{ recordError() }}</div>
+        }
+        @if (recordNotice()) {
+        <div style="color:#ffe082;margin-top:0.5em;">{{ recordNotice() }}</div>
+        }
+        }
+        <button (click)="enableSeriesRecording(epg?.['stationId'] ?? epg?.['channelId'] ?? '', epg?.title ?? '')"
+          [disabled]="!epg?.title"
+          style="margin-top:0.5em;margin-left:0.5em;background:#1976d2;color:#fff;border:none;padding:0.5em 1em;border-radius:4px;cursor:pointer;font-size:1em;">
+          📺 Record Series
+        </button>
+      </li>
+      }
+    </ul>
+  </div>
+</div>
+}
+
+<!-- Show Details Modal -->
+@if (showDetailsModal()) {
+<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+  style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
+  <div class="video-player-modal"
+    style="width: 100%; max-width: 600px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1.5rem; position:relative;">
+    <button class="modal-close-btn" (click)="closeShowDetailsModal()" aria-label="Close show details" tabindex="0"
+      style="position:absolute;top:1rem;right:1rem;font-size:2rem;background:none;border:none;color:#fff;cursor:pointer;z-index:10;">&times;</button>
+    <h2 style="color:#fff;">Show Details</h2>
+    @if (selectedShow()) {
+    <div style="margin-bottom:1em;">
+      <div style="font-size:1.2em;font-weight:600;color:#fff;">{{ selectedShow()?.title }}</div>
+      <div style="color:#bbb;">
+        <span>Start: {{ toLocalDate(selectedShow()?.start_time) | date:'short' }}</span><br>
+        <span>End: {{ toLocalDate(selectedShow()?.end_time) | date:'short' }}</span>
+      </div>
+      <div style="color:#bbb;">Channel: {{ selectedShowChannel()?.channelName ?? 'Unknown' }}</div>
+    </div>
+    <!-- Artwork images -->
+    @if (artworkLoading()) {
+      <div style="color:#aaa;margin-bottom:1em;">Loading artwork...</div>
+    } @else if (artworkError()) {
+      <div style="color:#e53935;margin-bottom:1em;">{{ artworkError() }}</div>
+    } @else if (artworkImages().length > 0) {
+      <div style="display:flex;gap:0.75em;flex-wrap:wrap;margin-bottom:1em;">
+        @for (img of artworkImages(); track img) {
+          @if (artworkImgSrc(img); as src) {
+          <img [proxiedArtwork]="src"
+               alt="Show artwork"
+               style="max-width:120px;max-height:180px;border-radius:8px;border:1px solid #333;background:#111;object-fit:cover;" loading="lazy" />
+          }
+        }
+      </div>
+    }
+    <!-- End artwork images -->
+    <!-- Program facts from the SD capture (genres, air dates, movie tags) -->
+    @if (sdProgramFacts(); as facts) {
+    <div style="display:flex;flex-wrap:wrap;gap:0.4em;align-items:center;margin-bottom:0.75em;">
+      @if (facts.isNew) {
+        <span aria-label="New episode"
+          style="background:#43a047;color:#fff;border-radius:4px;padding:0.15rem 0.5rem;font-size:0.8em;font-weight:700;">NEW</span>
+      }
+      @if (facts.isRepeat && !facts.isNew) {
+        <span title="This is a repeat airing"
+          style="background:#1f1f1f;border:1px solid #555;color:#bbb;border-radius:4px;padding:0.15rem 0.5rem;font-size:0.8em;">RERUN</span>
+      }
+      @if (facts.entityType === 'movie') {
+        <span title="This airing is a movie"
+          style="background:#6a1b9a;color:#fff;border-radius:4px;padding:0.15rem 0.5rem;font-size:0.8em;font-weight:700;">MOVIE</span>
+      }
+      @for (genre of facts.genres; track genre) {
+        <span style="background:#1f1f1f;border:1px solid #333;border-radius:999px;padding:0.2rem 0.6rem;color:#ddd;font-size:0.85em;">{{ genre }}</span>
+      }
+      @if (facts.originalAirDate) {
+        <span title="Original air date" style="color:#8ab4f8;font-size:0.85em;">first aired {{ facts.originalAirDate }}</span>
+      }
+      @if (facts.movieYear) {
+        <span title="Release year" style="color:#8ab4f8;font-size:0.85em;">{{ facts.movieYear }}@if (facts.movieQuality) {
+           · {{ facts.movieQuality }}
+          }</span>
+      }
+    </div>
+    }
+    @if (getShowMetadata(selectedShow()).length > 0) {
+    <div style="display:flex;flex-wrap:wrap;gap:0.5em;margin-bottom:1em;">
+      @for (item of getShowMetadata(selectedShow()); track item.label) {
+      <div style="background:#1f1f1f;border:1px solid #333;border-radius:999px;padding:0.35rem 0.7rem;color:#ddd;font-size:0.92em;">
+        <span style="color:#8ab4f8;">{{ item.label }}:</span>
+        <span>{{ item.value }}</span>
+      </div>
+      }
+    </div>
+    }
+    <div style="margin-bottom:1em;color:#ccc;white-space:pre-line;">{{ selectedShow()?.description }}</div>
+    @if (hasCast(selectedShow()?.cast ?? selectedShow()?.['cast'])) {
+    <div style="margin-bottom:1em;color:#fff;background:#222;padding:0.75em;border-radius:6px;">
+      <button type="button" (click)="toggleCastCollapsed()" aria-expanded="{{ !castCollapsed() }}"
+        aria-controls="cast-section"
+        style="background:none;border:none;color:#fff;font-weight:600;font-size:1em;cursor:pointer;display:flex;align-items:center;gap:0.5em;margin-bottom:0.5em;">
+        <span>{{ castCollapsed() ? 'Show Cast' : 'Hide Cast' }}</span>
+        <span aria-hidden="true">{{ castCollapsed() ? '▼' : '▲' }}</span>
+      </button>
+      @if (!castCollapsed()) {
+      <div id="cast-section">
+        @let castArr = parseCast(selectedShow()?.cast ?? selectedShow()?.['cast']);
+        @if (isCastArrayValid(castArr)) {
+        <table style="width:100%;color:#ccc;font-size:0.98em;background:transparent;">
+          <thead>
+            <tr style="color:#fff;background:#333;">
+              <th style="text-align:left;padding:0.25em 0.5em;">Actor</th>
+              <th style="text-align:left;padding:0.25em 0.5em;">Character</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (member of castArr; track idx; let idx = $index) {
+            <tr>
+              <td style="padding:0.25em 0.5em;">
+                @if (castHeadshot(member)) {
+                <img [src]="castHeadshot(member)" [alt]="member?.name"
+                  style="width:32px;height:44px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:0.5em;border:1px solid #444;background:#111;" />
+                }
+                @if (celebrityFor(member); as celeb) {
+                <button type="button" (click)="toggleCelebrity(celeb.personId)"
+                  [attr.aria-expanded]="expandedCelebrity() === celeb.personId"
+                  [title]="celeb.bio ? 'Show bio for ' + celeb.name : ''"
+                  style="background:none;border:none;color:#8ab4f8;font-weight:600;cursor:pointer;padding:0;text-decoration:underline dotted;font-size:inherit;">
+                  {{ member?.name }} ⓘ
+                </button>
+                } @else {
+                <span>{{ member?.name }}</span>
+                }
+              </td>
+              <td style="padding:0.25em 0.5em;">{{ member?.characterName || '-' }}</td>
+            </tr>
+            @if (celebrityFor(member); as celeb) {
+            @if (expandedCelebrity() === celeb.personId) {
+            <tr>
+              <td colspan="2" style="padding:0.5em 0.5em 0.75em;background:#181818;border-radius:6px;">
+                <div style="display:flex;gap:0.75em;align-items:flex-start;">
+                  @if (celebrityImages(celeb).length > 0) {
+                  <img [src]="celebrityImages(celeb)[0]" [alt]="celeb.name"
+                    style="width:70px;height:96px;object-fit:cover;border-radius:6px;border:1px solid #444;background:#111;"
+                    loading="lazy" />
+                  }
+                  <div style="min-width:0;">
+                    @if (celeb.characters.length > 0) {
+                    <div style="color:#bbb;font-size:0.85em;margin-bottom:0.25em;">Also known for: {{ celeb.characters.join(', ') }}</div>
+                    }
+                    @if (celeb.birthplace || celeb.birthday) {
+                    <div style="color:#888;font-size:0.8em;margin-bottom:0.35em;">
+                      @if (celeb.birthday) { born {{ celeb.birthday }}@if (celeb.birthplace) { · } }
+                      @if (celeb.birthplace) { {{ celeb.birthplace }} }
+                    </div>
+                    }
+                    @if (celeb.bio) {
+                    <div style="color:#ccc;font-size:0.88em;white-space:pre-line;">{{ celeb.bio }}</div>
+                    } @else {
+                    <div style="color:#777;font-size:0.82em;">No bio available yet — next nightly SD pass may add one.</div>
+                    }
+                  </div>
+                </div>
+              </td>
+            </tr>
+            }
+            }
+            }
+          </tbody>
+        </table>
+        } @else {
+        <pre
+          style="background:#111;color:#ccc;padding:0.5em;border-radius:4px;white-space:pre-wrap;max-height:200px;overflow:auto;">{{ formatCast(selectedShow()?.cast ?? selectedShow()?.['cast']) }}</pre>
+        }
+      </div>
+      }
+    </div>
+    }
+    <div style="display:flex;flex-wrap:wrap;gap:1em;align-items:center;margin-bottom:1em;">
+      <button (click)="recordSelectedShow()" [disabled]="recordLoading()"
+        style="background:#43a047;color:#fff;border:none;padding:0.75em 1.5em;border-radius:4px;cursor:pointer;font-size:1.1em;position:relative;min-width:180px;">
+        @if (recordLoading()) {
+        <span>Scheduling...</span>
+        } @else if (recordSuccess()) {
+        <span>Scheduled!</span>
+        } @else {
+        <span>Record This Show</span>
+        }
+      </button>
+      <button (click)="toggleSeriesRecording()" [disabled]="seriesRecordingLoading()"
+        [style.background]="isSeriesRecordingEnabled() ? '#f44336' : '#1976d2'"
+        [title]="isSeriesRecordingEnabled() ? 'Stop recording all episodes' : 'Automatically record all episodes'"
+        style="color:#fff;border:none;padding:0.75em 1.5em;border-radius:4px;cursor:pointer;font-size:1.1em;position:relative;min-width:180px;">
+        @if (seriesRecordingLoading()) {
+        <span>Updating...</span>
+        } @else if (isSeriesRecordingEnabled()) {
+        <span>🔴 Series Recording ON</span>
+        } @else {
+        <span>📺 Record Series</span>
+        }
+      </button>
+    </div>
+    @if (recordError()) {
+    <div style="color:#e53935;margin-top:0.5em;">{{ recordError() }}</div>
+    }
+    @if (recordNotice()) {
+    <div style="color:#ffe082;margin-top:0.5em;">{{ recordNotice() }}</div>
+    }
+    }
+  </div>
+</div>
+}
+
+
+@if (showSeriesRecordingsModal()) {
+<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+  style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
+  <div class="video-player-modal"
+    style="width: 100%; max-width: 700px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1rem; position:relative;">
+    <button class="modal-close-btn" (click)="closeSeriesRecordingsModal()" aria-label="Close series recordings modal"
+      tabindex="0"
+      style="position:absolute;top:1rem;right:1rem;font-size:2rem;background:none;border:none;color:#fff;cursor:pointer;z-index:10;">&times;</button>
+    <h2 style="color:#43a047;">Series Recordings</h2>
+    @if (seriesRecordingsLoading()) {
+    <div style="color:#ccc;">Loading series recordings...</div>
+    } @else if (seriesRecordingsError()) {
+    <div style="color:#e53935;">{{ seriesRecordingsError() }}</div>
+    } @else if (seriesRecordings().length === 0) {
+    <div style="color:#ccc;">No series recordings found.</div>
+    } @else {
+    <ul style="list-style:none;padding:0;max-height:60vh;overflow-y:auto;">
+      @for (series of seriesRecordings(); track series.id) {
+      <li style="margin-bottom:1em;background:#333;border-radius:6px;padding:0.75em 1em;color:#fff;">
+        <div style="font-weight:600;">{{ series.showTitle }}</div>
+        <div style="font-size:0.95em;color:#bbb;">Station: {{ series.stationId }}</div>
+        <div style="font-size:0.95em;color:#bbb;">Enabled: {{ series.enabled ? 'Yes' : 'No' }}</div>
+        <button (click)="enableSeriesRecording(series.stationId, series.showTitle)" [disabled]="series.enabled"
+          style="margin-top:0.5em;background:#43a047;color:#fff;border:none;padding:0.5em 1em;border-radius:4px;cursor:pointer;font-size:1em;">
+          Enable
+        </button>
+        <button (click)="disableSeriesRecording(series.stationId, series.showTitle)" [disabled]="!series.enabled"
+          style="margin-top:0.5em;background:#757575;color:#fff;border:none;padding:0.5em 1em;border-radius:4px;cursor:pointer;font-size:1em;">
+          Disable
+        </button>
+        <button (click)="deleteSeriesRecording(series)"
+          style="margin-top:0.5em;background:#e53935;color:#fff;border:none;padding:0.5em 1em;border-radius:4px;cursor:pointer;font-size:1em;">
+          Delete
+        </button>
+      </li>
+      }
+    </ul>
+    }
+  </div>
+</div>
+}
+
+<!-- The conflict this press created, answered here.
+     `findTunerConflicts` already knows the airing does not fit, so the panel
+     names every airing in the window with the one just scheduled marked, and
+     the user picks what to give up. Nothing is cancelled for them; "Keep
+     both" leaves the bell's warning standing. It is drawn over whatever modal
+     the record button lived in (show details or the search results), which is
+     why it is not nested in either. -->
+@if (recordConflict(); as conflict) {
+<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog"
+  aria-labelledby="record-conflict-title" (keydown)="onModalKeydown($event)"
+  style="position:fixed;z-index:10050;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;">
+  <div class="video-player-modal record-conflict"
+    style="width:100%;max-width:640px;margin:0 auto;background:#111;border-radius:8px;box-shadow:0 2px 16px #000a;padding:1rem 1.25rem;position:relative;color:#eee;">
+    <h2 id="record-conflict-title" style="color:#ffb74d;margin-top:0;font-size:1.15rem;">
+      ⚠ Recording conflict
+    </h2>
+    <p style="margin:0 0 0.35em;font-weight:600;">{{ conflict.headline }}</p>
+    <p style="margin:0 0 0.75em;color:#ccc;font-size:0.95em;">{{ conflict.sentence }}</p>
+    <ul class="record-conflict-rows" style="list-style:none;padding:0;margin:0 0 0.75em;">
+      @for (row of conflict.rows; track row.id) {
+      <li style="display:flex;gap:0.6em;align-items:baseline;flex-wrap:wrap;padding:0.4em 0.6em;border-radius:6px;margin-bottom:0.35em;"
+        [style.background]="row.mine ? 'rgba(255,183,77,0.14)' : '#1b1f27'">
+        <strong style="color:#fff;">{{ row.title }}</strong>
+        <span style="color:#9aa4b2;font-size:0.9em;">{{ row.channel }}</span>
+        <span style="color:#cfe2ff;font-size:0.9em;">{{ row.windowText }}</span>
+        @if (row.mine) {
+        <span class="badge" style="background:#ffb74d;color:#111;font-size:0.8em;">just scheduled</span>
+        }
+        <!-- Every row can be given up, INCLUDING the one just scheduled: the
+             choice of which to lose belongs to the person, and "I changed my
+             mind about this one" is a verdict the app cannot make for them. -->
+        <button type="button" (click)="cancelConflicting(row.id)"
+          [disabled]="conflictCancelling() === row.id"
+          [attr.aria-label]="row.mine
+            ? 'Cancel ' + row.title + ', the airing just scheduled'
+            : 'Cancel ' + row.title + ' and keep this airing'"
+          style="margin-left:auto;background:#e53935;color:#fff;border:none;padding:0.35em 0.8em;border-radius:4px;cursor:pointer;font-size:0.9em;">
+          {{ conflictCancelling() === row.id ? 'Cancelling…' : (row.mine ? 'Cancel this new one' : 'Cancel this one') }}
+        </button>
+      </li>
+      }
+    </ul>
+    <p style="color:#9aa4b2;font-size:0.85em;margin:0 0 0.75em;">
+      Nothing is cancelled unless you choose. Leaving both scheduled keeps the
+      warning in the bell: the later airing may be missed, not the earlier one.
+    </p>
+    <button type="button" (click)="dismissRecordConflict()"
+      style="background:#374151;color:#fff;border:none;padding:0.55em 1.1em;border-radius:4px;cursor:pointer;font-size:0.95em;">
+      Keep both
+    </button>
+  </div>
+</div>
+}
+
+<!-- Skip Links -->
+<!-- Tab-only affordances: they park off-screen until focused, so they are
+     excluded from D-pad navigation (data-spatial-skip) — otherwise a remote
+     lands on an invisible link right after opening the page. -->
+<div class="skip-links" style="position:absolute;left:-9999px;z-index:99999;">
+  <a data-spatial-skip="true" href="#epg-grid" (click)="focusEpgGrid()" style="color:#fff;background:#1976d2;padding:1rem;display:block;">
+    Skip to EPG Grid
+  </a>
+  <a data-spatial-skip="true" href="#filters" (click)="focusFilters()" style="color:#fff;background:#1976d2;padding:1rem;display:block;">
+    Skip to Filters
+  </a>
+</div>
+
+<!-- Video Player / Main Layout -->
+<div class="iptv-container" style="flex:1 1 0%;height:100%;display:flex;flex-direction:column;background:#000;">
+
+  <!-- Filters Panel -->
+  @if (uiState.showFiltersPanel()) {
+  <div
+    style="position:fixed;left:0;top:3.5rem;bottom:0;z-index:9998;width:320px;background:rgba(17,17,17,0.98);overflow-y:auto;border-right:1px solid #333;box-shadow:-2px 0 8px rgba(0,0,0,0.5);">
+    <div id="filters"
+      style="padding:1rem;border-bottom:1px solid #333;display:flex;align-items:center;justify-content:space-between;">
+      <h2 style="margin:0;color:#fff;font-size:1.1rem;">Filters</h2>
+      <button type="button" (click)="uiState.closeFiltersPanel()" aria-label="Close filters" title="Close filters"
+        style="background:none;border:none;color:#fff;font-size:1.5rem;cursor:pointer;">
+        ✕
+      </button>
+    </div>
+
+    <div style="padding:0.75rem 1rem;border-bottom:1px solid #333;">
+      <label style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;display:block;margin-bottom:0.5rem;">Channel Source</label>
+      <div style="display:inline-flex;background:#1a1a1a;border:1px solid #444;border-radius:999px;padding:3px;gap:0;">
+        <button
+          (click)="onToggleChannelMode('lineup')"
+          [style.background]="channelMode() === 'lineup' ? '#2e7d32' : 'transparent'"
+          [style.color]="channelMode() === 'lineup' ? '#fff' : '#aaa'"
+          [style.box-shadow]="channelMode() === 'lineup' ? '0 2px 6px rgba(46,125,50,0.4)' : 'none'"
+          style="border:none;padding:0.45em 1.25em;border-radius:999px;cursor:pointer;font-size:0.9em;font-weight:600;transition:background 0.2s,color 0.2s,box-shadow 0.2s;outline:none;">
+          ★ My Lineup
+        </button>
+        <button
+          (click)="onToggleChannelMode('iptv')"
+          [style.background]="channelMode() === 'iptv' ? '#1976d2' : 'transparent'"
+          [style.color]="channelMode() === 'iptv' ? '#fff' : '#aaa'"
+          [style.box-shadow]="channelMode() === 'iptv' ? '0 2px 6px rgba(25,118,210,0.4)' : 'none'"
+          style="border:none;padding:0.45em 1.25em;border-radius:999px;cursor:pointer;font-size:0.9em;font-weight:600;transition:background 0.2s,color 0.2s,box-shadow 0.2s;outline:none;">
+          📺 IPTV
+        </button>
+        <button
+          (click)="onToggleChannelMode('broadcast')"
+          [style.background]="channelMode() === 'broadcast' ? '#1976d2' : 'transparent'"
+          [style.color]="channelMode() === 'broadcast' ? '#fff' : '#aaa'"
+          [style.box-shadow]="channelMode() === 'broadcast' ? '0 2px 6px rgba(25,118,210,0.4)' : 'none'"
+          style="border:none;padding:0.45em 1.25em;border-radius:999px;cursor:pointer;font-size:0.9em;font-weight:600;transition:background 0.2s,color 0.2s,box-shadow 0.2s;outline:none;">
+          📡 Broadcast
+        </button>
+      </div>
+      @if ((channelMode() === 'broadcast' || channelMode() === 'lineup') && broadcastChannelsLoading()) {
+        <div style="color:#aaa;font-size:0.82rem;margin-top:0.4rem;">Loading broadcast channels…</div>
+      }
+      @if ((channelMode() === 'broadcast' || channelMode() === 'lineup') && broadcastChannelsError()) {
+        <div style="color:#e53935;font-size:0.82rem;margin-top:0.4rem;">{{ broadcastChannelsError() }}</div>
+      }
+      @if (channelMode() === 'lineup') {
+        <div style="color:#aaa;font-size:0.8rem;margin-top:0.55rem;line-height:1.4;">
+          Your lineup — your starred ★ channels from IPTV and your scanned &amp;
+          mapped local broadcast stations. Star more on the 📺 IPTV and
+          📡 Broadcast tabs to add them here.
+        </div>
+        @if (lineupStationIds().size === 0) {
+          <div style="color:#ff9800;font-size:0.8rem;margin-top:0.35rem;line-height:1.4;">
+            No favorites yet. Star channels with ★ in the 📺 IPTV or 📡 Broadcast
+            tab and they'll appear in your lineup.
+          </div>
+          <div style="display:flex;gap:0.5rem;margin-top:0.5rem;flex-wrap:wrap;">
+            <button type="button" (click)="openTabForStarring('iptv')"
+              style="background:#1976d2;color:#fff;border:none;border-radius:999px;padding:0.4em 1em;cursor:pointer;font-size:0.8rem;font-weight:600;">
+              📺 Browse IPTV channels
+            </button>
+            <button type="button" (click)="openTabForStarring('broadcast')"
+              style="background:transparent;color:#90caf9;border:1px solid #444;border-radius:999px;padding:0.4em 1em;cursor:pointer;font-size:0.8rem;font-weight:600;">
+              📡 Browse broadcast
+            </button>
+          </div>
+        }
+      }
+      @if (channelMode() === 'broadcast') {
+        <div style="color:#aaa;font-size:0.8rem;margin-top:0.5rem;line-height:1.4;">
+          Showing EPG for your scanned &amp; mapped local stations only
+          ({{ mappedBroadcastStationIds().size }}; {{ sdBroadcastChannels().length }}
+          guided from the local Schedules Direct capture).
+          @if (sdGuideStalenessLabel(); as stale) {
+          <span class="status-pill" [style.background]="sdGuideStale() ? '#b71c1c' : '#2e7d32'"
+            title="Local Schedules Direct capture age">
+            {{ stale }}
+          </span>
+          }
+        </div>
+        @if (mappedBroadcastLoading()) {
+          <div style="color:#aaa;font-size:0.82rem;margin-top:0.35rem;">Loading local station mappings…</div>
+        }
+        @if (!mappedBroadcastLoading() && mappedBroadcastStationIds().size === 0) {
+          <div style="color:#ff9800;font-size:0.8rem;margin-top:0.35rem;line-height:1.4;">
+            No scanned tuner channels mapped yet. Run a tuner scan and map
+            stations in Settings to see their broadcast EPG here.
+          </div>
+        }
+      }
+    </div>
+    <div style="padding:1rem;border-bottom:1px solid #333;">
+      <label for="iptv-language-filter" style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;display:block;margin-bottom:0.5rem;">Language</label>
+      <select id="iptv-language-filter"
+        class="filter-group-select"
+        (change)="onLanguageFilterChange($event)"
+        style="width:100%;box-sizing:border-box;padding:0.5em 0.75em;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#fff;font-size:0.95em;cursor:pointer;">
+        @for (opt of languageOptions(); track opt.code) {
+        <option [value]="opt.code" [selected]="opt.code === selectedLanguage()">{{ opt.label }}</option>
+        }
+        @if (languageOptions().length === 0 && selectedLanguage()) {
+        <option [value]="selectedLanguage()" selected>{{ selectedLanguageLabel() }}</option>
+        }
+        <option value="" [selected]="selectedLanguage() === ''">All languages</option>
+      </select>
+      <div style="color:#777;font-size:0.78rem;margin-top:0.4rem;line-height:1.4;">
+        Defaults to your device language. Applies to the 📺 IPTV guide (and your
+        lineup's IPTV channels).
+      </div>
+    </div>
+    <div style="padding:1rem;border-bottom:1px solid #333;">
+      <label for="iptv-guide-window" style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;display:block;margin-bottom:0.5rem;">Guide Window</label>
+      <select id="iptv-guide-window"
+        class="filter-group-select"
+        (change)="onGuideWindowChange($event)">
+        <option [value]="8" [selected]="guideWindowHalfHours() === 8">4 hours (compact)</option>
+        <option [value]="16" [selected]="guideWindowHalfHours() === 16">8 hours</option>
+        <option [value]="24" [selected]="guideWindowHalfHours() === 24">12 hours</option>
+        <option [value]="48" [selected]="guideWindowHalfHours() === 48">24 hours (scroll sideways)</option>
+      </select>
+      <div style="color:#777;font-size:0.78rem;margin-top:0.4rem;line-height:1.4;">
+        Widens the grid — drag or shift-wheel it sideways to browse later
+        times without paging. Applies on the next guide load.
+      </div>
+    </div>
+    <div style="padding:1rem;border-bottom:1px solid #333;">
+      <label style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;display:block;margin-bottom:0.5rem;">Categories On Now</label>
+      <div style="color:#aaa;font-size:0.82rem;">Category filtering lives in the chip row above the guide grid.</div>
+    </div>
+    <div style="padding:1rem;border-bottom:1px solid #333;">
+      <label style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;display:block;margin-bottom:0.5rem;">Search Upcoming Shows</label>
+      <div style="position:relative;">
+        <input
+          type="text"
+          [value]="showSearchQuery()"
+          (input)="onShowSearchInput($event)"
+          (keydown.enter)="onShowSearchSubmit()"
+          placeholder="Search show title…"
+          aria-label="Search upcoming shows"
+          style="width:100%;box-sizing:border-box;padding:0.5em 0.75em;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#fff;font-size:0.95em;">
+        @if (showSearchSuggestions().length > 0) {
+        <ul style="position:absolute;top:100%;left:0;right:0;z-index:200;background:#222;border:1px solid #555;border-radius:4px;list-style:none;padding:0;margin:0;max-height:180px;overflow-y:auto;" role="listbox">
+          @for (s of showSearchSuggestions(); track s) {
+          <li (click)="onShowSuggestionSelect(s)"
+            (mouseenter)="showSearchHovered.set(s)"
+            (mouseleave)="showSearchHovered.set('')"
+            [style.background]="showSearchHovered() === s ? '#333' : 'transparent'"
+            role="option" tabindex="0"
+            (keydown.enter)="onShowSuggestionSelect(s)"
+            (keydown.space)="onShowSuggestionSelect(s); $event.preventDefault()"
+            style="padding:0.5em 0.75em;cursor:pointer;color:#fff;font-size:0.95em;">
+            {{ s }}
+          </li>
+          }
+        </ul>
+        }
+      </div>
+      <button (click)="onShowSearchSubmit()" [disabled]="showSearchDeepLoading()"
+        style="margin-top:0.5em;width:100%;padding:0.5em;background:#1565c0;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:0.95em;font-weight:600;">
+        {{ showSearchDeepLoading() ? 'Searching full guide…' : 'Search' }}
+      </button>
+      <div style="color:#777;font-size:0.78rem;margin-top:0.4rem;line-height:1.4;">
+        Searches all future showings for your guide's channels — not just the
+        times on the current grid page.
+      </div>
+    </div>
+    <div style="padding:1rem;border-bottom:1px solid #333;display:flex;flex-direction:column;gap:0.75rem;">
+      <button (click)="openScheduledRecordingsModal()"
+        style="padding:0.75em 1em;font-size:0.95em;background:#388e3c;color:#fff;border:none;border-radius:4px;cursor:pointer;width:100%;">
+        Scheduled Recordings
+      </button>
+      <button (click)="openSeriesRecordingsModal()"
+        style="padding:0.75em 1em;font-size:0.95em;background:#1976d2;color:#fff;border:none;border-radius:4px;cursor:pointer;width:100%;">
+        View Series Recordings
+      </button>
+    </div>
+  </div>
+  }
+  <div class="epg-main" id="epg-grid">
+    @if (isPlaying()) {
+    <div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onVideoKeydown($event)"
+      style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;">
+      <div class="video-player-modal"
+        style="width:100vw;height:100vh;margin:0;background:#000;border-radius:0;box-shadow:none;padding:0;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;box-sizing:border-box;">
+        @if (livePsip(); as psip) {
+        <div aria-live="polite" aria-label="On-air program info"
+          style="position:absolute;top:1rem;left:1rem;z-index:30;max-width:min(62vw,540px);background:rgba(10,12,16,0.74);border:1px solid rgba(255,255,255,0.14);border-radius:0.75rem;padding:0.6rem 0.9rem;color:#fff;font-size:0.9rem;line-height:1.4;pointer-events:none;backdrop-filter:blur(6px);">
+          <div style="font-weight:700;letter-spacing:0.02em;">
+            @if (psip.vchannel) { {{ psip.vchannel }} }
+            @if (psip.shortName) { {{ psip.shortName }} }
+          </div>
+          @if (psip.now; as now) {
+          <div><span style="opacity:.65;">Now:</span> {{ now.title }}@if (now.rating) { <span style="opacity:.6;">· {{ now.rating }}</span> }</div>
+          @if (now.description) {
+          <div style="opacity:.75;font-size:0.86em;margin-top:0.15rem;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">{{ now.description }}</div>
+          }
+          }
+          @if (psip.next; as next) {
+          <div><span style="opacity:.65;">Next:</span> {{ next.title }} <span style="opacity:.6;">({{ formatPsipStarts(next.startsInSeconds) }})</span></div>
+          }
+          @if (!psip.now && !psip.next) {
+          <div style="opacity:.65;">No on-air guide — this station broadcasts no now/next.</div>
+          }
+          @if (guideNowMismatch(); as mismatch) {
+          <div style="color:#fbbf24;font-size:0.86em;margin-top:0.2rem;"
+            title="The station's PSIP (what it is actually broadcasting) disagrees with the programme guide">
+            Guide says “{{ mismatch.guide }}” — PSIP is on air.
+          </div>
+          }
+        </div>
+        }
+
+
+        @if (isBufferingSession()) {
+          <div aria-live="polite" [attr.aria-label]="convertingMedia() === 'video' ? 'Converting this channel\'s video…' : convertingMedia() === 'audio' ? 'Converting this channel\'s audio…' : 'Starting live stream…'"
+            style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000;z-index:25;gap:1rem;padding:1.5rem;text-align:center;">
+            <div style="width:52px;height:52px;border:5px solid rgba(255,255,255,0.15);border-top-color:#6366f1;border-radius:50%;animation:dvr-spin 0.8s linear infinite;"></div>
+            <span style="color:#94a3b8;font-size:0.95rem;letter-spacing:0.03em;">
+              @if (convertingMedia() === 'video') { Converting this channel's video… } @else if (convertingMedia() === 'audio') { Converting this channel's audio… } @else { Starting live stream… }
+            </span>
+            @if (convertingMedia() === 'video') {
+              <span style="color:#64748b;font-size:0.85rem;max-width:24rem;line-height:1.4;">
+                This station's video is in a format this browser cannot decode (usually MPEG-2), so it is being re-encoded to H.264 — the picture will start when that is ready.
+              </span>
+            } @else if (convertingMedia() === 'audio') {
+              <span style="color:#64748b;font-size:0.85rem;max-width:24rem;line-height:1.4;">
+                This station's audio is in a format this browser cannot decode (usually AC-3), so it is being converted to stereo AAC — the picture will start when that is ready.
+              </span>
+            }
+          </div>
+        }
+        @if (startedMuted()) {
+          <button type="button" (click)="enableSound()"
+            aria-label="Playback started muted — turn the sound on"
+            title="The browser only allowed playback to start muted"
+            style="position:absolute;top:1rem;right:1rem;z-index:35;background:rgba(10,12,16,0.82);border:1px solid #fbbf24;color:#fbbf24;border-radius:999px;padding:0.5rem 0.9rem;cursor:pointer;font-size:0.9rem;font-weight:600;">
+            🔇 Started muted — turn sound on
+          </button>
+        }
+        @if (error(); as playbackError) {
+          <div role="alert" aria-live="assertive"
+            style="position:absolute;left:50%;bottom:9rem;transform:translateX(-50%);max-width:min(92vw,720px);z-index:40;background:rgba(127,29,29,0.92);border:1px solid #f87171;color:#fff;padding:0.75rem 1.1rem;border-radius:0.75rem;font-size:0.92rem;line-height:1.45;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,0.5);">
+            {{ playbackError }}
+            <button type="button" (click)="error.set(null)" aria-label="Dismiss playback error"
+              style="margin-left:0.75rem;background:none;border:1px solid rgba(255,255,255,0.4);color:#fff;border-radius:999px;padding:0.15rem 0.6rem;cursor:pointer;font-size:0.8rem;">✕</button>
+          </div>
+        }
+
+        <div id="iptvPlayerShell" style="position:relative;flex:1 1 0%;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;">
+          <video #videoPlayer [attr.src]="videoSrc()" [proxiedArtwork]="videoPoster()" autoplay crossorigin="anonymous"
+            (keydown)="onVideoKeydown($event)"
+            (play)="onVideoPlayState(false)" (playing)="onVideoPlayState(false)" (pause)="onVideoPlayState(true)"
+            style="width:100%;height:100%;max-width:100%;max-height:100%;background:#000;border-radius:0;box-shadow:none;object-fit:contain;"
+            tabindex="0" aria-label="IPTV Video Player" [attr.aria-describedby]="'tv-remote-help'"
+            [attr.aria-live]="'polite'">
+            @if (captionTrackUrl()) {
+            <track [src]="captionTrackUrl()!" kind="captions" label="Closed Captions" [default]="captionsOn()" srclang="en">
+            }
+            Sorry, your browser does not support video playback.
+          </video>
+          <app-video-controls [video]="videoEl()" [live]="true" label="Live TV playback controls"
+            (close)="stopPlayback()">
+            @if (captionTrackUrl()) {
+            <button class="transport-button transport-button-secondary" type="button" (click)="toggleCaptions()"
+              [attr.aria-pressed]="captionsOn()" aria-label="Toggle closed captions"
+              style="min-width:90px;background:#1f2937;color:#fff;border:1px solid #475569;padding:0.85rem 1.15rem;border-radius:999px;cursor:pointer;font-size:1rem;font-weight:600;">
+              CC
+            </button>
+            }
+            @if (audioRenditions().length > 1) {
+            <select class="transport-button transport-button-secondary" aria-label="Audio track"
+              title="This channel carries more than one audio track"
+              (change)="onAudioRenditionChange($event)"
+              style="min-width:120px;background:#1f2937;color:#fff;border:1px solid #475569;padding:0.8rem 0.9rem;border-radius:999px;cursor:pointer;font-size:0.95rem;font-weight:600;">
+              @for (track of audioRenditions(); track track.index) {
+              <!-- Selection is per OPTION: [value] on the <select> is applied
+                   before @for has built the list, so the control showed the
+                   first track while the remembered one was playing. -->
+              <option [value]="track.index" [selected]="track.index === selectedAudioRendition()">{{ track.label }}</option>
+              }
+            </select>
+            }
+            @if (captionTrackUrl()) {
+            <select class="transport-button transport-button-secondary" aria-label="Translate closed captions"
+              title="Translate the station's own closed captions into another language with the local AI model"
+              [value]="captionTranslateLang()" (change)="onCaptionTranslateChange($event)"
+              style="min-width:150px;background:#1f2937;color:#fff;border:1px solid #475569;padding:0.8rem 0.9rem;border-radius:999px;cursor:pointer;font-size:0.95rem;font-weight:600;">
+              @for (opt of captionTranslateOptions; track opt.code) {
+              <option [value]="opt.code">{{ opt.label }}</option>
+              }
+            </select>
+            }
+            @if (captionTranslateWarming() && !captionTranslateError()) {
+            <span role="status" aria-live="polite"
+              style="color:#cbd5e1;font-size:0.85rem;max-width:16rem;line-height:1.35;"
+              title="The station's captions are being translated by the local AI model. The first translation can take a while while the model loads; captions stay in the broadcast language until it is ready.">
+              Translating captions…
+            </span>
+            }
+            @if (captionTranslateError(); as translationError) {
+            <span role="status" aria-live="polite"
+              style="color:#fbbf24;font-size:0.85rem;max-width:18rem;line-height:1.35;">{{ translationError }}</span>
+            }
+            @if (localRecordingAvailable()) {
+            <button class="transport-button" type="button" (click)="toggleLocalRecording()"
+              [attr.aria-label]="anyRecording() ? 'Stop local recording' : 'Start local recording'"
+              [style.background]="anyRecording() ? '#7f1d1d' : '#1f2937'"
+              [style.color]="'#fff'" [style.border]="'1px solid #ef4444'"
+              style="min-width:140px;padding:0.85rem 1.15rem;border-radius:999px;cursor:pointer;font-size:1rem;font-weight:600;">
+              {{ anyRecording() ? '⏺ ' + formatLocalRecordingTime() : '⏺ Record locally' }}
+            </button>
+            }
+          </app-video-controls>
+          @if (webcodecsRecorder.lastError(); as recErr) {
+          <div role="alert"
+            style="position:absolute;left:50%;bottom:4.5rem;transform:translateX(-50%);color:#fca5a5;font-size:0.85rem;max-width:min(92vw,760px);text-align:center;z-index:20;background:rgba(10,12,16,0.78);border:1px solid rgba(239,68,68,0.35);border-radius:8px;padding:0.4rem 0.8rem;">
+            {{ recErr }}
+          </div>
+          }
+          <div class="tv-controls-legend"
+            [class.is-hidden]="!showTvControlsLegend() || playerControlsHidden()"
+            style="position:absolute;left:50%;bottom:8.5rem;transform:translateX(-50%);width:auto;max-width:min(92vw,860px);margin-top:0;z-index:15;"
+            aria-label="TV remote controls help">
+            <span><strong>Seek</strong> Left/Right 1–3 presses = 2×/6×/16×</span>
+            <span><strong>Select</strong> Enter or A</span>
+            <span><strong>Back</strong> Esc or B</span>
+            <span><strong>Channel</strong> Up/Down or PageUp/PageDown</span>
+            <span><strong>Play/Pause</strong> Click, Space or PlayPause</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    }
+    <div id="tv-remote-help" style="position:absolute;left:-9999px;">
+      Use arrow keys or an Xbox controller to navigate. Press Enter or A to view show details. Press Escape or B to
+      close modals.
+      Left and right seek playback. Channel Up/Down changes channels. Play/Pause controls video.
+      <span style="display:block;margin-top:0.5em;color:#43a047;font-size:0.98em;">Xbox wireless controller supported as
+        remote.</span>
+    </div>
+
+    <!-- DESKTOP: EPG Timeline Grid -->
+    <div class="epg-grid-container desktop-view"
+      style="display:flex;flex-direction:column;width:100vw;min-height:0;background:#000;padding-top:var(--app-header-height,3.5rem);">
+      <!-- Dynamic genre filter chips: buckets computed from what is airing
+           in the current source/time window. Click to toggle the filter. -->
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem 0.75rem;padding:0.5rem 0.75rem 0.25rem;background:#0b1220;border-bottom:1px solid rgba(188,214,255,0.18);">
+        <span
+          role="status"
+          [attr.aria-label]="displayedChannelCount() + ' channels match the current filters'"
+          style="display:inline-flex;align-items:center;padding:0.2rem 0.65rem;border-radius:999px;background:rgba(99,102,241,0.16);border:1px solid rgba(99,102,241,0.35);color:#c7d2fe;font-size:0.74rem;font-weight:600;letter-spacing:0.02em;white-space:nowrap;">
+          {{ channelCountSummary() }}
+        </span>
+        @for (cat of availableCategories(); track cat.name) {
+          <button type="button" (click)="toggleCategory(cat.name)"
+            [attr.aria-pressed]="selectedCategory() === cat.name"
+            [style.background]="selectedCategory() === cat.name ? categoryColorMap(cat.name) : 'rgba(255,255,255,0.04)'"
+            [style.color]="selectedCategory() === cat.name ? categoryTextColor(cat.name) : '#e5eefb'"
+            [style.border]="'1px solid ' + (selectedCategory() === cat.name ? categoryColorMap(cat.name) : 'rgba(188,214,255,0.12)')"
+            style="display:inline-flex;align-items:center;gap:0.45rem;padding:0.2rem 0.6rem;border-radius:999px;cursor:pointer;font-size:0.74rem;letter-spacing:0.02em;font-weight:600;transition:background 0.2s,color 0.2s,border-color 0.2s;">
+            <span [style.background]="categoryColorMap(cat.name)" style="display:inline-block;width:0.7rem;height:0.7rem;border-radius:50%;border:1px solid rgba(0,0,0,0.2);"></span>
+            {{ cat.name }} <span style="opacity:0.75;font-weight:400;">{{ cat.count }}</span>
+          </button>
+        }
+        <button type="button" (click)="openMovieBrowser()" aria-haspopup="dialog"
+          title="Upcoming movies by genre"
+          style="display:inline-flex;align-items:center;gap:0.4rem;padding:0.2rem 0.65rem;border-radius:999px;background:rgba(229,57,53,0.16);border:1px solid rgba(229,57,53,0.45);color:#ffcdd2;font-size:0.74rem;letter-spacing:0.02em;font-weight:600;cursor:pointer;">
+          🎬 Movies
+        </button>
+        @if (availableCategories().length === 0) {
+          <span style="color:#94a3b8;font-size:0.74rem;">No category data in the current window.</span>
+        }
+        @if (selectedCategory()) {
+          <button type="button" (click)="clearFilters()" aria-label="Clear category filter"
+            style="background:none;border:1px solid rgba(188,214,255,0.12);color:#90caf9;border-radius:999px;padding:0.2rem 0.6rem;font-size:0.74rem;cursor:pointer;margin-left:auto;">
+            ✕ Clear
+          </button>
+        }
+      </div>
+      <!-- Playback failures surface here too: error() only rendered inside the
+           player modal, so a guide station click that cannot start playback
+           (no tuner mapping, tuner refused) scrolled the page with no visible
+           explanation. -->
+      @if (error() && !isPlaying()) {
+      <div role="alert" aria-live="assertive"
+        style="display:flex;align-items:center;gap:0.75rem;margin:0.5rem 0.75rem 0;padding:0.6rem 1rem;background:rgba(127,29,29,0.92);border:1px solid #f87171;color:#fff;border-radius:0.6rem;font-size:0.88rem;line-height:1.4;">
+        <span style="flex:1 1 auto;min-width:0;">{{ error() }}</span>
+        <button type="button" (click)="error.set(null)" aria-label="Dismiss error"
+          style="flex-shrink:0;background:none;border:1px solid rgba(255,255,255,0.4);color:#fff;border-radius:999px;padding:0.15rem 0.6rem;cursor:pointer;font-size:0.8rem;">✕</button>
+      </div>
+      }
+      @if (channelMode() === 'iptv') {
+      <!-- Self-contained station browser: country-scoped list, no EPG yet. -->
+      <div class="iptv-station-browser" aria-label="IPTV stations by country"
+        style="flex:1 1 0%;display:flex;flex-direction:column;min-height:0;background:#0b0b0b;">
+        <div style="display:flex;align-items:center;gap:0.75rem;padding:0.6rem 0.75rem;background:#111;border-bottom:1px solid #333;flex-wrap:wrap;">
+          <label for="iptv-country" style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;">Country</label>
+          <select id="iptv-country" class="filter-group-select"
+            [value]="catalogCountry()" (change)="onCatalogCountryChange($event)"
+            style="padding:0.4em 0.6em;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#fff;font-size:0.9em;">
+            @for (c of catalogCountries(); track c.code) {
+            <option [value]="c.code" [selected]="c.code === catalogCountry()">{{ c.flag ? c.flag + ' ' : '' }}{{ c.name }} ({{ c.stations }})</option>
+            }
+          </select>
+          @if (catalogLoading()) {
+          <span style="color:#94a3b8;font-size:0.8rem;">Loading stations…</span>
+          }
+          @if (catalogError()) {
+          <span role="alert" style="color:#f87171;font-size:0.8rem;">{{ catalogError() }}</span>
+          }
+          <span style="margin-left:auto;color:#94a3b8;font-size:0.8rem;" role="status">
+            @if (catalogEpgCoverageLoading()) {
+              Checking guide availability…
+            } @else if (catalogEpgCoveredCount() !== null) {
+              @if (catalogEpgLineups().length === 0) {
+                No streaming lineups in the local guide capture
+              } @else {
+                {{ displayedChannelCount() }} shown · {{ catalogEpgCoveredCount() }} of
+                {{ catalogStations().length }} stations have guide data
+              }
+            } @else {
+              {{ displayedChannelCount() }} of {{ catalogStations().length }} stations
+            }
+          </span>
+        </div>
+        @if (catalogEpgCoverageError(); as error) {
+        <div role="alert" style="padding:0.4rem 0.75rem;color:#f87171;font-size:0.8rem;background:#1a1010;">
+          {{ error }}
+        </div>
+        }
+        <div style="display:flex;align-items:center;gap:0.6rem;padding:0.5rem 0.75rem;background:#0d0d0d;border-bottom:1px solid #222;flex-wrap:wrap;">
+          <label for="iptv-station-search" style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;">Search</label>
+          <input id="iptv-station-search" type="search"
+            [value]="catalogSearch()" (input)="onCatalogSearchChange($event)"
+            placeholder="Station name or category…" aria-label="Search stations by name or category"
+            style="flex:1 1 220px;min-width:180px;padding:0.4em 0.6em;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#fff;font-size:0.9em;">
+          <label for="iptv-station-category" style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;">Category</label>
+          <select id="iptv-station-category" class="filter-group-select"
+            [value]="catalogCategory()" (change)="onCatalogCategoryChange($event)"
+            style="padding:0.4em 0.6em;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#fff;font-size:0.9em;">
+            <option value="" [selected]="catalogCategory() === ''">All categories</option>
+            @for (opt of catalogCategoryOptions(); track opt.value) {
+            <option [value]="opt.value" [selected]="opt.value === catalogCategory()">{{ opt.label }} ({{ opt.count }})</option>
+            }
+          </select>
+          @if (catalogLanguageOptions().length > 1) {
+          <label for="iptv-station-language" style="color:#aaa;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:600;">Language</label>
+          <select id="iptv-station-language" class="filter-group-select"
+            [value]="catalogLanguage()" (change)="onCatalogLanguageChange($event)"
+            style="padding:0.4em 0.6em;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#fff;font-size:0.9em;">
+            <option value="" [selected]="catalogLanguage() === ''">All languages</option>
+            @for (opt of catalogLanguageOptions(); track opt.value) {
+            <option [value]="opt.value" [selected]="opt.value === catalogLanguage()">{{ opt.label }} ({{ opt.count }})</option>
+            }
+          </select>
+          }
+          <label for="iptv-station-epg-only" style="display:flex;align-items:center;gap:0.35rem;color:#cbd5e1;font-size:0.85rem;">
+            <input id="iptv-station-epg-only" type="checkbox"
+              [checked]="catalogEpgOnly()"
+              [disabled]="catalogEpgCoverageLoading() || catalogEpgCoveredIds() === null || !!catalogEpgCoverageError()"
+              (change)="onCatalogEpgOnlyChange($event)">
+            <span title="Availability is matched against the local Schedules Direct guide capture.">Only stations with EPG</span>
+          </label>
+          <button type="button" (click)="setDisplayedFavorites(true)"
+            [disabled]="catalogFavoriteBulkBusy() || displayedChannelCount() === 0"
+            style="background:#17351f;border:1px solid #2e7d32;color:#a5d6a7;border-radius:999px;padding:0.3em 0.75em;font-size:0.8rem;cursor:pointer;">
+            {{ catalogFavoriteBulkBusy() ? 'Saving…' : '☆ Add all shown to favorites' }}
+          </button>
+          <button type="button" (click)="setDisplayedFavorites(false)"
+            [disabled]="catalogFavoriteBulkBusy() || displayedChannelCount() === 0"
+            style="background:#2b1d1d;border:1px solid #8e3434;color:#ef9a9a;border-radius:999px;padding:0.3em 0.75em;font-size:0.8rem;cursor:pointer;">
+            {{ catalogFavoriteBulkBusy() ? 'Saving…' : '★ Remove all shown' }}
+          </button>
+          @if (catalogHasFilters()) {
+          <button type="button" (click)="clearCatalogFilters()"
+            style="background:none;border:1px solid rgba(188,214,255,0.2);color:#90caf9;border-radius:999px;padding:0.25em 0.75em;font-size:0.8rem;cursor:pointer;">
+            ✕ Clear filters
+          </button>
+          }
+        </div>
+        @if (catalogFavoriteBulkError(); as error) {
+        <div role="alert" style="padding:0.4rem 0.75rem;color:#f87171;font-size:0.8rem;background:#1a1010;">
+          {{ error }}
+        </div>
+        }
+        <div style="flex:1 1 0%;overflow-y:auto;min-height:0;padding:0.5rem;">
+          @for (station of displayedChannels(); track station.stationId) {
+          <div style="display:flex;align-items:center;gap:0.65rem;padding:0.35rem 0.5rem;border-bottom:1px solid #1f1f1f;">
+            <button type="button" (click)="onChannelLogoClick(station)"
+              [attr.aria-label]="'Play ' + station.channelName"
+              style="display:flex;align-items:center;gap:0.65rem;flex:1 1 auto;min-width:0;background:none;border:none;color:#fff;cursor:pointer;text-align:left;">
+              @if (catalogLogoUrl(station) && !logoFailed().has((station.stationId || station.channelName) + '')) {
+              <img [proxiedArtwork]="catalogLogoUrl(station)!" [attr.data-channel-key]="station.stationId || station.channelName"
+                [alt]="station.channelName + ' logo'" (error)="handleCatalogLogoError($event, station)"
+                style="width:56px;height:34px;object-fit:contain;background:#000;border-radius:4px;flex-shrink:0;" loading="lazy" />
+              } @else {
+              <span class="epg-channel-badge" aria-hidden="true" style="width:56px;text-align:center;">{{ getChannelBadge(station.channelName) }}</span>
+              }
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ station.channelName }}</span>
+              @if (conversionBadge(station)) {
+              <span [title]="conversionTitle(station)" aria-hidden="true"
+                style="flex-shrink:0;font-size:0.62rem;opacity:0.85;background:rgba(251,191,36,0.15);color:#fbbf24;border-radius:4px;padding:0.1em 0.35em;line-height:1.3;cursor:help;">{{ conversionBadge(station) }}</span>
+              }
+            </button>
+            <span style="color:#64748b;font-size:0.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30%;">{{ stationCategories(station) }}</span>
+            <button type="button" (click)="openChannelInfo(station.channelName, $event)"
+              [attr.aria-label]="'About ' + station.channelName"
+              title="About this channel (Wikipedia)"
+              style="background:none;border:none;cursor:pointer;color:#94a3b8;font-size:1.05rem;line-height:1;padding:0.2em;">ⓘ</button>
+            <button type="button" (click)="toggleFavorite(station, $event)"
+              [disabled]="catalogFavoriteBulkBusy()"
+              [attr.aria-label]="(isFavorite(station) ? 'Remove ' : 'Add ') + station.channelName + ' from favorites'"
+              [title]="isFavorite(station) ? 'Remove from My Lineup' : 'Add to My Lineup'"
+              [style.color]="isFavorite(station) ? '#ffd600' : '#666'"
+              style="background:none;border:none;cursor:pointer;font-size:1.3rem;line-height:1;padding:0.2em;">
+              {{ isFavorite(station) ? '★' : '☆' }}
+            </button>
+          </div>
+          } @empty {
+          <p style="color:#94a3b8;padding:1rem;">{{ catalogLoading() ? 'Loading stations…' : (catalogHasFilters() ? 'No stations match the current filters.' : 'No stations available for this country.') }}</p>
+          }
+        </div>
+      </div>
+      }
+
+      @if (channelMode() !== 'iptv') {
+      <div #epgGridContainer class="epg-grid-scroll epg-grid-scroll-touch"
+        (scroll)="onEpgGridScroll()"
+        (wheel)="disarmFavoriteScrollRestore()"
+        (pointerdown)="disarmFavoriteScrollRestore()"
+        style="flex:1 1 0%;overflow-y:auto;min-height:0;min-height:80vh;width:100vw;">
+        <table #epgGridTable class="epg-html-grid"
+          [attr.data-ghost-diag]="ghostDiag()"
+          style="width:100%;min-width:1200px;border-collapse:collapse;background:var(--epg-bg);table-layout:fixed;height:auto;"
+          tabindex="0" (keydown)="onEpgGridKeydown($event)">
+          <thead style="position:sticky;top:0;z-index:20;background:var(--epg-header-bg);color:var(--epg-header-text);">
+            <tr>
+              <th class="epg-sticky-channel"
+                style="width:200px;background:var(--epg-bg-channel);color:var(--epg-header-text);font-family: 'Segoe UI', 'Roboto', Arial, sans-serif;font-weight:600;font-size:1.08em;letter-spacing:0.01em;position:sticky;left:0;z-index:30;box-shadow:2px 0 6px -2px #0002;">
+                Channel
+              </th>
+              @for (segment of timelineSegments(); track trackByTimelineSlot($index, segment)) {
+              <th
+                style="background:var(--epg-bg-channel);color:var(--epg-header-text);font-family: 'Segoe UI', 'Roboto', Arial, sans-serif;font-weight:600;font-size:1.08em;letter-spacing:0.01em;">
+                {{ segment }}
+              </th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (timeline of displayedChannels(); track trackByChannel($index, timeline); let rowIdx = $index) {
+            @let rowSlots = getMergedShowSlots(timeline.stationId);
+            <tr class="epg-channel-row">
+              <td class="epg-sticky-channel"
+                [class.selected-epg-channel]="isChannelColumnSelected() && selectedRow() === rowIdx"
+                style="background:var(--epg-bg-channel, var(--epg-bg-alt));border:1px solid var(--epg-border);padding:0.35em;vertical-align:top;position:sticky;left:0;z-index:10;box-shadow:2px 0 6px -2px #0002;overflow:hidden;"
+                [attr.tabindex]="isChannelColumnSelected() && selectedRow() === rowIdx ? 0 : -1"
+                [attr.aria-current]="isChannelColumnSelected() && selectedRow() === rowIdx ? 'true' : null"
+                aria-label="Channel {{ timeline?.channelName }}"
+                (click)="onChannelLogoClick(timeline)"
+                (keydown.space)="onChannelLogoClick(timeline); $event.preventDefault()">
+                <div class="epg-channel-inner">
+                @if (catalogLogoUrl(timeline) && !logoFailed().has((timeline.stationId || timeline.channelName) + '')) {
+                <img [proxiedArtwork]="catalogLogoUrl(timeline)!" [alt]="timeline.channelName + ' logo'" class="epg-channel-logo"
+                  [attr.data-channel-key]="(timeline.stationId || timeline.channelName) + ''"
+                  (error)="handleCatalogLogoError($event, timeline)"
+                  style="vertical-align:middle;" />
+                } @else {
+                <span class="epg-channel-badge" [title]="timeline.channelName" aria-hidden="true">
+                  {{ getChannelBadge(timeline?.channelName) }}
+                </span>
+                }
+                @if (channelMode() === 'lineup') {
+                <span role="img"
+                  [attr.aria-label]="channelSourceTitle(timeline)"
+                  [title]="channelSourceTitle(timeline)"
+                  style="flex-shrink:0;font-size:0.85rem;line-height:1;cursor:help;">{{ channelSourceIcon(timeline) }}</span>
+                @if (guideBadge(timeline)) {
+                <!-- Which guide this row's rows came from. The tooltip is the
+                     full provenance ("Schedules Direct · USA-AMZPV-X"). -->
+                <span class="epg-guide-chip" [title]="guideTitle(timeline) || ''" aria-hidden="true"
+                  style="flex-shrink:0;font-size:0.62em;opacity:0.85;background:rgba(127,127,127,0.15);border-radius:4px;padding:0.1em 0.3em;line-height:1.3;cursor:help;">{{ guideBadge(timeline) }}</span>
+                }
+                }
+                @if (conversionBadge(timeline)) {
+                <!-- This channel had to be converted the last time it played:
+                     AC-3 audio or MPEG-2 video the browser engine drops. Said
+                     on the ROW so a slow start is expected, not a mystery. -->
+                <span [title]="conversionTitle(timeline)" aria-hidden="true"
+                  style="flex-shrink:0;font-size:0.62em;opacity:0.9;background:rgba(251,191,36,0.15);color:#fbbf24;border-radius:4px;padding:0.1em 0.3em;line-height:1.3;cursor:help;">{{ conversionBadge(timeline) }}</span>
+                }
+                @if (timeline.unavailable) {
+                <span class="epg-ghost-name"
+                  [title]="timeline.channelName + ' — no longer in the guide catalog; unstar to remove'"
+                  style="min-width:0;flex:1 1 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.85rem;line-height:1.3;cursor:help;">{{ timeline.channelName }}</span>
+                }
+                @if (timeline?.streamResolution || timeline?.streamCodec) {
+                <span class="epg-stream-chip" style="flex:1 1 0;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.72em;opacity:0.85;background:rgba(127,127,127,0.15);border-radius:4px;padding:0.1em 0.35em;line-height:1.3;cursor:help;"
+                  [title]="streamMetaTitle(timeline)" aria-hidden="true">{{ streamMetaLabel(timeline) }}</span>
+                }
+                <button type="button"
+                  (click)="openChannelInfo(timeline.channelName, $event)"
+                  [attr.aria-label]="'About ' + timeline.channelName"
+                  title="About this channel (Wikipedia)"
+                  style="flex-shrink:0;background:none;border:none;cursor:pointer;color:#94a3b8;font-size:1.05rem;line-height:1;padding:0.2em;">ⓘ</button>
+                <button type="button"
+                  (pointerdown)="armFavoriteScrollRestore($event)"
+                  (click)="toggleFavorite(timeline, $event)"
+                  [attr.aria-label]="(isFavorite(timeline) ? 'Remove ' : 'Add ') + timeline.channelName + ' from favorites'"
+                  [title]="isFavorite(timeline) ? 'Remove from favorites' : 'Add to favorites'"
+                  [style.color]="isFavorite(timeline) ? '#ffd600' : '#555'"
+                  style="margin-left:auto;flex-shrink:0;background:none;border:none;cursor:pointer;font-size:1.25rem;line-height:1;padding:0.2em;">
+                  {{ isFavorite(timeline) ? '★' : '☆' }}
+                </button>
+                </div>
+              </td>
+              @if (!rowHasPrograms(rowSlots)) {
+                <!-- A guide gap, not an empty schedule: the source simply does
+                     not carry this channel, so its row must say so instead of
+                     rendering a wall of dashes. -->
+                <td class="epg-program-cell epg-no-guide" [attr.colspan]="epgHalfHours().length"
+                  [title]="'No guide data for ' + timeline.channelName + ' — ' + (timeline.guideGap || 'this guide source does not carry it') + '. Retried on every guide refresh.'"
+                  style="border:1px solid #bcd6ff;padding:0.5em;vertical-align:middle;color:#4b5563;font-style:italic;font-size:0.95em;">
+                  No guide data for this channel@if (guideGap(timeline)) {<span class="epg-guide-gap-reason"
+                    style="font-style:normal;"> — {{ guideGap(timeline) }}</span>}
+                </td>
+              } @else {
+              @for (slot of rowSlots; track trackBySlot($index, slot); let colIdx =
+              $index) {
+                <!-- aria-selected is invalid on plain cells (not inside a
+                     role=grid); aria-current conveys the same "this is the
+                     focused/selected slot" state and is allowed everywhere. -->
+                <td class="epg-program-cell" [attr.colspan]="slot.colspan"
+                [style.background]="categoryColorMap(slot.show)"
+                style="border:1px solid #bcd6ff;padding:0.5em;vertical-align:top;"
+                [class.selected-epg-cell]="selectedRow() === rowIdx && selectedCol() === colIdx"
+                [attr.tabindex]="selectedRow() === rowIdx && selectedCol() === colIdx ? 0 : -1"
+                [attr.aria-current]="selectedRow() === rowIdx && selectedCol() === colIdx ? 'true' : null"
+                (click)="onProgramCellClick(rowIdx, colIdx, slot, timeline)">
+                @if (slot.show) {
+                <div class="epg-show-block"
+                  [style.color]="categoryTextColor(slot.show)"
+                  style="font-weight:700;font-size:1.08em;cursor:pointer;text-decoration:underline;"
+                  tabindex="0"
+                  role="button" aria-label="Show details for {{ slot.show.title || slot.show['title'] || 'Untitled' }}"
+                  (click)="onShowClicked({ show: slot.show, channel: timeline })"
+                  (keydown.enter)="onShowClicked({ show: slot.show, channel: timeline })"
+                  (keydown.space)="onShowClicked({ show: slot.show, channel: timeline })">
+                  {{ slot.show.title || slot.show['title'] || 'Untitled' }}
+                </div>
+                <div class="epg-show-time" [style.color]="categoryTextColor(slot.show)" style="font-size:0.9em;opacity:0.9;">
+                  @if (slot.show.start_time || slot.show.startTime || slot.show['start_time'] ||
+                  slot.show['startTime']) {
+                  {{ (slot.show.start_time || slot.show.startTime || slot.show['start_time'] ||
+                  slot.show['startTime']) | date:'shortTime' }} – {{ (slot.show.end_time || slot.show.endTime ||
+                  slot.show['end_time'] || slot.show['endTime']) | date:'shortTime' }}
+                  } @else {
+                  <span>Time unknown</span>
+                  }
+                </div>
+                @if (slot.show.category || slot.show['category']) {
+                <div class="epg-show-category" [style.color]="categoryTextColor(slot.show)" style="font-size:0.8em;margin-top:0.25em;opacity:0.9;">
+                  {{ slot.show.category || slot.show['category'] }}
+                </div>
+                }
+                } @else {
+                <span class="epg-empty">—</span>
+                }
+              </td>
+              }
+              }
+            </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      }
+      <!-- Static grid CSS lives outside the control-flow block: a bare `}` in
+           template text would terminate the `@if` (Angular block syntax). -->
+      <style>
+        .epg-grid-scroll {
+          overflow: auto;
+          min-height: 80vh;
+          width: 100vw;
+        }
+
+        .epg-html-grid th.epg-sticky-header {
+          position: sticky;
+          top: 0;
+          z-index: 102;
+          background: var(--epg-header-bg, #f5f7fa);
+          box-shadow: 0 2px 8px #0001;
+        }
+
+        .epg-html-grid th.epg-sticky-channel,
+        .epg-html-grid td.epg-sticky-channel {
+          position: sticky;
+          left: 0;
+          z-index: 103;
+          background: var(--epg-bg-alt, #fff);
+          box-shadow: 2px 0 6px -2px #0002;
+        }
+
+        .epg-html-grid th.epg-sticky-channel {
+          top: 0;
+          z-index: 104;
+        }
+
+        .epg-html-grid .epg-channel-row td.epg-sticky-channel,
+        .epg-html-grid .epg-channel-row td.epg-program-cell {
+          height: 96px;
+          min-height: 96px;
+          max-height: 96px;
+          box-sizing: border-box;
+        }
+
+        .epg-html-grid .epg-channel-row td.epg-program-cell {
+          overflow: hidden;
+        }
+
+        .epg-html-grid .epg-show-block {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2;
+          line-clamp: 2;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          line-height: 1.25;
+          max-height: 2.5em;
+        }
+
+        .epg-html-grid .epg-show-time,
+        .epg-html-grid .epg-show-category {
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+      </style>
+    </div>
+
+    @if (channelMode() !== 'iptv') {
+    <!-- MOBILE: Simplified channel list (tablets and below) -->
+    <div class="mobile-view">
+      <div class="mobile-guide-controls">
+        <span class="mobile-channel-count" role="status"
+          [attr.aria-label]="displayedChannelCount() + ' channels match the current filters'">
+          {{ channelCountSummary() }}
+        </span>
+        <label class="mobile-language-select">
+          <span class="mobile-language-label">Language</span>
+          <select (change)="onLanguageFilterChange($event)" aria-label="Filter channels by language">
+            @for (opt of languageOptions(); track opt.code) {
+            <option [value]="opt.code" [selected]="opt.code === selectedLanguage()">{{ opt.label }}</option>
+            }
+            @if (languageOptions().length === 0 && selectedLanguage()) {
+            <option [value]="selectedLanguage()" selected>{{ selectedLanguageLabel() }}</option>
+            }
+            <option value="" [selected]="selectedLanguage() === ''">All languages</option>
+          </select>
+        </label>
+      </div>
+      <div class="mobile-station-list">
+        @for (channel of displayedChannels(); track trackByChannel($index, channel)) {
+        <div class="mobile-station-card">
+          <button type="button" class="mobile-station-main"
+            [attr.aria-label]="'Channel ' + channel.channelName"
+            (click)="onChannelLogoClick(channel)">
+            @if (catalogLogoUrl(channel) && !logoFailed().has((channel.stationId || channel.channelName) + '')) {
+            <img [proxiedArtwork]="catalogLogoUrl(channel)!" [alt]="channel.channelName + ' logo'" class="mobile-station-logo"
+              [attr.data-channel-key]="(channel.stationId || channel.channelName) + ''"
+              [title]="channel.channelName"
+              (error)="handleCatalogLogoError($event, channel)" loading="lazy" />
+            } @else {
+            <span class="mobile-station-badge" aria-hidden="true">{{ getChannelBadge(channel?.channelName) }}</span>
+            }
+            <span class="mobile-station-name">{{ channel.channelName }}</span>
+            @if (channelMode() === 'lineup') {
+            <span role="img" [attr.aria-label]="channelSourceTitle(channel)" [title]="channelSourceTitle(channel)"
+              style="flex-shrink:0;font-size:0.85rem;line-height:1;cursor:help;margin-left:0.25em;">{{ channelSourceIcon(channel) }}</span>
+            }
+            <span class="mobile-station-play" aria-hidden="true">▶</span>
+          </button>
+          <button type="button" class="mobile-station-fav"
+            (pointerdown)="armFavoriteScrollRestore($event)"
+            (click)="toggleFavorite(channel, $event)"
+            [attr.aria-label]="(isFavorite(channel) ? 'Remove ' : 'Add ') + channel.channelName + ' from favorites'"
+            [title]="isFavorite(channel) ? 'Remove from favorites' : 'Add to favorites'">
+            {{ isFavorite(channel) ? '★' : '☆' }}
+          </button>
+        </div>
+        } @empty {
+        <div class="mobile-station-empty">
+          No channels available.
+          @if (shellless) {
+            <span class="shellless-note">This list is the lineup the recording box's app holds — its starred
+              internet channels and scanned broadcast stations — so a page with no app behind it has none.</span>
+          }
+        </div>
+        }
+      </div>
+    </div>
+    }
+
+  </div>
+</div>

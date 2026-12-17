@@ -1,0 +1,16 @@
+[Unit]
+Description=Hourly SIGINT survey (what is on the air)
+Documentation=file:%h/git/rss/docs/SIGINT.md
+
+[Timer]
+# Hourly, and NOT on the hour for everybody: the randomized delay keeps a fleet
+# of boxes from sweeping simultaneously, and Persistent catches up a pass that
+# was missed while the box was off (one pass, not 24).
+OnCalendar=hourly
+AccuracySec=30s
+RandomizedDelaySec=120
+Persistent=true
+Unit=thedorey-sigint-survey.service
+
+[Install]
+WantedBy=timers.target

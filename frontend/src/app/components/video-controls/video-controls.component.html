@@ -1,0 +1,57 @@
+@if (video && !headless) {
+<div class="vc" [class.vc-idle]="!chrome()">
+  @if (shuttleDir() !== 0) {
+  <div class="vc-scan" role="status" aria-live="polite">
+    <span aria-hidden="true">{{ shuttleDir() < 0 ? '◀◀' : '▶▶' }}</span>
+    {{ shuttleRate() }}×
+  </div>
+  }
+
+  @if (paused()) {
+  <div class="vc-glyph" aria-hidden="true">▶</div>
+  } @else if (flash()) {
+  <div class="vc-glyph vc-glyph-fade" aria-hidden="true">▶</div>
+  }
+
+  <div class="vc-bar" role="group" [attr.aria-label]="label">
+    <div class="vc-row">
+      @if (showClose) {
+      <!-- First in the row, not floating over the picture: live TV puts the
+           PSIP now/next card in the top-left corner, and a stray pill there
+           would sit on top of it. -->
+      <button class="vc-back" type="button" (click)="closePlayer()" aria-label="Exit the player">
+        <span aria-hidden="true">‹</span> Back
+      </button>
+      }
+
+      <!-- A button as well as the picture: an audio player has no picture to
+           click, and a remote's OK needs something visible to land on. -->
+      <button class="vc-btn vc-btn-main" type="button" (click)="toggle()"
+        [attr.aria-label]="paused() ? 'Play' : 'Pause'"
+        [attr.title]="paused() ? 'Play' : 'Pause'">
+        <span aria-hidden="true">{{ paused() ? '▶' : '⏸' }}</span>
+      </button>
+
+      <span class="vc-clock" [class.vc-live]="live">{{ live ? 'LIVE' : fmt(current()) }}</span>
+
+      <div class="vc-track" role="slider" tabindex="0"
+        [attr.aria-label]="'Playback position'"
+        [attr.aria-valuemin]="0" [attr.aria-valuemax]="100"
+        [attr.aria-valuenow]="progress() | number: '1.0-0'"
+        [attr.aria-valuetext]="fmt(current()) + ' of ' + (live ? 'live' : fmt(duration()))"
+        [class.vc-track-disabled]="!seekable()"
+        (click)="seekTo($event)">
+        <div class="vc-fill" [style.width.%]="progress()"></div>
+      </div>
+
+      @if (!live) {
+      <span class="vc-clock">{{ fmt(duration()) }}</span>
+      }
+    </div>
+
+    <div class="vc-extra">
+      <ng-content />
+    </div>
+  </div>
+</div>
+}

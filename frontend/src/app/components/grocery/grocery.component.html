@@ -1,0 +1,565 @@
+<section class="grocery">
+  <header class="grocery__head">
+    <h2>Grocery</h2>
+    <p class="grocery__sub">
+      Kroger's own catalogue: which stores are near, what one store sells at what price, and the
+      products this box has bought before.
+    </p>
+  </header>
+
+  @if (shellless()) {
+    <p class="shellless-note">
+      Grocery prices come from the box's own Kroger app credentials, so this needs the desktop app, or
+      the box's own page at <code>http://127.0.0.1:8780</code>.
+    </p>
+  } @else if (status() === null) {
+    <p class="grocery__note">
+      This build cannot ask the shell whether Kroger is configured — the page is here, but there is
+      nothing behind it.
+    </p>
+  } @else if (!ready()) {
+    <div class="grocery__card" id="grocery-setup">
+      <h3>Connect a Kroger app</h3>
+      @if (status()?.note) {
+        <p class="grocery__note">{{ status()?.note }}</p>
+      }
+      <label class="grocery__field">
+        <span>Client ID</span>
+        <input
+          id="grocery-client-id"
+          class="form-control"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          [(ngModel)]="clientId"
+          placeholder="developer.kroger.com → API client"
+        />
+      </label>
+      <label class="grocery__field">
+        <span>Client secret</span>
+        <input
+          id="grocery-secret"
+          class="form-control"
+          type="password"
+          autocomplete="off"
+          [(ngModel)]="secret"
+        />
+      </label>
+      <p class="grocery__hint">
+        The pair stays in the shell and never reaches a page, a LAN tab or a log line. The app needs
+        the <strong>Products</strong>, <strong>Locations</strong> and <strong>Profile</strong> scopes.
+      </p>
+      <button id="grocery-save" type="button" class="ghost-btn" [disabled]="savingCredentials" (click)="saveCredentials()">
+        {{ savingCredentials ? 'Saving…' : 'Save the pair' }}
+      </button>
+    </div>
+  } @else {
+    <div class="grocery__row">
+      <label class="grocery__field">
+        <span>ZIP code</span>
+        <input
+          id="grocery-zip"
+          class="form-control"
+          type="text"
+          inputmode="numeric"
+          maxlength="5"
+          [(ngModel)]="zip"
+          (keydown.enter)="findStores()"
+          placeholder="85345"
+        />
+      </label>
+      <button id="grocery-find" type="button" class="ghost-btn" [disabled]="busy()" (click)="findStores()">
+        {{ busy() ? 'Looking…' : 'Find stores' }}
+      </button>
+    </div>
+
+    @if (stores().length) {
+      <div class="grocery__stores">
+        @for (store of stores(); track store.locationId) {
+          <button
+            type="button"
+            class="grocery__store"
+            [class.grocery__store--on]="selected()?.locationId === store.locationId"
+            (click)="choose(store)"
+          >
+            <span class="grocery__store-name">{{ store.name }}</span>
+            <span class="grocery__store-meta">
+              {{ store.address }} · {{ store.city }}, {{ store.state }} {{ store.zip }}
+            </span>
+          </button>
+        }
+      </div>
+    }
+
+    @if (selected(); as store) {
+      <p class="grocery__chosen">
+        Prices and aisles are for <strong>{{ store.name }}</strong>
+        <span class="grocery__store-meta">({{ store.locationId }})</span>
+      </p>
+    }
+
+    <div class="grocery__row">
+      <label class="grocery__field grocery__field--wide">
+        <span>What are you looking for?</span>
+        <input
+          id="grocery-term"
+          class="form-control"
+          type="search"
+          [(ngModel)]="term"
+          (keydown.enter)="search()"
+          placeholder="milk, bread, coffee…"
+        />
+      </label>
+      <button
+        id="grocery-deals"
+        type="button"
+        class="ghost-btn"
+        [attr.aria-pressed]="dealsOnly"
+        [class.grocery__deals--on]="dealsOnly"
+        (click)="toggleDeals()"
+      >
+        {{ dealsOnly ? 'Deals only: on' : 'Deals only' }}
+      </button>
+      <button id="grocery-search" type="button" class="ghost-btn" [disabled]="busy()" (click)="search()">
+        {{ busy() ? 'Searching…' : 'Search this store' }}
+      </button>
+    </div>
+
+    @if (error()) {
+      <p class="grocery__error" role="alert">{{ error() }}</p>
+    }
+    @if (note()) {
+      <p class="grocery__note" id="grocery-shelf-note">{{ note() }}</p>
+    }
+
+    @if (products().length) {
+      <ul class="grocery__shelf">
+        @for (row of products(); track row.upc + '|' + row.size) {
+          <li class="grocery__item" [class.grocery__item--offer]="onOffer(row)">
+            @if (row.image) {
+              <img
+                class="grocery__thumb"
+                [proxiedArtwork]="row.image"
+                [alt]="row.description"
+              />
+            }
+            <div class="grocery__item-main">
+              <span class="grocery__brand">{{ row.brand }}</span>
+              <span class="grocery__desc">{{ row.description }}</span>
+              @if (shelfLine(row)) {
+                <span class="grocery__where">{{ shelfLine(row) }}</span>
+              }
+            </div>
+            <div class="grocery__item-price">
+              @if (onOffer(row)) {
+                <span class="grocery__promo">{{ money(row.promo) }}</span>
+                @if (row.regular !== null) {
+                  <s class="grocery__regular">{{ money(row.regular) }}</s>
+                }
+              } @else if (row.regular !== null) {
+                <span class="grocery__regular">{{ money(row.regular) }}</span>
+              } @else {
+                <span class="grocery__where">no price</span>
+              }
+              @if (stockLabel(row); as stock) {
+                <span class="grocery__stock" [class.grocery__stock--out]="row.stockLevel === 'TEMPORARILY_OUT_OF_STOCK'">
+                  {{ stock }}
+                </span>
+              }
+              @if (cart()?.signedIn) {
+                <button
+                  type="button"
+                  class="ghost-btn grocery__add"
+                  [attr.aria-label]="'Add ' + row.description + ' to the cart'"
+                  [disabled]="addingUpc() === row.upc"
+                  (click)="addToCart(row)"
+                >
+                  {{ addingUpc() === row.upc ? 'Adding…' : 'Add to cart' }}
+                </button>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (cart(); as account) {
+      <div class="grocery__card" id="grocery-cart">
+        <h3>Your Kroger cart</h3>
+        @if (account.signedIn) {
+          <p class="grocery__note">
+            Signed in with Kroger{{ account.expired ? ' — the access token has run out and the next add renews it' : '' }}.
+            Adding a row below puts it in that account's cart at the store you picked.
+          </p>
+          <button type="button" class="ghost-btn" id="grocery-sign-out" (click)="signOutCart()">
+            Sign out of the cart
+          </button>
+          <p class="grocery__hint">
+            Kroger's public cart can only be added to: the basket cannot be read back, and the API
+            exposes no order or purchase history. Review and check out in the Kroger app, or at
+            kroger.com.
+          </p>
+        } @else {
+          <p class="grocery__note">
+            A cart belongs to a person, so it needs your own Kroger sign-in — the app's own client pair
+            cannot buy anything. The sheet below is read-only without one.
+          </p>
+          <button type="button" class="ghost-btn" id="grocery-sign-in" (click)="beginCart()">
+            Sign in with Kroger
+          </button>
+        }
+        @if (account.redirectUri) {
+          <p class="grocery__hint">
+            Kroger compares the redirect character for character, so this exact URI has to be listed in
+            your app's settings: <code>{{ account.redirectUri }}</code>
+          </p>
+        }
+        @if (account.redirectUri.startsWith('https://')) {
+          <p class="grocery__hint" id="grocery-cert-hint">
+            That address is this box's own https port with a certificate it minted itself, so the browser
+            asks once whether to trust it — accept it, and the sign-in finishes and comes back to this page.
+          </p>
+        }
+        @if (cartNote()) {
+          <p class="grocery__note" id="grocery-cart-note">{{ cartNote() }}</p>
+        }
+      </div>
+    }
+
+    <div class="grocery__card" id="grocery-history">
+      <h3>What you buy often</h3>
+      <div class="grocery__watch" id="grocery-deal-status">
+        <p class="grocery__note" id="grocery-deal-watch-line">{{ dealWatchLine() }}</p>
+        <button
+          id="grocery-deal-switch"
+          type="button"
+          class="ghost-btn"
+          [attr.aria-pressed]="dealStatus()?.enabled === true"
+          [disabled]="togglingDeals() || dealStatus()?.envOff === true"
+          (click)="toggleDealWatch()"
+        >
+          {{
+            dealStatus()?.enabled
+              ? 'Stop watching in the background'
+              : 'Watch for deals in the background'
+          }}
+        </button>
+      </div>
+      @if (history(); as list) {
+        <p class="grocery__note">{{ historyCountLabel() }}.</p>
+        @if (unnamedLine(list); as unnamed) {
+          <p class="grocery__note grocery__unnamed" id="grocery-unnamed">{{ unnamed }}</p>
+        }
+        @if (storelessLine(list); as storeless) {
+          <p class="grocery__note" id="grocery-storeless">{{ storeless }}</p>
+          @if (selected(); as pick) {
+            <button
+              id="grocery-adopt-store"
+              type="button"
+              class="ghost-btn"
+              [disabled]="adopting()"
+              (click)="adoptStore()"
+            >
+              {{ adopting() ? 'Stamping…' : 'Price these at ' + pick.name }}
+            </button>
+          }
+        }
+        @if (storeNote(); as storeNote) {
+          <p class="grocery__note" id="grocery-store-note">{{ storeNote }}</p>
+        }
+        @if (list.frequent.length) {
+          <ul class="grocery__frequent">
+            @for (item of list.frequent; track item.upc) {
+              <li class="grocery__frequent-row">
+                <span class="grocery__desc">{{ item.description }}</span>
+                <span class="grocery__where">
+                  {{ item.times }}× · {{ lastPaidLabel(item) }}@if (item.storeName) { ·
+                  {{ item.storeName }}}
+                </span>
+                @if (trendLine(item); as trend) {
+                  <span class="grocery__trend">
+                    <span class="grocery__spark" aria-hidden="true">
+                      @for (height of sparkBars(item); track $index) {
+                        <i [style.height.%]="height"></i>
+                      }
+                    </span>
+                    {{ trend }}
+                  </span>
+                }
+              </li>
+            }
+          </ul>
+          <button
+            id="grocery-check-deals"
+            type="button"
+            class="ghost-btn"
+            [disabled]="checkingDeals()"
+            (click)="checkDeals()"
+          >
+            {{ checkingDeals() ? 'Checking the shelf…' : 'Check deals at this store' }}
+          </button>
+        } @else {
+          <p class="grocery__note" id="grocery-no-history">
+            Nothing has been bought twice here yet — a product has to be in the history twice before
+            there is a price to compare against.
+          </p>
+        }
+      } @else {
+        <p class="grocery__note">This build cannot read the grocery history.</p>
+      }
+      @if (deals(); as watch) {
+        @if (watch.note) {
+          <p class="grocery__note" id="grocery-deals-note">{{ watch.note }}</p>
+        } @else {
+          <p class="grocery__note" id="grocery-deals-note">
+            {{ watch.onDeal }} of {{ watch.checked }} watched product(s) are under what you paid, at
+            store {{ watch.store }}.
+          </p>
+          <ul class="grocery__shelf" id="grocery-deals-list">
+            @for (item of watch.items; track item.upc) {
+              <li class="grocery__item" [class.grocery__item--offer]="item.onDeal">
+                @if (item.image) {
+                  <img
+                    class="grocery__thumb"
+                    [proxiedArtwork]="item.image"
+                    [alt]="item.description"
+                  />
+                }
+                <div class="grocery__item-main">
+                  <span class="grocery__desc">{{ item.description }}</span>
+                  <span class="grocery__where">
+                    {{ item.timesBought }}× bought · {{ lastPaidLabel(item) }}
+                  </span>
+                </div>
+                <div class="grocery__item-price">
+                  <span class="grocery__where">{{ dealLine(item) }}</span>
+                  <button
+                    type="button"
+                    class="ghost-btn grocery__recheck"
+                    [attr.aria-label]="'Check the price of ' + item.description"
+                    [disabled]="rechecking() === item.upc"
+                    (click)="recheckPrice(item)"
+                  >
+                    {{ rechecking() === item.upc ? 'Checking…' : 'Check price' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost-btn grocery__detail-open"
+                    [attr.aria-expanded]="detailUpc() === item.upc"
+                    [attr.aria-label]="'Details for ' + item.description"
+                    (click)="showDetail(item)"
+                  >
+                    {{ detailUpc() === item.upc ? 'Hide details' : 'Details' }}
+                  </button>
+                  @if (cart()?.signedIn && item.store) {
+                    <button
+                      type="button"
+                      class="ghost-btn grocery__add grocery__deal-add"
+                      [attr.aria-label]="'Add ' + item.description + ' to the cart'"
+                      [disabled]="addingDealUpc() === item.upc"
+                      (click)="addDealToCart(item)"
+                    >
+                      {{ addingDealUpc() === item.upc ? 'Adding…' : 'Add to cart' }}
+                    </button>
+                  }
+                </div>
+                @if (detailUpc() === item.upc) {
+                  <div class="grocery__detail" id="grocery-product-detail">
+                    @if (detailNote()) {
+                      <p class="grocery__note">{{ detailNote() }}</p>
+                    } @else if (productDetail(); as detail) {
+                      <div class="grocery__detail-head">
+                        @if (mainShot(detail); as shot) {
+                          <img
+                            class="grocery__detail-shot"
+                            [proxiedArtwork]="shot"
+                            [alt]="detail.description"
+                          />
+                        }
+                        <div class="grocery__detail-facts">
+                          <p class="grocery__detail-title">{{ detail.description }}</p>
+                          <p class="grocery__where">{{ detailLine(detail) }}</p>
+                          @if (ratingLine(detail); as rating) {
+                            <p class="grocery__where grocery__detail-rating">{{ rating }}</p>
+                          }
+                          @if (detail.pageUrl) {
+                            <button
+                              type="button"
+                              class="ghost-btn grocery__detail-page"
+                              (click)="openProductPage(detail)"
+                            >
+                              Open on kroger.com
+                            </button>
+                          }
+                        </div>
+                      </div>
+                      @if (detail.images.length > 1) {
+                        <ul class="grocery__detail-shots" aria-label="Pictures of {{ detail.description }}">
+                          @for (shot of detail.images; track shot) {
+                            <li>
+                              <button
+                                type="button"
+                                class="grocery__detail-thumb"
+                                [attr.aria-pressed]="mainShot(detail) === shot"
+                                [attr.aria-label]="'Show picture ' + ($index + 1) + ' of ' + detail.description"
+                                (click)="pickShot(shot)"
+                              >
+                                <img [proxiedArtwork]="shot" alt="" />
+                              </button>
+                            </li>
+                          }
+                        </ul>
+                      }
+                      @if (pricedHistory().length) {
+                        <div class="grocery__price-history" id="grocery-price-history">
+                          <p class="grocery__where">
+                            What this box has paid for it — {{ pricedHistory().length }} priced
+                            purchase(s), newest first.
+                          </p>
+                          <ul>
+                            @for (row of pricedHistory(); track row.id) {
+                              <li>
+                                <span>{{ pricedLine(row) }}</span>
+                                @if (row.storeName) {
+                                  <span class="grocery__where">{{ row.storeName }}</span>
+                                }
+                              </li>
+                            }
+                          </ul>
+                        </div>
+                      }
+                      @if (detail.declarations.length) {
+                        <p class="grocery__chips">
+                          @for (claim of detail.declarations; track claim) {
+                            <span class="grocery__chip">{{ claim }}</span>
+                          }
+                        </p>
+                      }
+                      @if (detail.allergens.length) {
+                        <p class="grocery__where grocery__detail-allergens">
+                          Allergens: {{ detail.allergens.join(' · ') }}
+                        </p>
+                      }
+                      @if (detail.nutrients.length) {
+                        <ul class="grocery__nutrients">
+                          @for (nutrient of detail.nutrients; track nutrient.name) {
+                            <li>
+                              <span>{{ nutrient.name }}</span>
+                              <b>{{ nutrient.amount }}</b>
+                              @if (nutrient.dailyPercent !== null) {
+                                <span class="grocery__where"> · {{ nutrient.dailyPercent }}%</span>
+                              }
+                            </li>
+                          }
+                        </ul>
+                      }
+                      @if (detail.servingSize || detail.servingsPerPackage) {
+                        <p class="grocery__where">
+                          Serving {{ detail.servingSize ?? '—' }} ·
+                          {{ detail.servingsPerPackage ?? '—' }} per package
+                        </p>
+                      }
+                      @if (detail.ingredients) {
+                        <p class="grocery__note grocery__detail-ingredients">
+                          {{ detail.ingredients }}
+                        </p>
+                      }
+                      @if (detail.warnings) {
+                        <p class="grocery__where">{{ detail.warnings }}</p>
+                      }
+                    } @else {
+                      <p class="grocery__note">Reading the product page…</p>
+                    }
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+          @if (priceNote()) {
+            <p class="grocery__note" id="grocery-price-note">{{ priceNote() }}</p>
+          }
+
+        }
+      }
+    </div>
+
+    <div class="grocery__card" id="grocery-import">
+      <h3>Bring older receipts</h3>
+      <p class="grocery__note">
+        Kroger's API cannot read your orders, so this history is this box's own record: every add
+        writes a row, and a paste can bring the years before. One item per line — date, UPC,
+        description, quantity and price in any order — or a JSON array of objects carrying
+        <code>upc</code>, <code>description</code>, <code>quantity</code>, <code>price</code> and
+        <code>date</code>. Columns are read by shape, and a line that cannot be read is named
+        instead of guessed at.
+      </p>
+      <textarea
+        id="grocery-import-text"
+        class="form-control"
+        rows="4"
+        [(ngModel)]="importText"
+        placeholder="2026-11-02, 0001111041700, Kroger Fat Free Milk 1 gal, 2, 3.49"
+      ></textarea>
+      <button
+        id="grocery-import-run"
+        type="button"
+        class="ghost-btn"
+        [disabled]="importing()"
+        (click)="importPurchases()"
+      >
+        {{ importing() ? 'Importing…' : 'Import these rows' }}
+      </button>
+      <label class="grocery__field grocery__field--wide">
+        <span>Or choose a file: a receipt (PDF or photo) or an export (.json)</span>
+        <input
+          id="grocery-import-file"
+          class="form-control"
+          type="file"
+          accept=".pdf,.json,.txt,.csv,image/*"
+          [disabled]="importing()"
+          (change)="onImportFile($event)"
+        />
+      </label>
+      @if (importNote()) {
+        <p class="grocery__note" id="grocery-import-note">{{ importNote() }}</p>
+      }
+      <button
+        id="grocery-repair"
+        type="button"
+        class="ghost-btn"
+        [disabled]="repairing() || !selected()"
+        (click)="repairNames()"
+      >
+        {{ repairing() ? 'Asking the shelf…' : 'Name the products a receipt left unnamed' }}
+      </button>
+      <p class="grocery__hint">
+        A receipt prints the item and then its code on the next line, so an older import can hold
+        rows called “UPC”. This asks the chosen store what each code is and renames every row that
+        carries it — the purchase stays, only the name changes.
+      </p>
+      @if (repairNote()) {
+        <p class="grocery__note" id="grocery-repair-note">{{ repairNote() }}</p>
+      }
+      <div class="grocery__export-row">
+        <button
+          id="grocery-export"
+          type="button"
+          class="ghost-btn"
+          [disabled]="exporting()"
+          (click)="exportHistory()"
+        >
+          {{ exporting() ? 'Writing…' : 'Export the history to a file' }}
+        </button>
+        <p class="grocery__hint">
+          The file is written in the box's own app-data folder, in this same import's shape — so a
+          reinstall loses nothing, and pasting it into another box's import box moves the history
+          across.
+        </p>
+        @if (exportNote()) {
+          <p class="grocery__note" id="grocery-export-note">{{ exportNote() }}</p>
+        }
+      </div>
+    </div>
+
+  }
+</section>

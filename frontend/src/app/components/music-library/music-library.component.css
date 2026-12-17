@@ -1,0 +1,551 @@
+/* Music library — a song list, deliberately plain: a row is one song you can
+   play, and the player sits at the bottom while it plays. Every control is a
+   real button so a TV remote (arrows + OK) reaches it. */
+
+.ml-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem 6rem;
+  max-width: 1100px;
+  margin: 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+  color: var(--text-primary);
+}
+
+.ml-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 0.6rem;
+}
+
+.ml-h2 {
+  margin: 0;
+  font-size: 1.45rem;
+  letter-spacing: 0.01em;
+}
+
+.ml-sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ml-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ml-search {
+  min-width: 220px;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+}
+
+.ml-search:focus-visible,
+.ml-scan:focus-visible,
+.ml-play:focus-visible,
+.ml-close:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+.ml-scan {
+  padding: 0.42rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.ml-scan:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ml-tabs { display: flex; gap: 0.5rem; margin: 0.5rem 0; }
+.ml-tab {
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.ml-tab--on { border-color: var(--link-color); font-weight: 600; }
+.ml-icon {
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 1.1rem;
+  min-width: 2rem;
+  min-height: 2rem;
+  cursor: pointer;
+}
+.ml-icon:focus-visible,
+.ml-tab:focus-visible,
+.ml-playlist__open:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+.ml-fav--on { color: #e0245e; }
+.ml-picker {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.5rem 0.75rem;
+  margin: 0 0 0.4rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--card-bg);
+}
+.ml-picker__row { display: flex; gap: 0.5rem; align-items: center; }
+/* A song's own "what is this song about" panel, opened from its row: the same
+   card shape as the playlist picker, so a list of songs stays a list. */
+.ml-about-panel {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.75rem;
+  margin: 0 0 0.5rem;
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--link-color);
+  border-radius: 8px;
+  background: var(--card-bg);
+}
+.ml-about-panel .ml-song-about__label { display: block; margin-bottom: 0.15rem; }
+.ml-about-panel .ml-scan { align-self: flex-start; }
+.ml-newpl { display: flex; gap: 0.5rem; margin: 0.5rem 0; }
+.ml-newpl input {
+  flex: 1;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-primary);
+}
+.ml-playlists { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; }
+.ml-playlist {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--card-bg);
+}
+.ml-playlist__open {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  padding: 0.7rem 0.9rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+.ml-playlist__meta { opacity: 0.7; font-size: 0.82rem; }
+
+.ml-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.ml-error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #e57373;
+}
+
+.ml-empty {
+  margin: 0.5rem 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.ml-empty--panel {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--card-bg);
+  padding: 1rem 1.1rem;
+  line-height: 1.5;
+}
+
+.ml-empty__title {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.ml-empty__list {
+  margin: 0.4rem 0;
+  padding-left: 1.1rem;
+}
+
+.ml-empty__list li {
+  margin: 0.25rem 0;
+}
+
+.ml-empty__hint {
+  margin: 0.5rem 0 0;
+  color: var(--text-primary);
+}
+
+.ml-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ml-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  min-height: 44px;
+}
+
+.ml-row:hover {
+  background: var(--bg-secondary);
+}
+
+.ml-row--active {
+  border-color: var(--link-color);
+  background: var(--bg-secondary);
+}
+
+.ml-play {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ml-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ml-title {
+  font-size: 0.92rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ml-artist {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A row the shell flagged as a broadcast ad tag: a two-minute commercial the
+   cutter used to keep as a song. The badge says so instead of the row reading
+   like any other track. */
+.ml-ad-tag {
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border-radius: 0.6rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+}
+
+/* Where a song came from, when it came from a RECORDING: `source_capture` is
+   written by the sweep and left null by the listen path, so without this chip a
+   song cut out of a capture and one heard live read identically. */
+.ml-source {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, currentColor 35%, transparent);
+  opacity: 0.8;
+}
+
+.ml-station,
+.ml-heard {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-duration,
+.ml-date {
+  flex: 0 0 auto;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ml-date {
+  min-width: 5.5rem;
+  text-align: right;
+}
+
+.ml-player {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  background: var(--navbar-bg);
+  border-top: 1px solid var(--navbar-border);
+  box-shadow: 0 -4px 14px var(--shadow);
+  z-index: 40;
+}
+
+.ml-player__info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 0 1 18rem;
+}
+
+.ml-player__title {
+  font-size: 0.88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ml-player__artist {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ml-audio {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+}
+
+.ml-close {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+/* A remote has no pointer: focus must be visible on every row control. */
+.ml-artists {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.6rem;
+}
+
+.ml-artist-card,
+.ml-back {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  text-align: left;
+  padding: 0.7rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.ml-artist-card {
+  min-height: 12rem;
+  align-items: flex-start;
+}
+
+.ml-artist-card__cover,
+.ml-album__cover {
+  flex: 0 0 auto;
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+
+.ml-artist-card__cover--empty,
+.ml-album__cover--empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 1.8rem;
+}
+
+.ml-back {
+  width: auto;
+  margin-bottom: 0.5rem;
+}
+
+.ml-artist-card:focus-visible,
+.ml-back:focus-visible,
+.ml-close:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+.ml-artist-card__name {
+  font-weight: 600;
+}
+
+.ml-artist-card__meta,
+.ml-bio {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.ml-album {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.9rem 0 0.3rem;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.ml-album__cover {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+
+.ml-album__name {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.ml-album__count {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+}
+
+.ml-now {
+  display: flex;
+  gap: 1rem;
+  margin: 1rem 0 5rem;
+  padding: 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+}
+
+.ml-now__art {
+  flex: 0 0 9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ml-now__cover,
+.ml-now__artist {
+  width: 100%;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.ml-now__artist {
+  max-height: 6rem;
+}
+
+.ml-now__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ml-song-about__label {
+  display: block;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.7;
+  margin-bottom: 0.2rem;
+}
+.ml-song-about__btn {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.45rem;
+  padding: 0.35rem 0.75rem;
+  min-height: 2.25rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ml-song-about__btn:disabled { opacity: 0.6; cursor: progress; }
+.ml-lyrics {
+  max-height: 14rem;
+  overflow-y: auto;
+  margin-top: 0.6rem;
+}
+
+.ml-lyric {
+  margin: 0.15rem 0;
+  color: var(--text-secondary);
+}
+
+.ml-lyric--on {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ml-row:focus-within {
+  outline: 2px solid var(--link-color);
+  outline-offset: -2px;
+}

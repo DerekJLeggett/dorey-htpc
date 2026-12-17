@@ -1,0 +1,27 @@
+{
+  "/api": {
+    "target": "http://localhost:8081",
+    "secure": true,
+    "changeOrigin": true,
+    "logLevel": "debug"
+  },
+  "/ws-logs": {
+    "target": "http://localhost:8081",
+    "ws": true,
+    "secure": false,
+    "changeOrigin": true,
+    "logLevel": "debug"
+  },
+  "/ws-system": {
+    "target": "http://localhost:8081",
+    "ws": true,
+    "secure": false,
+    "changeOrigin": true,
+    "logLevel": "debug"
+  },
+  "/room": {
+    "target": "http://127.0.0.1:8791",
+    "ws": true,
+    "changeOrigin": true
+  }
+}

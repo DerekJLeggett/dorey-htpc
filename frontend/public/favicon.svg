@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0d1117"/>
+  <text x="256" y="248" font-family="DejaVu Sans, Arial, sans-serif" font-size="205"
+    font-weight="bold" fill="#ffffff" text-anchor="middle" dominant-baseline="central">TD</text>
+  <rect x="163" y="372" width="186" height="13" rx="6.5" fill="#1976d2"/>
+</svg>

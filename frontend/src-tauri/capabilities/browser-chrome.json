@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "browser-chrome",
+  "description": "The in-app browser's own bar (back/forward/reload/close). `webviews` targets the bar ALONE and `windows` is deliberately omitted: a capability naming the `browser` window would apply to every webview in it, handing the third-party page the app's commands. `browser-content` must never appear in any capability file — see in_app_browser.rs and its test.",
+  "webviews": ["browser-chrome"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,12 @@
+node_modules/
+.angular/
+dist/
+node/
+# Rust build artifacts (~25G) + Android gen — the web image never uses them;
+# shipping them makes `docker build ./frontend` transfer a 26G context.
+src-tauri/
+e2e-results/
+playwright-report/
+test-results/
+*.log
+.github/

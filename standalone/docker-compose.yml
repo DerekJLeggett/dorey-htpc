@@ -1,0 +1,66 @@
+# A two-container deploy: the page and its host, with Caddy in front for TLS.
+#
+#   SITE_ADDRESS=drive.example.com docker compose up -d --build
+#
+# Nothing is published from `drive` — only Caddy is reachable from outside, so
+# the host's plain-HTTP port never faces the internet. That is also what makes
+# the room work: the page is served over https, `/config.js` builds the socket
+# URL from the request's Host and X-Forwarded-Proto (which Caddy sets), and the
+# browser is therefore handed wss:// on the same origin.
+#
+# On a 512 MB-1 GB instance the Angular build in the Dockerfile can run out of
+# memory. Build the image somewhere roomier (or let CI publish it) and start with
+# `docker compose up -d`, which uses the image already present instead of
+# rebuilding.
+services:
+  drive:
+    build: .
+    image: drive:local
+    restart: unless-stopped
+    environment:
+      PORT: "8090"
+      HOST: 0.0.0.0
+      DRIVE_DIST: /app/dist/drive/browser
+      # From .env; empty is the documented "no traffic feed" case — the routes
+      # exist and say the feed is not configured.
+      AZ511_API_KEY: ${AZ511_API_KEY:-}
+      # The player record, on the volume below. Without the volume every
+      # `docker compose up` would start from an empty leaderboard.
+      DRIVE_STATS_FILE: /app/data/stats.json
+    volumes:
+      - drive_data:/app/data
+    healthcheck:
+      # `/health` answers ok:false when the build is missing, which is not healthy.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8090/health').then((r) => r.json()).then((b) => process.exit(b.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - drive
+    environment:
+      # A real domain gets automatic HTTPS. The default is a laptop smoke test
+      # with no certificate involved.
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
+  # Time in the room, points and laps, keyed by a hash of a player's cookie.
+  drive_data:

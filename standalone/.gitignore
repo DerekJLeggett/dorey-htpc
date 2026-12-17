@@ -1,0 +1,18 @@
+# Dependencies and build output. `drive/src/app` and `drive/src/styles*` are
+# VENDORED sources (`node sync.mjs`) and are committed on purpose: the point of
+# this project is that it builds without TheDorey's checkout beside it.
+node_modules/
+drive/dist/
+drive/.angular/
+*.log
+# The close-up guard's own pictures: it writes them beside the script, and they
+# are photographs of a build, not source. (CI uploads them as artifacts.)
+inspect-check*.png
+# The host's player record: runtime data, never source. (`node server.mjs`
+# writes here; a container writes to its volume instead.)
+host/data/
+# Compose reads this one, and it holds the AZ 511 key. The template travels.
+.env
+# The repo root ignores every `.env.*`, templates included; this one is the
+# documented copy-to-.env starting point, so it is re-included here.
+!.env.example

@@ -1,0 +1,428 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* The article list owns the whole pane, so the expanded card is WIDE:
+     the hero spans it and the text sits in a centered reading column
+     instead of a 500px strip beside an empty column. A rem measure (not
+     `ch`) keeps the header and the body on the SAME column — `ch` resolves
+     against each element's own font, so the sans-serif header would have
+     been narrower than the serif body. */
+  --reader-measure: min(100%, 48rem);
+  --card-pad-x: clamp(1rem, 2.2vw, 2.5rem);
+  --card-pad-y: clamp(0.9rem, 1.2vw, 1.2rem);
+  --card-gap: clamp(0.875rem, 1.6vw, 1.75rem);
+}
+
+.article-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: #f0f2f5;
+}
+.article-list::-webkit-scrollbar { width: 5px; }
+.article-list::-webkit-scrollbar-track { background: transparent; }
+.article-list::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+
+/* ── The feed's own AI summary ─────────────────────────── */
+/* Sits above the articles and reads as the pane's lede, not as one of them:
+   it is about the publication, while a card is about one story. */
+.feed-summary {
+  margin: var(--card-pad-y) var(--card-pad-x) 0;
+  padding: 1rem 1.15rem;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #dbe4f0;
+  box-shadow: 0 2px 10px rgba(25, 118, 210, 0.06);
+}
+.feed-summary--empty {
+  background: #f7f9fc;
+  border-style: dashed;
+  box-shadow: none;
+}
+.feed-summary__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.feed-summary__title {
+  margin: 0;
+  font-size: 1rem;
+  color: #10375c;
+}
+.feed-summary__meta {
+  font-size: 0.78rem;
+  color: #6b7280;
+}
+.feed-summary__action {
+  margin-left: auto;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #10375c;
+  background: #e8f1fb;
+  border: 1px solid #c9dcf1;
+  border-radius: 999px;
+  padding: 0.3rem 0.85rem;
+  cursor: pointer;
+}
+.feed-summary__action:hover:not(:disabled),
+.feed-summary__action:focus-visible {
+  background: #d6e7f8;
+  outline: none;
+}
+.feed-summary__action:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.feed-summary__text {
+  margin: 0.6rem 0 0;
+  line-height: 1.55;
+  color: #1f2937;
+  white-space: pre-wrap;
+}
+.feed-summary__hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.88rem;
+  color: #6b7280;
+}
+.feed-summary__by {
+  margin: 0.35rem 0 0;
+  font-size: 0.75rem;
+  color: #6b7280;
+}
+.feed-summary__error {
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+  color: #b3261e;
+}
+
+/* ── Article Card ─────────────────────────── */
+.article-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--card-gap);
+  width: 100%;
+  padding: var(--card-pad-y) var(--card-pad-x);
+  border: none;
+  background: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  border-bottom: 1px solid #e8edf3;
+  border-left: 3px solid transparent;
+  transition: background 0.15s;
+  box-sizing: border-box;
+}
+.article-card:hover { background: #f8faff; }
+.article-card.active {
+  background: #f0f1ff;
+  border-left-color: #6366f1;
+}
+
+.card-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+.meta-sep { color: #cbd5e1; }
+.meta-tag {
+  background: #ede9fe;
+  color: #5b21b6;
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.card-title {
+  /* Grows a little on wide panes instead of stretching to 150 chars. */
+  font-size: clamp(0.9rem, 0.22vw + 0.82rem, 1.08rem);
+  font-weight: 600;
+  color: #1e293b;
+  margin: 0;
+  line-height: 1.4;
+  /* Line length cap: on a 1500px pane the title/excerpt stay a readable
+     column and the thumbnail keeps its place at the right edge. */
+  max-width: 78ch;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.article-card.active .card-title { color: #3730a3; }
+
+.card-excerpt {
+  font-size: 0.81rem;
+  color: #64748b;
+  margin: 0;
+  line-height: 1.5;
+  max-width: 96ch;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.reading-time {
+  font-size: 0.71rem;
+  color: #a0aec0;
+  margin-top: 0.1rem;
+}
+
+.card-thumb {
+  /* Scales with the pane instead of staying a 68px chip. */
+  width: clamp(68px, 7vw, 132px);
+  aspect-ratio: 1 / 1;
+  height: auto;
+  flex-shrink: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e2e8f0;
+}
+.card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ── Skeleton ─────────────────────────────── */
+.article-skeleton {
+  padding: var(--card-pad-y) var(--card-pad-x);
+  border-bottom: 1px solid #e8edf3;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.skel {
+  height: 11px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #e8edf3 25%, #f3f6fa 50%, #e8edf3 75%);
+  background-size: 300% 100%;
+  animation: skel-shimmer 1.4s ease-in-out infinite;
+}
+.skel-title { height: 14px; }
+.skel-sm   { height: 9px; }
+.w-35 { width: 35%; }
+.w-50 { width: 50%; }
+.w-85 { width: 85%; }
+.w-90 { width: 90%; }
+@keyframes skel-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ── Empty / Error ────────────────────────── */
+.list-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 1rem;
+  color: #94a3b8;
+  gap: 0.4rem;
+  flex: 1;
+}
+.msg-icon { font-size: 2.25rem; margin-bottom: 0.25rem; }
+.list-message p { font-size: 0.875rem; margin: 0; color: #b0bac8; }
+
+.retry-btn {
+  margin-top: 0.75rem;
+  padding: 0.4rem 1.25rem;
+  background: #6366f1;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.875rem;
+  transition: background 0.15s;
+}
+.retry-btn:hover { background: #4f46e5; }
+
+/* ── In-place expandable article reading ──── */
+/* The card becomes a plain container when expandable: the toggle button
+   inside carries the click target so the expanded body (links, images)
+   stays selectable without re-triggering the toggle. */
+.article-card--expandable {
+  cursor: default;
+  display: block;
+  padding: 0;
+}
+.article-card__toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--card-gap);
+  width: 100%;
+  padding: var(--card-pad-y) var(--card-pad-x);
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  box-sizing: border-box;
+}
+.article-card--expandable:hover { background: #f8faff; }
+.article-card--expandable.expanded {
+  background: #ffffff;
+  border-left-color: #6366f1;
+  border-bottom-color: #dfe5ee;
+  box-shadow: 0 1px 0 #dfe5ee;
+  scroll-margin-top: 1rem;
+}
+.article-card--expandable.expanded .article-card__toggle:hover { background: transparent; }
+.article-card--expandable.expanded .article-card__toggle { padding-bottom: 0.45rem; }
+
+/* The hero repeats the thumbnail — show the image once, big. */
+.article-card--expandable.expanded .card-thumb { display: none; }
+/* Header text sits on the same reading measure as the body below it. */
+.article-card--expandable.expanded .card-main {
+  width: 100%;
+  max-width: var(--reader-measure);
+  margin-inline: auto;
+  gap: 0.35rem;
+}
+.article-card--expandable.expanded .card-title,
+.article-card--expandable.expanded .card-excerpt {
+  max-width: none;
+  -webkit-line-clamp: unset;
+  display: block;
+  overflow: visible;
+}
+.article-card--expandable.expanded .card-title {
+  font-size: clamp(1.15rem, 0.5vw + 1rem, 1.5rem);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.article-card__full {
+  padding: 0 var(--card-pad-x) 1.4rem;
+}
+
+/* Full-bleed hero: the image uses the whole card width on wide panes and
+   is capped by viewport height so a tall photo can't swallow the reader. */
+.article-card__hero {
+  margin: 0 calc(var(--card-pad-x) * -1) 1.1rem;
+  background: #eef1f6;
+}
+.article-card__hero img {
+  width: 100%;
+  max-height: min(52vh, 620px);
+  object-fit: cover;
+  border-radius: 0;
+  border: none;
+  display: block;
+}
+
+/* ── Article body typography ───────────────── */
+/* Lives HERE, not in the parent stylesheet: Angular's emulated styles are
+   scoped per component, so the parent's reader rules never reached this
+   innerHTML body (paragraphs, links and blockquotes rendered unstyled). */
+.article-card__body {
+  max-width: var(--reader-measure);
+  margin: 0 auto;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(0.98rem, 0.22vw + 0.9rem, 1.08rem);
+  line-height: 1.75;
+  color: #334155;
+  overflow-wrap: break-word;
+}
+.article-card__body p { margin: 0 0 1.1em; }
+.article-card__body a { color: #4f46e5; text-decoration: underline; text-underline-offset: 2px; }
+.article-card__body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 1.1em auto;
+  display: block;
+}
+.article-card__body figure { margin: 1.25em 0; }
+.article-card__body figure img { margin: 0 auto; }
+.article-card__body h1,
+.article-card__body h2,
+.article-card__body h3,
+.article-card__body h4 {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', sans-serif;
+  color: #0f172a;
+  margin: 1.4em 0 0.55em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.article-card__body h1 { font-size: 1.35em; }
+.article-card__body h2 { font-size: 1.25em; }
+.article-card__body h3 { font-size: 1.12em; }
+.article-card__body ul,
+.article-card__body ol { margin: 0 0 1.1em; padding-left: 1.4em; }
+.article-card__body li { margin-bottom: 0.35em; }
+.article-card__body blockquote {
+  border-left: 3px solid #6366f1;
+  margin: 1.25em 0;
+  padding: 0.5em 1.1em;
+  background: #f8f7ff;
+  color: #475569;
+  border-radius: 0 6px 6px 0;
+}
+.article-card__body pre {
+  background: #1e293b;
+  color: #e2e8f0;
+  padding: 1em;
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: 0.85em;
+  line-height: 1.55;
+}
+.article-card__body code {
+  font-family: ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.9em;
+}
+.article-card__body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.1em 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 0.92em;
+}
+.article-card__body th,
+.article-card__body td {
+  border: 1px solid #e2e8f0;
+  padding: 0.4em 0.65em;
+  text-align: left;
+}
+.article-card__body th { background: #f8fafc; font-weight: 600; }
+.article-card__body iframe,
+.article-card__body video { max-width: 100%; border-radius: 8px; }
+
+.article-card__footer {
+  max-width: var(--reader-measure);
+  margin: 1.6rem auto 0;
+  padding-top: 1rem;
+  border-top: 1px solid #e8edf3;
+}
+.original-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #6366f1;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 0.5rem 1rem;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  border-radius: 8px;
+  transition: background 0.15s, border-color 0.15s;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+.original-link:hover,
+.original-link:focus-visible { background: rgba(99, 102, 241, 0.06); border-color: #6366f1; }

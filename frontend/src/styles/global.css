@@ -1,0 +1,139 @@
+/* Global Styles for TheDorey.com */
+:root {
+  --primary-color: #1976d2;
+  --secondary-color: #a259ff;
+  --accent-color: #ff9800;
+  --background-color: #f5f5f5;
+  --surface-color: #fff;
+  --text-color: #222;
+  --border-radius: 8px;
+  --transition: 0.2s;
+  --tag-color: #888;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background: var(--background-color);
+  color: var(--text-color);
+  min-height: 100vh;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+  font-size: 1rem;
+  border-radius: var(--border-radius);
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: var(--primary-color);
+  color: #fff;
+  padding: 0.5em 1.5em;
+  font-weight: 500;
+  box-shadow: 0 2px 8px #0002;
+}
+
+button:hover, button:focus-visible {
+  background: var(--secondary-color);
+}
+
+input, select, textarea {
+  border: 1.5px solid #e0e0e0;
+  padding: 0.5em 1em;
+  background: var(--surface-color);
+  color: var(--text-color);
+}
+
+input:focus, select:focus, textarea:focus {
+  border-color: var(--primary-color);
+  outline: none;
+}
+
+a {
+  color: var(--primary-color);
+  text-decoration: none;
+  transition: color var(--transition);
+}
+
+a:hover, a:focus {
+  color: var(--secondary-color);
+  text-decoration: underline;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  background: #eee;
+}
+::-webkit-scrollbar-thumb {
+  background: #ccc;
+  border-radius: 8px;
+}
+
+/* Utility classes */
+.text-center { text-align: center; }
+.flex { display: flex; }
+.flex-center { display: flex; align-items: center; justify-content: center; }
+.rounded { border-radius: var(--border-radius); }
+.shadow { box-shadow: 0 2px 8px #0002; }
+
+/* Tag pill button (shared) */
+.tag-pill-btn {
+  display: inline-block;
+  border: none;
+  outline: none;
+  background: var(--tag-color, #888);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 500;
+  border-radius: 999px;
+  padding: 0.35em 1em;
+  margin: 0 0.1em 0.2em 0;
+  cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s, color 0.2s;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  opacity: 0.85;
+}
+.tag-pill-btn.selected,
+.tag-pill-btn:focus-visible {
+  background: #222;
+  color: #fff;
+  opacity: 1;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.10);
+}
+.tag-pill-btn:hover:not(.selected) {
+  opacity: 1;
+  filter: brightness(1.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background-color: #181818;
+    --surface-color: #232323;
+    --text-color: #e0e0e0;
+    --primary-color: #90caf9;
+    --secondary-color: #b388ff;
+    --accent-color: #ffb74d;
+    --tag-color: #bbb;
+  }
+  html, body {
+    background: var(--background-color);
+    color: var(--text-color);
+  }
+  input, select, textarea {
+    background: var(--surface-color);
+    color: var(--text-color);
+    border-color: #444;
+  }
+  button {
+    background: var(--primary-color);
+    color: #222;
+  }
+  button:hover, button:focus-visible {
+    background: var(--secondary-color);
+    color: #222;
+  }
+}

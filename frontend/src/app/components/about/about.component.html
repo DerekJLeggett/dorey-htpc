@@ -1,0 +1,3020 @@
+<div class="about-page">
+  <nav class="about-tabs" role="tablist" aria-label="About and settings sections">
+    @for (t of tabs; track t.id) {
+      <button type="button" role="tab" class="about-tab-btn"
+        [class.active]="activeTab() === t.id"
+        [attr.aria-selected]="activeTab() === t.id"
+        [attr.tabindex]="activeTab() === t.id ? 0 : -1"
+        (click)="selectTab(t.id)">
+        {{ t.label }}
+      </button>
+    }
+  </nav>
+@if (activeTab() === 'about') {
+  <section class="about-tab-panel" role="tabpanel" aria-label="About">
+  <section class="about-hero">
+    <p class="about-eyebrow">Welcome</p>
+    <h1>How This Project Works</h1>
+    <p class="about-lead">
+      There are two ways to use TheDorey: in a <strong>web browser</strong>, which records and
+      plays media with the browser's own capabilities, or as the <strong>desktop app</strong>,
+      whose native shell handles all media calls — recording, playback and your library.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="https://thedorey.com" target="_blank" rel="noopener noreferrer">
+        Visit thedorey.com
+      </a>
+      <a class="btn btn-secondary" href="http://localhost:8081" target="_blank" rel="noopener noreferrer">
+        Open Local Site
+      </a>
+      @if (!bridge.isNative) {
+      <a class="btn btn-secondary" data-desktop-deb [href]="desktopDebUrl" download>
+        Download for Linux (.deb)
+      </a>
+      <a class="btn btn-secondary" data-desktop-deb-arm64 [href]="desktopDebArm64Url" download>
+        Download for Raspberry Pi (.deb)
+      </a>
+      <a class="btn btn-secondary" data-desktop-windows [href]="desktopWindowsUrl" download>
+        Download for Windows (.exe)
+      </a>
+      }
+    </div>
+  </section>
+  <!-- A release can ship an MCP tool the stored allowlist withholds, and nothing
+       else on this page would ever say so: the panel's hint lives behind a
+       button nobody presses when the assistant already works. -->
+  @if (mcpAllowlistLine(); as line) {
+  <p class="section-help storage-info" data-mcp-allowlist>
+    {{ line }}
+    <button type="button" class="rb-ctrl-btn" (click)="grantMcpMissingTools()"
+      [disabled]="mcpAllowlistBusy()">
+      {{ mcpAllowlistBusy() ? 'Granting…' : 'Grant them here' }}
+    </button>
+  </p>
+  }
+  @if (mcpAllowlistNotice(); as note) {
+  <p class="section-help storage-info" data-mcp-allowlist-note>{{ note }}</p>
+  }
+  @if (updatesSupported()) {
+  <section class="about-card" data-updates-card>
+    <h2>Updates</h2>
+    @switch (updatePhase()) {
+      @case ('idle') {
+        <p class="section-help">Automatic updates are on — TheDorey checks for a new version shortly after launch.</p>
+      }
+      @case ('checking') {
+        <p class="section-help" role="status">Checking for updates…</p>
+      }
+      @case ('available') {
+        <p class="section-help">
+          <strong>Update {{ updateVersion() }} is available.</strong>
+          @if (updateNotes(); as notes) { {{ notes }} }
+        </p>
+        <button type="button" class="btn btn-primary" (click)="installUpdate()">Install update now</button>
+        @if (!isLinuxShell) {
+        <p class="section-help">The app restarts into the new version when the download finishes.</p>
+        }
+      }
+      @case ('downloading') {
+        <p class="section-help" role="status">Downloading update… @if (updatePercent(); as pct) { {{ pct }}% }</p>
+      }
+      @case ('ready') {
+        <p class="section-help"><strong>Update {{ updateVersion() }} installed.</strong> Restart TheDorey to finish.</p>
+        <button type="button" class="btn btn-primary" (click)="relaunchAfterUpdate()">Restart now</button>
+      }
+      @case ('error') {
+        <p class="section-help storage-error">Update check failed: {{ updateMessage() }}</p>
+      }
+    }
+    <p class="section-help">
+      <button type="button" class="btn btn-secondary" (click)="checkForUpdates()" [disabled]="appUpdates.busy()">Check for updates</button>
+    </p>
+    @if (updatePhase() === 'available' && isLinuxShell) {
+    <p class="section-help">
+      <a class="btn btn-secondary" [href]="desktopDebUrl" download>Download {{ updateVersion() }} (.deb)</a>
+      <span> — then run: <code>sudo dpkg -i thedorey-desktop-amd64.deb</code> and restart TheDorey:
+        dpkg replaces the file on disk, not the app that is running (a window restored
+        from the old binary keeps answering with it).</span>
+    </p>
+    }
+  </section>
+  }
+  <section class="about-card">
+    <h2>Two Ways To Use TheDorey</h2>
+    <div class="steps-grid">
+      <article class="step-card">
+        <h3>Web browser</h3>
+        <p>Recordings capture into this browser's private storage and playback streams straight from
+          the source. Subscriptions, favorites and preferences live in the browser.</p>
+      </article>
+      <article class="step-card">
+        <h3>Desktop app</h3>
+        <p>Everything the browser does, plus tray/launch-on-login and direct control of local
+          hardware (OTA TV/radio tuners). Media is fetched through the shell so CORS never blocks
+          playback.</p>
+      </article>
+      <article class="step-card">
+        <h3>Try Features</h3>
+        <p>Open IPTV, Radio, Podcasts, and RSS to verify playback and feed connectivity in either mode.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="about-card">
+    <h2>System Overview</h2>
+    <p>
+      Catalog data (guides, podcasts, radio, feeds) comes from the public API. Media handling is
+      local: the browser's recording stack in the PWA, the native shell in the desktop app.
+    </p>
+    <div class="roles-grid">
+      <article class="role-card">
+        <h3>UI</h3>
+        <p>Discovery, browsing, scheduling, and playback controls — same app in both modes.</p>
+      </article>
+      <article class="role-card">
+        <h3>Browser engine</h3>
+        <p>WebCodecs/MediaRecorder capture into private storage; local subscriptions and favorites —
+          the one recording engine everywhere.</p>
+      </article>
+      <article class="role-card">
+        <h3>Native shell</h3>
+        <p>Tuner control for OTA TV/radio (publishes live streams the UI plays), tray, autostart,
+          and CORS-free media fetching.</p>
+      </article>
+      <article class="role-card">
+        <h3>Public API</h3>
+        <p>Read-only catalog and metadata endpoints powering the web experience.</p>
+      </article>
+    </div>
+
+    <div class="diagram-wrap">
+      <img src="/assets/architecture-diagram.svg" alt="Architecture Diagram" />
+    </div>
+
+    <details class="text-diagram">
+      <summary>Show high-contrast text diagram</summary>
+      <pre>
+┌──────────────┐    ┌──────────────┐    ┌─────────────┐
+│ FeedCollector│ ─► │    MySQL     │ ◄─ │ Backend API │
+└──────────────┘    └──────────────┘    └──────┬──────┘
+                                                │
+┌──────────────────────────────┐         ┌──────▼──────────┐
+│   UI (browser or desktop)    │         │  Public catalog │
+│  playback + recording local  │         │   thedorey.com  │
+└──────────────────────────────┘         └─────────────────┘
+      </pre>
+    </details>
+  </section>
+  </section>
+}
+@if (activeTab() === 'connection') {
+  <section class="about-tab-panel" role="tabpanel" aria-label="Connection &amp; Storage">
+  @if (bridge.isNative) {
+  <section class="about-card" aria-labelledby="server-url-title">
+    <h2 id="server-url-title">Server URL (desktop app)</h2>
+    <p class="section-help">
+      Where this app reaches the thedorey stack — the host running the Apache
+      gateway (e.g. <code>http://media-box</code>). Catalog requests to <code>/api</code>
+      go here over the LAN. Leave empty to use the published public API instead.
+    </p>
+    <div class="url-editor-row">
+      <label class="url-label" for="server-url">Server URL</label>
+      @if (!editingServerUrl()) {
+      <div class="url-value-wrap">
+        <code class="url-value">{{ serverUrlDisplay() }}</code>
+        <button class="btn btn-secondary" (click)="startEditServerUrl()">Edit</button>
+      </div>
+      } @else {
+      <div class="url-value-wrap">
+        <input id="server-url" type="text" [value]="serverUrl()" #serverUrlInput class="url-input" />
+        <button class="btn btn-primary" (click)="setServerUrl(serverUrlInput.value)">Save</button>
+      </div>
+      }
+    </div>
+    @if (serverUrlNotice(); as notice) {
+    <p class="section-help storage-error">{{ notice }}</p>
+    }
+    <p class="default-hint">Default: none (uses the published public API)</p>
+  </section>
+  }
+  @if (bridge.isDesktop) {
+  <section class="about-card" aria-labelledby="desktop-title">
+    <h2 id="desktop-title">Desktop App</h2>
+
+    <div class="status-line">
+      <span class="status-label">ffmpeg</span>
+      @if (ffmpeg(); as tools) {
+      @if (tools.ffmpeg) {
+      <span class="status-pill status-ok" [title]="tools.ffmpeg">Available</span>
+      } @else {
+      <span class="status-pill status-fail">Not found</span>
+      }
+      } @else {
+      <span class="status-pill status-checking">Checking…</span>
+      }
+    </div>
+    <div class="status-line">
+      <span class="status-label">ffprobe</span>
+      @if (ffmpeg(); as tools) {
+      @if (tools.ffprobe) {
+      <span class="status-pill status-ok" [title]="tools.ffprobe">Available</span>
+      } @else {
+      <span class="status-pill status-fail">Not found</span>
+      }
+      } @else {
+      <span class="status-pill status-checking">Checking…</span>
+      }
+    </div>
+    @if (ffmpeg(); as tools) {
+    @if (!tools.ffmpeg || !tools.ffprobe) {
+    <p class="section-help storage-error">
+      Install ffmpeg (e.g. <code>sudo apt install ffmpeg</code>) to enable
+      recording post-processing.
+    </p>
+    }
+    }
+
+    <div class="status-line">
+      <span class="status-label">Speech-to-text (radio captions + song ID)</span>
+      @if (stt(); as sttState) {
+      @if (sttState.whisperOk) {
+      <span class="status-pill status-ok" [title]="sttState.interpreter ?? ''">Available</span>
+      } @else if (sttState.remote?.ready) {
+      <span class="status-pill status-ok" [title]="sttState.remote?.url ?? ''">Available — host</span>
+      } @else if (sttState.remote) {
+      <span class="status-pill status-fail" [title]="sttState.remote?.error ?? ''">Host unreachable</span>
+      } @else if (sttState.pythonOk) {
+      <span class="status-pill status-checking">Python found — whisper missing</span>
+      } @else {
+      <span class="status-pill status-fail">No Python</span>
+      }
+      } @else {
+      <span class="status-pill status-checking">Checking…</span>
+      }
+    </div>
+    @if (stt(); as sttState) {
+    @if (sttState.whisperOk) {
+    <p class="section-help">
+      faster-whisper captions the radio sessions (live + recordings) and feeds
+      song identification.
+    </p>
+    } @else if (isWindowsShell) {
+    @if (sttState.installPhase === 'failed' && sttState.installError) {
+    <p class="section-help storage-error">Whisper install: {{ sttState.installError }}</p>
+    }
+    <div class="stt-install-row">
+      <button class="btn btn-secondary" type="button" (click)="installSttWhisper()"
+        [disabled]="sttBusy() || sttState.installPhase === 'running'">
+        @if (sttBusy() || sttState.installPhase === 'running') {
+          Installing faster-whisper…
+        } @else {
+          Install faster-whisper (creates a Python venv)
+        }
+      </button>
+      <p class="section-help">
+        Runs <code>python -m venv {{ sttState.venv }}</code> then
+        <code>pip install faster-whisper</code> (a few hundred MB from PyPI).
+        Needs Python on this machine (3.9+, winget <code>Python.Python.3.12</code> works).
+        Diagnostics: <code>%TEMP%\thedorey-stt-install.log</code>. After it
+        lands, radio captions and song identification start working — no
+        restart required. Transcription runs on the GPU (CUDA float16, ~3x
+        faster here) when the machine can, else CPU int8; pin it with
+        <code>THEDOREY_STT_DEVICE=cpu</code> and swap the checkpoint with
+        <code>THEDOREY_STT_MODEL</code>.
+      </p>
+    </div>
+    } @else {
+    <p class="section-help">
+      Captions need Python with faster-whisper — the shell prefers
+      <code>{{ sttState.venv }}</code> when it exists.
+    </p>
+    }
+    }
+
+    <!-- Speech-to-text host: batch transcription (recordings, podcast
+         episodes) and live radio captions (bound by the 10 s tick, with a
+         local fallback) can run on a GPU box instead of this machine's CPU.
+         The voice assistant stays local by design. -->
+    @if (stt(); as sttState) {
+    <div class="status-line" aria-label="Speech-to-text host">
+      <span class="status-label">Speech-to-text host</span>
+      <input class="url-input" type="text" style="flex:1 1 16rem;min-width:9rem;max-width:22rem;"
+        aria-label="Speech-to-text host URL" placeholder="http://gpu-box:8021 (empty = this machine)"
+        [value]="sttHostDraft()" (input)="onSttHostInput($any($event.target).value)"
+        (keydown.enter)="saveSttHost()" />
+      <button type="button" class="rb-ctrl-btn" [disabled]="sttHostBusy()"
+        (click)="saveSttHost()">
+        {{ sttHostBusy() ? 'Checking…' : 'Save' }}
+      </button>
+      @if (sttHost()?.preferred) {
+      <button type="button" class="rb-ctrl-btn" [disabled]="sttHostBusy()"
+        title="Go back to THEDOREY_STT_URL, or this machine"
+        (click)="resetSttHost()">Reset</button>
+      }
+    </div>
+    <p class="section-help">
+      @if (sttState.remote; as remote) {
+      @if (remote.ready) {
+      Recordings and podcast episodes transcribe on <code>{{ remote.url }}</code>@if (remote.model) {
+      ({{ remote.model }}@if (remote.device) {, {{ remote.device }}}) }.
+      } @else {
+      <span class="storage-error">No answer from <code>{{ remote.url }}</code>@if (remote.error) {
+      — {{ remote.error }}}.</span>
+      Transcription falls back to this machine while the host is down.
+      }
+      } @else {
+      Recordings and podcast episodes transcribe on this machine.
+      }
+      A GPU box runs <code>scripts/stt-server.py</code> (faster-whisper behind an
+      OpenAI-compatible API); leave the field empty for local faster-whisper.
+      Live radio captions use the host too when each 10 s window comes back in
+      time (a slower round trip falls back to this machine); the voice
+      assistant always stays local.
+    </p>
+    @if (sttHostNotice(); as notice) {
+    <p class="section-help">{{ notice }}</p>
+    }
+    }
+
+    <div class="status-line">
+      <span class="status-label">Local AI (Ollama)</span>
+      @if (ollama(); as o) {
+      @if (o.reachable && o.modelInstalled) {
+      <span class="status-pill status-ok" [title]="o.url">Ready — {{ o.model }}</span>
+      } @else if (o.reachable) {
+      <span class="status-pill status-checking">Running — model {{ o.model }} not pulled</span>
+      } @else {
+      <span class="status-pill status-fail" [title]="o.error ?? ''">Not running</span>
+      }
+      } @else {
+      <span class="status-pill status-checking">Checking…</span>
+      }
+    </div>
+    <!-- Ollama host: a headless box can use another machine's GPU server
+         (start Ollama there with OLLAMA_HOST=0.0.0.0). The shell persists the
+         choice, so every AI task follows it after a restart. -->
+    <div class="status-line" aria-label="Ollama host">
+      <span class="status-label">Ollama host</span>
+      <input class="url-input" type="text" style="flex:1 1 16rem;min-width:9rem;max-width:22rem;"
+        aria-label="Ollama host URL" placeholder="http://127.0.0.1:11434"
+        [value]="ollamaHostDraft()" (input)="onOllamaHostInput($any($event.target).value)"
+        (keydown.enter)="saveOllamaHost()" />
+      <button type="button" class="rb-ctrl-btn" [disabled]="ollamaHostBusy()"
+        (click)="saveOllamaHost()">
+        {{ ollamaHostBusy() ? 'Checking…' : 'Save' }}
+      </button>
+      @if (ollamaHost()?.preferred) {
+      <button type="button" class="rb-ctrl-btn" [disabled]="ollamaHostBusy()"
+        title="Go back to THEDOREY_OLLAMA_URL, or the built-in 127.0.0.1"
+        (click)="resetOllamaHost()">Reset</button>
+      }
+    </div>
+    @if (ollamaHost(); as endpoint) {
+    <p class="section-help">
+      Requests go to <code>{{ endpoint.url }}</code>.
+      @if (endpoint.preferred) { Chosen here. }
+      @else if (endpoint.envUrl) { From <code>THEDOREY_OLLAMA_URL</code>. }
+      @else { The built-in default. }
+      To use Ollama on another machine, start it there with
+      <code>OLLAMA_HOST=0.0.0.0</code> and enter
+      <code>http://&lt;that-machine&gt;:11434</code>.
+    </p>
+    }
+    @if (ollamaHostNotice(); as notice) {
+    <p class="section-help">{{ notice }}</p>
+    }
+    <!-- A second Ollama used once when the first cannot answer a socket at
+         all: a sleeping desktop or a stopped server otherwise costs every AI
+         pipeline its whole budget before the outage is reported. -->
+    <div class="status-line" aria-label="Fallback Ollama host">
+      <span class="status-label">Fallback host</span>
+      <input class="url-input" type="text" style="flex:1 1 16rem;min-width:9rem;max-width:22rem;"
+        aria-label="Fallback Ollama host URL" placeholder="(none)"
+        [value]="ollamaFallbackDraft()" (input)="onOllamaFallbackInput($any($event.target).value)"
+        (keydown.enter)="saveOllamaFallback()" />
+      <button type="button" class="rb-ctrl-btn" [disabled]="ollamaFallbackBusy()"
+        (click)="saveOllamaFallback()">
+        {{ ollamaFallbackBusy() ? 'Saving…' : 'Save' }}
+      </button>
+    </div>
+    <p class="section-help">
+      Used once, and only when the host above does not answer at all (a machine
+      that is asleep, a server that is stopped). A slow model is not a dead one,
+      so a timeout never falls back.
+    </p>
+    <!-- Who else is using this machine's Ollama. Ollama answers one request
+         per model, so a device streaming turns to this box makes the app's own
+         analyses wait — the GPU reads busy while nothing is indexed. -->
+    @if (ollamaLan(); as lan) {
+    @if (lan.local) {
+    <div class="status-line" aria-label="Shared AI host">
+      <label class="status-label" style="display:inline-flex;align-items:center;gap:.4rem;">
+        <input type="checkbox" [checked]="lan.shared"
+          (change)="toggleSharedHost($any($event.target).checked)" />
+        Shared AI host
+      </label>
+      <span class="section-help">Other devices may use this machine's Ollama and its GPU.</span>
+    </div>
+    }
+    }
+    @if (ollamaLanLine(); as line) {
+    <p class="section-help">{{ line }}</p>
+    }
+
+    @if (ollama(); as o) {
+    @if (!o.reachable) {
+    <p class="section-help">
+      Start Ollama (<code>{{ o.url }}</code>) to enable live caption summaries.
+      The host above can point at another machine; <code>THEDOREY_OLLAMA_URL</code>
+      is the deployment override.
+    </p>
+    } @else if (!o.modelInstalled) {
+    <p class="section-help">
+      Run <code>ollama pull {{ o.model }}</code>, or pick a model below.
+    </p>
+    }
+    @if (o.reachable) {
+    <!-- One app-wide model, persisted by the shell; every AI task follows it. -->
+    <div class="status-line" aria-label="AI model in use">
+      <span class="status-label">AI model</span>
+      <select class="rb-ctrl-btn" aria-label="AI model in use"
+        [value]="ollamaModel()?.preferred ?? ''"
+        [disabled]="!!ollamaModelBusy()"
+        (change)="setOllamaModel($any($event.target).value)">
+        <option value="">Automatic — best model per task (fallback: {{ ollamaModel()?.model ?? o.model }})</option>
+        @for (model of ollamaModelOptions(); track model) {
+        <option [value]="model">{{ model }}</option>
+        }
+      </select>
+      @if (ollamaModelBusy(); as busy) {
+      <span class="status-pill status-checking">Downloading {{ busy }}…</span>
+      }
+    </div>
+    <!-- One press to stop the model churn: a per-task pin outlives the picker,
+         and every job left on another model is another whole model load. -->
+    @if (ollamaModel()?.preferred; as chosen) {
+    <p class="section-help">
+      <button type="button" class="rb-ctrl-btn" [disabled]="!!ollamaModelBusy()"
+        (click)="unifyModels()">Use {{ chosen }} for every task it can serve</button>
+    </p>
+    }
+    <!-- One model per KIND of work. Live captions, summaries, chapters and
+         tool chat are all text jobs on the same chat context, so they share a
+         choice; a thumbnail needs an image model and semantic search an
+         embedding model, which no text model can do. -->
+    @if (routingGroups().length) {
+    <div class="model-routing" aria-label="Model per AI task">
+      @for (group of routingGroups(); track group.key) {
+      <div class="status-line">
+        <span class="status-label">{{ group.label }}</span>
+        <select class="rb-ctrl-btn" [attr.aria-label]="group.label + ' model'"
+          [value]="group.pinned ?? ''"
+          [disabled]="!!ollamaModelBusy()"
+          (change)="setRoutingGroupModel(group, $any($event.target).value)">
+          <option value="">{{ routingGroupDefault(group) }}</option>
+          @for (model of ollamaModelOptions(); track model) {
+          <option [value]="model">{{ model }}</option>
+          }
+        </select>
+        @if (routingGroupPinIgnored(group)) {
+        <span class="status-pill status-fail"
+          [title]="group.pinned + ' cannot run every job here on this machine, so the shell picks a model of its own for each job.'">
+          pin unused
+        </span>
+        }
+        @if (routingGroupLoadHint(group); as load) {
+        <span class="section-help">{{ load }}</span>
+        }
+        @if (routingGroupPinCost(group); as cost) {
+        <span class="section-help">{{ cost }}</span>
+        }
+      </div>
+      @if (routingGroupFallbacks(group); as fallback) {
+      <p class="section-help" data-routing-fallback>{{ fallback }}</p>
+      }
+      }
+    </div>
+    }
+    @if (ollamaPulling().length) {
+    <p class="section-help">Downloading in the background: {{ ollamaPulling().join(', ') }}</p>
+    }
+    @if (ollamaNotice(); as notice) {
+    <p class="section-help">{{ notice }}</p>
+    }
+    }
+    }
+
+    <!-- The grocery history: the background deal pass's own record, and the one
+         press that gets the history OFF this box. A headless box has no grocery
+         page anyone opens, and this is where its operator already lives. -->
+    @if (groceryWatch(); as watch) {
+    <div class="status-line">
+      <span class="status-label">Grocery deal watch</span>
+      <span class="status-pill" [class.status-ok]="watch.enabled">
+        {{ groceryPill(watch) }}
+      </span>
+    </div>
+    <p class="section-help storage-info" data-grocery-watch>{{ groceryLine(watch) }}</p>
+    <button type="button" class="rb-ctrl-btn" (click)="exportGrocery()"
+      [disabled]="groceryExporting()" data-grocery-export-btn>
+      {{ groceryExporting() ? 'Writing…' : 'Export the grocery history to a file' }}
+    </button>
+    @if (groceryExportNote(); as note) {
+    <p class="section-help storage-info" data-grocery-export>{{ note }}</p>
+    }
+    }
+
+    <!-- What the entity worker may read. One model turn per article and per
+         transcribed episode, so a noisy RSS library can be turned off without
+         losing the dossiers already built. Off stops NEW analysis of that
+         kind; nothing is deleted, and the backfill for it pauses too. -->
+    <div class="url-editor-row">
+      <div class="status-line">
+        <span class="status-label">Knowledge graph</span>
+        @if (entityKindsEnvOff()) {
+        <span class="status-pill status-fail"
+          title="THEDOREY_ENTITIES=0 is set for this install, so the worker never starts.">
+          Disabled by THEDOREY_ENTITIES
+        </span>
+        } @else if (entityKinds()['article'] === false && entityKinds()['episode'] === false) {
+        <span class="status-pill status-fail">Off — nothing is analysed</span>
+        } @else {
+        <span class="status-pill status-ok">{{ entityKindsLabel() }}</span>
+        }
+      </div>
+      <label class="section-help">
+        <input type="checkbox" [checked]="entityKinds()['article'] !== false"
+          [disabled]="entityKindsBusy() || entityKindsEnvOff()"
+          (change)="setEntityKind('article', $any($event.target).checked)" />
+        RSS articles
+      </label>
+      <label class="section-help">
+        <input type="checkbox" [checked]="entityKinds()['episode'] !== false"
+          [disabled]="entityKindsBusy() || entityKindsEnvOff()"
+          (change)="setEntityKind('episode', $any($event.target).checked)" />
+        Podcast episodes
+      </label>
+      <p class="default-hint">
+        The entities page, the home briefing, outlet bias and fact-checks are
+        built from this. Turning a kind off stops analysing new material of
+        that kind; names, quotes and categories already extracted stay.
+      </p>
+      @if (entityQuotesLine(); as line) {
+      <p class="section-help storage-info">{{ line }}</p>
+      }
+      @if (entityAnalysisLine(); as line) {
+      <p class="section-help storage-info">{{ line }}</p>
+      }
+      @if (entityThroughputLine(); as line) {
+      <p class="section-help storage-info">{{ line }}</p>
+      }
+      @if (entityTrendLine(); as line) {
+      <p class="section-help storage-info">{{ line }}</p>
+      }
+      @if (entityBacklogLine(); as line) {
+      <p class="section-help storage-info">{{ line }}</p>
+      }
+      @if (entityKindsNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+      <!-- The starved notice is once a day, so a box that never rang cannot be
+           told apart from one with nothing to say. This clears the stamp on
+           purpose and reports the queue it found: the only way to see the
+           notice twice without waiting for midnight. -->
+      <button type="button" class="rb-ctrl-btn" (click)="resetEntityStall()"
+        [disabled]="entityStallBusy()">
+        {{ entityStallBusy() ? 'Clearing…' : 'Clear stall notice stamp' }}
+      </button>
+      @if (entityStallNotice(); as notice) {
+      <p class="section-help storage-info" data-stall-notice>{{ notice }}</p>
+      }
+    </div>
+
+    <!-- Ollama crash history: the last failed model loads, straight from
+         Ollama's own server log, so a dead AI action is diagnosable without
+         anyone hunting server.log by hand. -->
+    <div class="media-health">
+      <button type="button" class="rb-ctrl-btn" (click)="toggleOllamaCrashes()"
+        [attr.aria-expanded]="ollamaCrashesOpen()">
+        {{ ollamaCrashesOpen() ? '▾' : '▸' }} Recent Ollama crashes
+        @if (ollamaCrashes().length) {
+        <span class="status-pill status-fail">{{ ollamaCrashes().length }}</span>
+        }
+      </button>
+      @if (ollamaCrashesOpen()) {
+        @if (ollamaCrashes().length === 0) {
+        <p class="section-help">No failed model loads in Ollama's log.</p>
+        } @else {
+        @for (c of ollamaCrashes(); track c.at + c.model) {
+        <div class="status-line">
+          <span class="status-label">{{ c.at || 'unknown time' }}</span>
+          <span class="status-pill" [class.status-fail]="c.flashAttention">{{ c.model }}</span>
+          <span class="section-help">{{ c.reason }}</span>
+        </div>
+        }
+        @if (ollamaCrashes()[0].flashAttention) {
+        <p class="section-help">
+          That is the CUDA flash-attention crash: quit Ollama, set
+          <code>OLLAMA_FLASH_ATTENTION=0</code>, then start it again.
+        </p>
+        }
+        }
+      }
+    </div>
+
+    <!-- Voice assistant: wake word gate + the synthesiser voice answers use.
+         Desktop only — both settings describe this machine's shell. -->
+    @if (bridge.isDesktop) {
+    <div class="status-line">
+      <span class="status-label">Voice assistant</span>
+      <span class="status-pill" [class.status-ok]="voiceControl.wakeWordEnabled()">
+        {{ voiceControl.wakeWordEnabled() ? 'Wakes on “Hey Dorey”' : 'Always listening' }}
+      </span>
+    </div>
+    <label class="section-help">
+      <input type="checkbox" [checked]="voiceControl.wakeWordEnabled()"
+        (change)="setWakeWord($any($event.target).checked)" />
+      Require “Hey Dorey” before acting (on-box listening)
+    </label>
+    <div class="status-line">
+      <span class="status-label">Microphone</span>
+      <span class="status-pill" [class.status-ok]="voiceControl.micPermission() === 'granted'">
+        {{ micPermissionLabel() }}
+      </span>
+    </div>
+    @if (micPermissionHint()) {
+    <p class="section-help">{{ micPermissionHint() }}</p>
+    }
+    <!-- How fast answers and the narrated briefings are read. A machine
+         preference (pref `tts_rate`, read by the shell's own narration too),
+         because the assistant speaks on this box and on no other. -->
+    <div class="status-line">
+      <span class="status-label">Speaking rate</span>
+      <select class="rb-ctrl-btn" [value]="ttsRateChoice()"
+        (change)="setTtsRate($any($event.target).value)"
+        aria-label="How fast spoken answers are read">
+        <option value="" [selected]="ttsRateChoice() === ''">System default</option>
+        @for (option of ttsRateOptions(); track option.value) {
+        <!-- Same lesson as the voice picker: `[value]` on the select lands
+             before the options exist, so the stored rate marks its own. -->
+        <option [value]="option.value" [selected]="option.value === ttsRateChoice()">
+          {{ option.label }}
+        </option>
+        }
+      </select>
+    </div>
+    <p class="section-help">{{ ttsRateHint() }}</p>
+    @if (ttsVoices().length) {
+    <div class="status-line">
+      <span class="status-label">Spoken voice</span>
+      <select class="rb-ctrl-btn" [value]="voiceControl.selectedVoice()"
+        (change)="setTtsVoice($any($event.target).value)">
+        <option value="">System default</option>
+        @for (voice of ttsVoices(); track voice.id) {
+        <!-- `[value]` on the select is applied before the options exist, so the
+             stored voice has to mark its own option or the box shows the
+             default while the shell speaks another voice. -->
+        <option [value]="voice.id" [selected]="voice.id === voiceControl.selectedVoice()">{{ voice.name }}{{ voice.locale ? ' (' + voice.locale + ')' : '' }}</option>
+        }
+      </select>
+      <button type="button" class="rb-ctrl-btn" (click)="testVoice()">Test</button>
+    </div>
+    } @else {
+    <p class="section-help">
+      No synthesiser voices reported — spoken answers use the system default.
+    </p>
+    }
+    }
+
+    <!-- Model fit: which model each AI task would use on THIS machine, from a
+         hardware probe plus Ollama's own metadata. A pick that is not pulled
+         yet can be downloaded here and made the app-wide model. -->
+    <div class="media-health">
+      <button type="button" class="rb-ctrl-btn" (click)="toggleModelFit()"
+        [attr.aria-expanded]="modelFitOpen()">
+        {{ modelFitOpen() ? '▾' : '▸' }} Model fit for this machine
+      </button>
+      @if (modelFitOpen()) {
+      @if (modelFitBusy()) {
+      <p class="section-help">Reading hardware and installed models…</p>
+      } @else if (modelFit(); as fit) {
+      <p class="section-help">{{ fitHardwareSummary(fit) }}</p>
+      <p class="section-help">
+        Each task uses the best fitting model for its own job — a prose model for summaries and briefings,
+        a tools model for voice/MCP, an image model for thumbnails, an embedding model for search. Your AI
+        model choice above is used whenever that model can do the task.
+      </p>
+      @for (pick of fit.picks; track pick.task) {
+      <div class="status-line">
+        <span class="status-label">{{ pick.label }}</span>
+        <span class="status-pill" [class.status-ok]="pick.fits"
+          [class.status-fail]="!pick.fits && !!pick.model">
+          {{ pick.model ?? 'none available' }}
+        </span>
+        @if (pick.model; as model) {
+          @if (!pick.installed) {
+          <button type="button" class="rb-ctrl-btn"
+            [disabled]="!!ollamaModelBusy() || !pick.fits"
+            [attr.title]="pick.fits ? 'Download this model from the Ollama registry' : 'This model would spill on this machine'"
+            (click)="applyFitPick(pick)">
+            {{ ollamaModelBusy() === model ? 'Downloading…' : 'Get & use' }}
+          </button>
+          } @else if (model !== ollamaModel()?.preferred) {
+          <button type="button" class="rb-ctrl-btn"
+            [disabled]="!!ollamaModelBusy()"
+            title="Use this model for every AI task"
+            (click)="setOllamaModel(model)">Use</button>
+          }
+        }
+        <span class="section-help">{{ pick.reason }}</span>
+      </div>
+      }
+      @if (shelfModels(fit).length) {
+      <p class="section-help">
+        Models pulled on this machine, best first: the tags a job already picks, then
+        anything else this box can run, then the tags it is too slow for. A row says what
+        switching to that tag would cost — Ollama's own measurement of its last load —
+        and which jobs already run on it, so this list and the per-job rows above are one
+        picture. A too-slow row says under it what to use instead.
+      </p>
+      @for (model of shelfModels(fit); track model.name) {
+      <div class="status-line">
+        <span class="status-label">{{ model.name }}</span>
+        <span class="section-help">
+          {{ model.paramsB ? model.paramsB + 'B' : 'size unknown' }} ·
+          {{ fitGb(model.sizeMb) }} on disk{{ model.loaded ? ' · loaded now' : loadHint(model) }}{{ shelfJobsHint(model.name) }}{{ shelfWaitHint(model) }}
+        </span>
+      </div>
+      @if (model.capNote) {
+      <p class="section-help fit-cap-note">{{ model.capNote }}</p>
+      }
+      }
+      }
+      @for (note of fit.notes; track note) {
+      <p class="section-help">{{ note }}</p>
+      }
+      } @else {
+      <p class="section-help">
+        Could not read the model fit — is Ollama running?
+      </p>
+      }
+      }
+    </div>
+
+    <app-mcp-tools />
+
+    <p class="section-link-help">Platform notes —
+      OTA TV lives on Linux (the native DVB/ATSC pipeline); Windows TV is
+      building on TSDuck (BDA tuning, ffmpeg capture) — until it lands
+      the tuner sections say so instead of failing cryptically. OTA FM/HD
+      radio runs on Windows as soon as the rtl-sdr userland
+      (rtl_test/rtl_fm/rtl_power) resolves — the installers carry those
+      tools bundled; optional redsea (RDS names)
+      and nrsc5 (HD Radio) upgrade it. Everything stream- and library-side
+      works everywhere: IPTV, podcasts &amp; feeds, recordings, streaming
+      radio (timeshift; captions when whisper is installed), app windows,
+      and the LAN gateway. Windows installs carry the wingetless tuner
+      tools (rtl-*, nrsc5, redsea) inside the installer; Linux resolves
+      them from apt.
+    </p>
+
+    <div class="status-line" aria-label="Tuner tool setup">
+      <span class="status-label">Tuner setup</span>
+      @if (tunerToolCount() > 0) {
+        @if (tunerFoundCount() === tunerToolCount()) {
+          <span class="status-pill status-ok">All {{ tunerToolCount() }} tools installed</span>
+        } @else {
+          <span class="status-pill status-checking">{{ tunerFoundCount() }} / {{ tunerToolCount() }} installed</span>
+        }
+      } @else {
+        <span class="status-pill status-checking">Checking…</span>
+      }
+    </div>
+    @if (tunerTools(); as tools) {
+      @for (tool of tools; track tool.tool) {
+        <div class="status-line">
+          <span class="status-label"><code>{{ tool.tool }}</code> — {{ tunerGuide[tool.tool]?.role }}</span>
+          @if (tool.found) {
+            <span class="status-pill status-ok" [title]="tool.tool + ' resolves (bundled sidecar on Windows, PATH elsewhere)'">Available</span>
+          } @else {
+            <span class="status-pill status-fail">Not found</span>
+          }
+        </div>
+        @if (!tool.found) {
+          @if (tunerGuide[tool.tool]?.winget; as installCmd) {
+            <p class="section-help tuner-cmd">
+              <code>{{ installCmd }}</code>
+              <button class="btn btn-secondary" type="button" (click)="copyTunerInstall(installCmd)">
+                @if (tunerCopied() === installCmd) { Copied } @else { Copy }
+              </button>
+            </p>
+          }
+          @if (tunerGuide[tool.tool]?.url; as toolUrl) {
+            <p class="section-help">
+              <a target="_blank" rel="noopener noreferrer" [href]="toolUrl">{{ toolUrl }}</a>
+            </p>
+          }
+          @if (tunerGuide[tool.tool]?.note; as guideNote) {
+            <p class="section-help">{{ guideNote }}</p>
+          }
+        }
+      }
+    } @else {
+      <p class="section-help">Checking tuner tools…</p>
+    }
+
+    <!-- The SDR's other job: /world's aircraft tracker starts one of these
+       decoders with the same stick. The row names every decoder this build can
+       start and what this box actually has, so "the map hears nothing" is
+       answered without opening the map (and a missing decoder carries the one
+       command that installs it here). A shell that cannot answer draws no row
+       rather than claiming nothing is installed. -->
+    @if (adsbStatus(); as tracker) {
+      <div class="status-line" aria-label="Aircraft tracker">
+        <span class="status-label">Aircraft (ADS-B)</span>
+        @if (tracker.decoders?.length) {
+          @if (adsbInstalledCount() === tracker.decoders?.length) {
+            <span class="status-pill status-ok">
+              All {{ adsbInstalledCount() }} decoders available
+            </span>
+          } @else {
+            <span class="status-pill status-checking">
+              {{ adsbInstalledCount() }} / {{ tracker.decoders?.length }} decoders installed
+            </span>
+          }
+        }
+        <button class="btn btn-secondary" type="button" (click)="refreshAdsbStatus()">
+          Recheck
+        </button>
+      </div>
+      @if (tracker.usb; as usb) {
+        <div class="status-line" aria-label="RTL-SDR USB link">
+          <span class="status-label">SDR USB link</span>
+          @if (!usb.probed) {
+            <span class="status-pill status-checking">not read here</span>
+          } @else if (usb.enumerated) {
+            <!-- The PORT is the thing a person acts on when the stick drops:
+                 "on the bus" says nothing about which socket to re-seat. -->
+            <span class="status-pill status-ok">{{ usb.product ?? 'on the bus' }}
+              @if (usb.port) { · {{ usb.port }} }</span>
+          } @else {
+            <span class="status-pill status-fail">Not on the bus</span>
+          }
+          <!-- A sysfs re-read (never `rtl_test`), which is also the decoder
+               row's Recheck: the stick's link and its decoder are two questions
+               about the same socket, so one press answers both. The Reset USB
+               press toggles the port's own `authorized` switch (0 → 1) for the
+               kernel to re-enumerate it — a software reseat when the stick has
+               dropped off the bus. -->
+          <button
+            class="btn btn-secondary"
+            type="button"
+            id="sdr-usb-recheck"
+            (click)="refreshAdsbStatus()"
+          >
+            Recheck
+          </button>
+          <button
+            class="btn btn-secondary"
+            type="button"
+            id="sdr-usb-reset"
+            [disabled]="adsbResetBusy()"
+            title="Toggle the port's authorized switch so the kernel re-enumerates the stick (needs root)"
+            (click)="resetDongle()"
+          >
+            @if (adsbResetBusy()) { Resetting… } @else { Reset USB }
+          </button>
+        </div>
+        @if (usb.enumerated && usb.port) {
+          <p class="section-help">
+            USB port <code>{{ usb.port }}</code> is the socket to re-seat if the stick drops.
+          </p>
+        }
+        <p class="section-help">{{ usb.note }}</p>
+        @if (adsbReset(); as done) {
+          <p class="section-help" [class.storage-error]="!done.ok">{{ done.note }}</p>
+        }
+      }
+      @for (decoder of tracker.decoders ?? []; track decoder.name) {
+        <div class="status-line">
+          <span class="status-label"><code>{{ decoder.name }}</code></span>
+          @if (decoder.installed) {
+            <span class="status-pill status-ok"
+              [title]="decoder.path ?? 'resolved on PATH'">Available</span>
+          } @else {
+            <span class="status-pill status-fail">Not found</span>
+          }
+        </div>
+      }
+      @if (!tracker.installed) {
+        @if (tracker.installHint; as hint) {
+          <p class="section-help tuner-cmd">
+            <code>{{ hint }}</code>
+            <button class="btn btn-secondary" type="button"
+              (click)="copyTunerInstall(hint)">
+              @if (tunerCopied() === hint) { Copied } @else { Copy }
+            </button>
+          </p>
+        }
+        @if (tracker.installNote; as note) {
+          <p class="section-help">{{ note }}</p>
+        }
+      }
+      <p class="section-help">{{ tracker.note }}</p>
+    }
+
+    <div class="status-line">
+      <span class="status-label">Post-process recordings (ffmpeg faststart)</span>
+      <button
+        class="btn btn-secondary"
+        type="button"
+        (click)="togglePostprocess()"
+      >
+        {{ postprocess.enabled() ? 'Enabled — click to disable' : 'Disabled — click to enable' }}
+      </button>
+    </div>
+    @if (postprocess.lastResult(); as result) {
+    <p class="section-help" [class.storage-error]="result === 'failed'">
+      @switch (result) {
+      @case ('ok') { Last recording remuxed for instant playback. }
+      @case ('skipped') { Last recording was not remuxed (disabled or ffmpeg unavailable). }
+      @case ('failed') { Last remux failed — the original recording was kept. }
+      }
+    </p>
+    }
+
+    <div class="status-line">
+      <span class="status-label">Recording library</span>
+      @if (sqliteAvailable() === null) {
+      <span class="status-pill status-checking">Checking…</span>
+      } @else if (sqliteAvailable()) {
+      <span class="status-pill status-ok" title="Local SQLite index of finished recordings (thedorey.db under the app data directory)">Indexed</span>
+      } @else {
+      <span class="status-pill status-fail" title="Recordings still save fine; they are just not listed in the local library">Not indexed</span>
+      }
+    </div>
+
+    <!-- Launch on startup is a HOST-machine shell setting: the gateway
+         refuses `plugin:autostart|`, so on a LAN tab (or the browser kiosk)
+         this button would 403. The rest of this card is shell-side state a
+         LAN client reads and writes normally (ffmpeg status, STT host,
+         caption language, artwork cache) — only the controls that touch the
+         host's own session are hidden. -->
+    @if (!lanClient()) {
+    <div class="status-line">
+      <span class="status-label">Launch on startup</span>
+      <button
+        class="btn btn-secondary"
+        type="button"
+        (click)="toggleAutostart()"
+        [disabled]="autostartBusy()"
+      >
+        {{ autostartEnabled() ? 'Enabled — click to disable' : 'Disabled — click to enable' }}
+      </button>
+    </div>
+    }
+
+    <div class="url-editor-row">
+      <label class="url-label" for="recording-dir">Recordings folder</label>
+      <div class="url-value-wrap">
+        <code class="url-value">{{ recordingDir()?.path || '…' }}</code>
+        <!-- The picker is a native dialog on the HOST: `pickDirectory`
+             returns null in a browser (the gateway refuses `plugin:dialog|`),
+             so the button would look dead. Reset still works — it is an app
+             command, not a host dialog. -->
+        @if (!lanClient()) {
+        <button
+          class="btn btn-secondary"
+          type="button"
+          (click)="chooseRecordingDir()"
+          [disabled]="recordingDirBusy()"
+        >
+          {{ recordingDirBusy() ? '…' : 'Choose…' }}
+        </button>
+        }
+        @if (!recordingDir()?.isDefault) {
+        <button
+          class="btn btn-secondary"
+          type="button"
+          (click)="resetRecordingDir()"
+          [disabled]="recordingDirBusy()"
+        >
+          Reset to default
+        </button>
+        }
+      </div>
+      @if (recordingDir(); as dir) {
+      @if (dir.isDefault) {
+      <p class="default-hint">Default (~/Music/thedorey-recordings). Recordings are indexed locally{{ recordingCount() !== null ? ' — ' + recordingCount() + ' in the library' : '' }}.</p>
+      }
+      }
+      @if (recordingDirNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+    </div>
+
+    <!-- Artwork (station logos, podcast art, posters) is downloaded once and
+         kept on disk; this is its size and the way to reclaim it. -->
+    <div class="url-editor-row">
+      <label class="url-label">Artwork cache</label>
+      <div class="url-value-wrap">
+        <code class="url-value">{{ artworkCacheSummary() }}</code>
+        <button class="btn btn-secondary" type="button" (click)="clearArtworkCache()"
+          [disabled]="artworkCacheBusy() || !artworkCache()?.entries">
+          {{ artworkCacheBusy() ? '…' : 'Clear' }}
+        </button>
+      </div>
+      <p class="default-hint">
+        Station logos, podcast art and episode posters, downloaded once
+        (kept {{ artworkCache()?.ttlDays ?? 30 }} days, oldest evicted first).
+      </p>
+      @if (artworkCacheNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+    </div>
+
+    <!-- How MUCH the two caches may keep, and for how long. The sizes above
+         are what they hold; these are the bounds the sweepers enforce, and an
+         empty field means "automatic" (the shell's default or a deployment's
+         env var). -->
+    @if (artworkLimits(); as limits) {
+    <div class="url-editor-row">
+      <label class="url-label" for="artwork-max-mb">Artwork cache limit</label>
+      <div class="url-value-wrap">
+        <input #artworkMax id="artwork-max-mb" class="url-input" type="number"
+          min="16" max="50000" aria-label="Artwork cache megabytes"
+          [value]="limits.chosenMaxMb ?? limits.maxMb" />
+        <span class="url-sep">MB, kept</span>
+        <input #artworkTtl id="artwork-ttl-days" class="url-input" type="number"
+          min="0" max="3650" aria-label="Artwork cache days"
+          [value]="limits.chosenTtlDays ?? limits.ttlDays" />
+        <span class="url-sep">days</span>
+        <button class="btn btn-primary" type="button"
+          (click)="saveArtworkLimits(artworkMax.value, artworkTtl.value)"
+          [disabled]="limitsBusy()">
+          {{ limitsBusy() ? '…' : 'Save' }}
+        </button>
+        @if (limits.chosenMaxMb !== null || limits.chosenTtlDays !== null) {
+        <button class="btn btn-secondary" type="button" (click)="resetArtworkLimits()"
+          [disabled]="limitsBusy()">Default</button>
+        }
+      </div>
+      <p class="default-hint">
+        In force: {{ limits.maxMb }} MB, re-fetched after {{ limits.ttlDays }} days
+        (default {{ limits.defaultMaxMb }} MB / {{ limits.defaultTtlDays }} days{{ limits.envSet ? ', a deployment bound is also set' : '' }}).
+        A logo is still served from disk when the network is down.
+      </p>
+    </div>
+    }
+
+    @if (podcastLimits(); as limits) {
+    <div class="url-editor-row">
+      <label class="url-label" for="podcast-max-mb">Podcast audio cache</label>
+      <div class="url-value-wrap">
+        <input #podcastMax id="podcast-max-mb" class="url-input" type="number"
+          min="64" max="100000" aria-label="Podcast audio cache megabytes"
+          [value]="limits.chosenMaxMb ?? limits.maxMb" />
+        <span class="url-sep">MB, kept</span>
+        <input #podcastTtl id="podcast-ttl-days" class="url-input" type="number"
+          min="0" max="3650" aria-label="Podcast audio cache days"
+          [value]="limits.chosenTtlDays ?? limits.ttlDays" />
+        <span class="url-sep">days</span>
+        <button class="btn btn-primary" type="button"
+          (click)="savePodcastLimits(podcastMax.value, podcastTtl.value)"
+          [disabled]="limitsBusy()">
+          {{ limitsBusy() ? '…' : 'Save' }}
+        </button>
+        @if (limits.chosenMaxMb !== null || limits.chosenTtlDays !== null) {
+        <button class="btn btn-secondary" type="button" (click)="resetPodcastLimits()"
+          [disabled]="limitsBusy()">Default</button>
+        }
+      </div>
+      <p class="default-hint">
+        In force: {{ limits.maxMb }} MB, re-downloaded after {{ limits.ttlDays }} days
+        (default {{ limits.defaultMaxMb }} MB / {{ limits.defaultTtlDays }} days).
+        Playback only — the transcripts and summaries are the capture cache's.
+      </p>
+    </div>
+    }
+
+    <!-- A closed tab runs no teardown, so the shell frees its streams after a
+         lease nobody renews. This is how long that lease is. -->
+    @if (liveLease(); as lease) {
+    <div class="url-editor-row">
+      <label class="url-label" for="live-lease-secs">Free an abandoned stream after</label>
+      <div class="url-value-wrap">
+        <input #leaseSecs id="live-lease-secs" class="url-input" type="number"
+          min="0" max="3600" aria-label="Lease seconds"
+          [value]="lease.chosen ?? lease.effective" />
+        <span class="url-sep">seconds</span>
+        <button class="btn btn-primary" type="button" (click)="saveLiveLease(leaseSecs.value)"
+          [disabled]="limitsBusy()">
+          {{ limitsBusy() ? '…' : 'Save' }}
+        </button>
+        @if (lease.chosen !== null) {
+        <button class="btn btn-secondary" type="button" (click)="resetLiveLease()"
+          [disabled]="limitsBusy()">Default</button>
+        }
+      </div>
+      <p class="default-hint">
+        In force: {{ lease.effective }} s (default {{ lease.default }} s){{ lease.disabled ? ' — a deployment has turned the lease off entirely' : '' }}.
+        Only a live VIEW is freed, never a recording; 0 means never.
+      </p>
+    </div>
+    }
+
+    <!-- whisper: where it builds and how much CPU it may take. A Pi owner
+         turns threads down; a GPU owner pins cuda. -->
+    @if (sttSettings(); as stt) {
+    <div class="url-editor-row">
+      <label class="url-label" for="stt-device">Speech-to-text engine</label>
+      <div class="url-value-wrap">
+        <select #sttDevice id="stt-device" class="url-input" aria-label="Whisper device"
+          [value]="stt.device">
+          @for (device of sttDevices; track device) {
+          <option [value]="device" [selected]="device === stt.device">{{ device }}</option>
+          }
+        </select>
+        <span class="url-sep">threads</span>
+        <input #sttThreads id="stt-threads" class="url-input" type="number"
+          min="0" max="64" aria-label="Whisper threads"
+          [value]="stt.chosenThreads ?? stt.threads" />
+        <button class="btn btn-primary" type="button"
+          (click)="saveSttSettings(sttDevice.value, sttThreads.value)"
+          [disabled]="limitsBusy()">
+          {{ limitsBusy() ? '…' : 'Save' }}
+        </button>
+        @if (stt.chosenDevice !== null || stt.chosenThreads !== null) {
+        <button class="btn btn-secondary" type="button" (click)="resetSttSettings()"
+          [disabled]="limitsBusy()">Default</button>
+        }
+      </div>
+      <p class="default-hint">
+        In force: {{ stt.device }}, {{ stt.threads === 0 ? 'all cores' : stt.threads + ' thread(s)' }}
+        (default {{ stt.defaultThreads }} threads, the rest of the machine stays free){{ stt.remoteOk ? ' — a remote host answers, so these decide nothing while it does' : '' }}.
+        0 threads lets the library decide.
+      </p>
+    </div>
+    }
+
+    <!-- What a live channel costs this box. The transcode is what makes an
+         MPEG-2 station playable in a LAN browser at all; turning it off hands
+         the stream through untouched and saves a core, which is the right
+         trade on a box whose only screen is the desktop app. -->
+    @if (otaOptions(); as ota) {
+    <div class="url-editor-row">
+      <label class="url-label">Live TV</label>
+      <div class="url-value-wrap">
+        <label class="worker-row">
+          <input #otaTranscode id="ota-transcode" type="checkbox"
+            [checked]="ota.transcode" />
+          <span>Re-encode for browsers</span>
+        </label>
+        <label class="worker-row">
+          <input #otaCaptions id="ota-captions" type="checkbox"
+            [checked]="ota.captions" />
+          <span>Captions</span>
+        </label>
+        <button class="btn btn-primary" type="button"
+          (click)="saveOta(otaTranscode.checked, otaCaptions.checked)">
+          Save
+        </button>
+      </div>
+      <p class="default-hint">
+        In force: {{ ota.transcode ? 'transcoding to H.264' : 'copying the stream' }},
+        captions {{ ota.captions ? 'on' : 'off' }}. Without the transcode a live
+        channel plays in the desktop app only — a browser cannot decode MPEG-2.
+        Captions off also skips the whole-mux copy the on-air card reads.
+        {{ ota.envSet ? 'A deployment also set these.' : '' }}
+      </p>
+    </div>
+    }
+
+    <!-- Everything else the box does on its own schedule, one switch each. -->
+    @if (workerList().length) {
+    <div class="url-editor-row">
+      <label class="url-label">Background workers</label>
+      <div class="worker-grid">
+        @for (worker of workerList(); track worker.id) {
+        <label class="worker-row" [title]="worker.note">
+          <input type="checkbox" [id]="'worker-' + worker.id"
+            [checked]="worker.on"
+            (change)="toggleWorker(worker.id, $any($event.target).checked)" />
+          <span>{{ worker.label }}</span>
+          @if (worker.envOff) {
+          <span class="worker-tag">deployment off</span>
+          }
+        </label>
+        }
+      </div>
+      <p class="default-hint">
+        Off is off — nothing is started, and nothing already running stops until
+        its next pass or the next restart. A worker a deployment pinned reads
+        “deployment off” and stays that way here.
+      </p>
+    </div>
+    @if (workerNotice(); as notice) {
+    <p class="section-help storage-info">{{ notice }}</p>
+    }
+    }
+
+    @if (limitsNotice(); as notice) {
+    <p class="section-help storage-info">{{ notice }}</p>
+    }
+
+    <!-- YouTube's anonymous search credential. The /youtube page deliberately
+         carries no credential field at all: a key is an API call, not a
+         sign-in, and About is where every credential-like setting lives. -->
+    <div class="url-editor-row" id="youtube-key-row">
+      <label class="url-label" for="youtube-key">YouTube key</label>
+      @if (youtubeKeySet() === true) {
+      <div class="url-value-wrap">
+        <code class="url-value">🔑 YouTube Data API key configured</code>
+        <button class="btn btn-secondary" type="button" (click)="clearYoutubeKey()"
+          [disabled]="youtubeKeyBusy()">
+          {{ youtubeKeyBusy() ? '…' : 'Remove' }}
+        </button>
+      </div>
+      } @else {
+      <div class="url-value-wrap">
+        <input #youtubeKeyInput id="youtube-key" class="url-input" type="password"
+          placeholder="AIza…" aria-label="YouTube Data API key"
+          (keyup.enter)="saveYoutubeKey(youtubeKeyInput)" />
+        <button class="btn btn-secondary" type="button" (click)="saveYoutubeKey(youtubeKeyInput)"
+          [disabled]="youtubeKeyBusy()">
+          {{ youtubeKeyBusy() ? '…' : 'Save' }}
+        </button>
+      </div>
+      }
+      <p class="default-hint">
+        Lets the YouTube page search with no Google account attached. Enable
+        <strong>YouTube Data API v3</strong> for the key's project, and remember
+        that one key is the whole day's allowance for every box using it —
+        10,000 quota units, about a hundred searches.
+        @if (youtubeKeySet() === null) {
+        <span>This build cannot say whether a key is stored.</span>
+        }
+      </p>
+      @if (youtubeKeyNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+    </div>
+
+    <!-- Arizona DOT's AZ 511 key, for /world's camera and road-weather layers.
+         The world page carries its own field; this row exists because About is
+         where every credential-like setting lives. Only "configured" renders:
+         the key is the API's `key` query parameter and never crosses back to a
+         page. -->
+    <div class="url-editor-row" id="az511-key-row">
+      <label class="url-label" for="az511-key">AZ 511 developer key</label>
+      @if (az511KeySet() === true) {
+      <div class="url-value-wrap">
+        <code class="url-value">🔑 AZ 511 developer key configured</code>
+        <button class="btn btn-secondary" type="button" (click)="clearAz511Key()"
+          [disabled]="az511KeyBusy()">
+          {{ az511KeyBusy() ? '…' : 'Remove' }}
+        </button>
+      </div>
+      } @else {
+      <div class="url-value-wrap">
+        <input #az511KeyInput id="az511-key" class="url-input" type="password"
+          placeholder="AZ 511 developer key" aria-label="AZ 511 developer key"
+          (keyup.enter)="saveAz511Key(az511KeyInput)" />
+        <button class="btn btn-secondary" type="button" (click)="saveAz511Key(az511KeyInput)"
+          [disabled]="az511KeyBusy()">
+          {{ az511KeyBusy() ? '…' : 'Save' }}
+        </button>
+      </div>
+      }
+      <p class="default-hint">
+        Arizona DOT's traffic cameras and road-weather stations for the world
+        map's own layers. Ten calls a minute is the whole allowance and the
+        shell caches both answers for five minutes, so browsing costs almost
+        nothing. Keys come from az511.gov/developers/doc.
+        @if (az511KeySet() === null) {
+        <span>This build cannot say whether a key is stored.</span>
+        }
+      </p>
+      @if (az511KeyNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+    </div>
+
+    <!-- The optional Esri 3D scene's key. /world is a second map engine, and
+         Esri's terms ask for an ArcGIS Location Platform account
+         (pay-as-you-go) or an ArcGIS Online/Enterprise organisation for an app
+         that ships a scene — which is why the scene is opt-in and MapLibre
+         stays the default. Only "configured" renders here: the map page is the
+         one reader of the key, because Esri's SDK runs in the browser. -->
+    <div class="url-editor-row" id="arcgis-key-row">
+      <label class="url-label" for="arcgis-key">ArcGIS key (Esri 3D scene)</label>
+      @if (arcgisKeySet() === true) {
+      <div class="url-value-wrap">
+        <code class="url-value">🔑 ArcGIS API key configured</code>
+        <button class="btn btn-secondary" type="button" (click)="clearArcgisKey()"
+          [disabled]="arcgisKeyBusy()">
+          {{ arcgisKeyBusy() ? '…' : 'Remove' }}
+        </button>
+      </div>
+      } @else {
+      <div class="url-value-wrap">
+        <input #arcgisKeyInput id="arcgis-key" class="url-input" type="password"
+          placeholder="AAPK… the key from developers.arcgis.com"
+          aria-label="ArcGIS API key"
+          (keyup.enter)="saveArcgisKey(arcgisKeyInput)" />
+        <button class="btn btn-secondary" type="button" (click)="saveArcgisKey(arcgisKeyInput)"
+          [disabled]="arcgisKeyBusy()">
+          {{ arcgisKeyBusy() ? '…' : 'Save' }}
+        </button>
+      </div>
+      }
+      <p class="default-hint">
+        The optional Esri 3D scene on the world map
+        (<code>/world?scene=esri</code>): ArcGIS basemaps and world elevation
+        instead of OpenStreetMap and AWS terrain. MapLibre needs no key at all
+        and stays the default. Esri's terms ask for an ArcGIS Location Platform
+        account for an app that ships a scene, so this is a choice rather than
+        a default.
+        @if (arcgisKeySet() === null) {
+        <span>This build cannot say whether a key is stored.</span>
+        }
+      </p>
+      @if (arcgisKeyNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+    </div>
+
+    <!-- Every account and key this app holds, in one panel. It keeps the
+         ids these rows have always had (#twitch-credentials-row,
+         #steam-key-row), so a link into About still lands on the right row. -->
+    <app-account-auth />
+
+    <!-- The car shopper's Auto.dev key. The /cars page carries its own field;
+         this row exists because About is where every credential-like setting
+         lives, and the key is a MACHINE fact (one account, one monthly
+         allowance), not a profile's. Only "configured" ever renders. -->
+    <div class="url-editor-row">
+      <label class="url-label" for="car-key">Car shopper key</label>
+      @if (carKeySet() === true) {
+      <div class="url-value-wrap">
+        <code class="url-value">🔑 Auto.dev key configured</code>
+        <button class="btn btn-secondary" type="button" (click)="clearCarKey()"
+          [disabled]="carKeyBusy()">
+          {{ carKeyBusy() ? '…' : 'Remove' }}
+        </button>
+      </div>
+      } @else {
+      <div class="url-value-wrap">
+        <input #carKeyInput id="car-key" class="url-input" type="password"
+          placeholder="Auto.dev API key" aria-label="Auto.dev API key"
+          (keyup.enter)="saveCarKey(carKeyInput)" />
+        <button class="btn btn-secondary" type="button" (click)="saveCarKey(carKeyInput)"
+          [disabled]="carKeyBusy()">
+          {{ carKeyBusy() ? '…' : 'Save' }}
+        </button>
+      </div>
+      }
+      <p class="default-hint">
+        Live dealer listings for the car shopper and the assistant's own car
+        search. The free plan is 1,000 listing calls a month with no card, and
+        each search is ONE call — the shell counts the day so browsing cannot
+        spend the month.
+        @if (carKeySet() === null) {
+        <span>This build cannot say whether a key is stored.</span>
+        }
+      </p>
+      @if (carKeyNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+    </div>
+
+    <!-- What the car watches have done lately, and what today has cost. A READ:
+         a pass spends one of the same 25 daily lookups a search does, so a
+         button here would buy a lookup from a settings page. -->
+    <div class="url-editor-row" id="car-watch-health">
+      <span class="url-label">Car watches</span>
+      <div class="url-value-wrap">
+        @if (carWatchKnown()) {
+        <span class="default-hint">{{ carWatchSentence() }}</span>
+        } @else {
+        <span class="default-hint">This build cannot say what the car watches have done.</span>
+        }
+      </div>
+      @if (carWatchHealth()?.lastError; as why) {
+      <p class="section-help storage-info">The last pass did not answer: {{ why }}</p>
+      }
+    </div>
+
+    <!-- Facebook: the app's OWN credentials make a sign-in possible at all, and
+         the account is the person's. Read-only here — a sign-in opens a browser
+         on this host and waits for the loopback redirect, which belongs on the
+         page with the cars. The redirect is printed because a
+         `redirect_uri_mismatch` is otherwise a dead end with no clue in it. -->
+    <div class="url-editor-row" id="facebook-sign-in">
+      <span class="url-label">Facebook</span>
+      <div class="url-value-wrap">
+        <!-- The account's own picture, so a settings row that names a person
+             also shows which one — the same image /cars and the dashboard
+             wear, through the one artwork funnel. -->
+        @if (facebook()?.account?.pictureUrl; as picture) {
+        <img class="about-facebook-avatar" [proxiedArtwork]="picture" width="24" height="24"
+          style="border-radius: 50%; vertical-align: middle"
+          [alt]="facebook()?.account?.name || 'Facebook account'" />
+        }
+        <span class="default-hint">{{ facebookLine() }}</span>
+        <!-- The token's ONE job, pressable where the sign-in is reported. A
+             session that lapses is otherwise only discovered by a Marketplace
+             hand-off opening a login wall. Refused token -> the shell prunes it
+             and the sentence above becomes "was signed in, token expired". -->
+        @if (facebook()?.signedIn) {
+        <button class="btn btn-secondary" type="button" (click)="verifyFacebook()"
+          [disabled]="facebookVerifying()">
+          {{ facebookVerifying() ? 'Checking with Facebook…' : 'Check now' }}
+        </button>
+        }
+      </div>
+      @if (facebookNotice(); as note) {
+      <p class="section-help storage-info">{{ note }}</p>
+      }
+      @if (facebookKnown() && facebookRedirect(); as uri) {
+      <p class="section-help storage-info">{{ uri }}</p>
+      }
+      @if (facebookExpiry(); as when) {
+      <p class="section-help storage-info">{{ when }}</p>
+      }
+    </div>
+
+    <!-- The PAID vehicle-history key. Deliberately its own row: this one buys
+         an NMVTIS report (about a dollar a lookup), so it is off until somebody
+         opts in — with no key the watch buys nothing and a row says the free
+         facts are all there is. -->
+    <div class="url-editor-row" id="car-history-key">
+      <label class="url-label" for="car-history-input">Vehicle history key</label>
+      @if (carHistoryKey()?.configured === true) {
+      <div class="url-value-wrap">
+        <code class="url-value">🔑 {{ carHistoryBlurb() }}</code>
+        <button class="btn btn-secondary" type="button" (click)="clearCarHistoryKey()"
+          [disabled]="carHistoryKeyBusy()">
+          {{ carHistoryKeyBusy() ? '…' : 'Remove' }}
+        </button>
+      </div>
+      } @else {
+      <div class="url-value-wrap">
+        <input #carHistoryInput id="car-history-input" class="url-input" type="password"
+          placeholder="VinAudit API key" aria-label="Vehicle history API key"
+          (keyup.enter)="saveCarHistoryKey(carHistoryInput)" />
+        <button class="btn btn-secondary" type="button" (click)="saveCarHistoryKey(carHistoryInput)"
+          [disabled]="carHistoryKeyBusy()">
+          {{ carHistoryKeyBusy() ? '…' : 'Save' }}
+        </button>
+      </div>
+      }
+      <p class="default-hint">
+        A PAID vehicle-history report per car — NMVTIS title brands, odometer
+        readings, junk/salvage and theft records. Nothing here is free, so with
+        no key the watch buys nothing at all: the free VIN decode and the
+        listing's own history are what the car pages use meanwhile.
+        @if (carHistoryKey() === null) {
+        <span>This build cannot say whether a key is stored.</span>
+        }
+      </p>
+      @if (carHistoryKeyNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+    </div>
+
+    <!-- Mail is the BOX's job, not the app's: the shell has no keychain, so an
+         in-app Gmail reader would mean a plaintext app password in the
+         database. This row only reports the setup that exists (neomutt + a
+         private app-password file) — it opens no mailbox and shows no secret. -->
+    <div class="url-editor-row" id="mail-status">
+      <label class="url-label">Mail (neomutt)</label>
+      <div class="url-value-wrap">
+        <code class="url-value">{{ mailLine() }}</code>
+        <button class="btn btn-secondary" type="button" (click)="refreshMail()"
+          [disabled]="mailBusy()">
+          {{ mailBusy() ? '…' : 'Recheck' }}
+        </button>
+      </div>
+      <p class="default-hint">
+        {{ mail()?.note ?? 'This build cannot say whether mail is set up.' }}
+      </p>
+    </div>
+
+    <!-- Podcast captures: the shell downloads and keeps only the newest few
+         episodes of each show. Older captures are deleted from disk; what they
+         added to the knowledge index stays, and the podcasts page lists them
+         on request instead of keeping the audio forever. -->
+    @if (podcastKeep(); as keep) {
+    <div class="url-editor-row">
+      <label class="url-label" for="podcast-keep">Podcast episodes kept per show</label>
+      <div class="url-value-wrap">
+        <input id="podcast-keep" class="url-input" type="number" min="1" max="20"
+          [value]="keep.chosen ?? keep.effective"
+          [disabled]="podcastKeepBusy()"
+          (change)="setPodcastKeep($any($event.target).valueAsNumber)" />
+        @if (keep.chosen !== null) {
+        <button type="button" class="btn btn-sm" [disabled]="podcastKeepBusy()"
+          (click)="setPodcastKeep(null)">Reset</button>
+        }
+      </div>
+      <p class="default-hint">
+        Keeping {{ keep.effective }} of each show's newest episodes. The shell
+        downloads those, transcribes and summarizes them, and deletes everything
+        older; the podcasts page lists the older episodes only when you ask.
+        What a deleted episode added to the knowledge index — entities, quotes,
+        summaries — stays.
+        @if (keep.envSet) {
+        <span>THEDOREY_PODCAST_EPISODES is also set for this box.</span>
+        }
+      </p>
+      @if (keepOverrides().length) {
+      <!-- Shows that answered with their own number instead of the global one.
+           Listed here so the two counts are readable together, not one per
+           card on another page. -->
+      <ul class="keep-overrides" aria-label="Shows with their own episode count">
+        @for (override of keepOverrides(); track override.feedUrl) {
+        <li>
+          <strong>{{ override.count }}</strong>
+          <span class="keep-overrides-feed">{{ override.feedUrl }}</span>
+        </li>
+        }
+      </ul>
+      } @else {
+      <p class="default-hint keep-overrides-none">
+        Every show uses this count. A show can keep its own number from its card
+        under Podcasts → Subscribed.
+      </p>
+      }
+    </div>
+    }
+
+    <!-- Recording storage: how much disk the library may spend, and how many
+         episodes of a followed series are kept. Moved here from the library
+         page, which is only the recordings now. -->
+    <div class="url-editor-row">
+      <label class="url-label">Recording storage</label>
+      <label class="url-value-wrap retention-toggle">
+        <input type="checkbox" [checked]="retentionPolicy().autoDeleteLowDisk"
+          (change)="updateRetentionPolicy({ autoDeleteLowDisk: $any($event.target).checked })" />
+        Delete oldest (watched first) when free space is low
+      </label>
+      @if (bridge.isDesktop) {
+      <label class="url-value-wrap retention-toggle">
+        Keep at least
+        <input class="url-input" type="number" min="1" max="500"
+          [value]="retentionPolicy().minFreeGb"
+          (change)="updateRetentionPolicy({ minFreeGb: +$any($event.target).value || 10 })" /> GB free
+      </label>
+      } @else {
+      <p class="default-hint">Browsers clean up the oldest (watched first) once storage is 90% full.</p>
+      }
+      @if (enabledSeriesRules().length) {
+      <div class="retention-series">
+        @for (rule of enabledSeriesRules(); track rule.key) {
+        <label class="retention-toggle">
+          {{ rule.showTitle }} &mdash; keep
+          <select class="url-input" [value]="keepFor(rule.key)" (change)="setSeriesKeep(rule.key, $event)">
+            <option value="0">all episodes</option>
+            @for (n of [1, 2, 3, 5, 7, 10, 15, 20]; track n) {
+            <option [value]="n">{{ n }}</option>
+            }
+          </select>
+        </label>
+        }
+      </div>
+      }
+      <p class="default-hint">
+        Keeping a followed series to its latest few episodes deletes the older
+        captures from disk; what they added to the knowledge index stays.
+      </p>
+    </div>
+    <!-- Partial captures the recovery pass repaired on its own. The header
+         says so once, for ten minutes; this is the record that survives the
+         restart — the rows said `completed`, so nothing else would mention
+         them at all. -->
+    <div class="url-editor-row repairs-row">
+      <label class="url-label">Recent repairs</label>
+      @if (!repairsLoaded()) {
+      <p class="default-hint">Reading the recovery log…</p>
+      } @else if (!repairs().length) {
+      <p class="default-hint">
+        No partial recording has needed repair. A capture whose feed ended early
+        is marked, explained and rebooked here without anyone pressing a button.
+      </p>
+      } @else {
+      @if (repairShows().length > 1) {
+      <!-- One show cut every night is one story, and the count beside the name
+           is the answer: sixteen incidents of one show, not sixteen problems. -->
+      <p class="repairs-filter-row">
+        <label class="default-hint" for="repairs-show-filter">Only show</label>
+        <select id="repairs-show-filter" class="url-input"
+          [value]="repairFilter()"
+          (change)="repairFilter.set($any($event.target).value)">
+          <option value="">all shows ({{ repairs().length }})</option>
+          @for (show of repairShows(); track show.title) {
+          <option [value]="show.title">{{ show.title }} ({{ show.count }})</option>
+          }
+        </select>
+      </p>
+      }
+      <!-- A bad night cuts several airings; the window is how they read as one
+           night rather than as rows among fifty. Counted per window. -->
+      <p class="repairs-filter-row">
+        <label class="default-hint" for="repairs-window-filter">Within</label>
+        <select id="repairs-window-filter" class="url-input"
+          [value]="repairWindow()"
+          (change)="repairWindow.set(+$any($event.target).value)">
+          @for (option of repairWindows(); track option.hours) {
+          <option [value]="option.hours">{{ option.label }}</option>
+          }
+        </select>
+      </p>
+      <!-- The record as a shape. A hundred rows of one show read as a hundred
+           incidents; three bars in a row read as "every night", which is the
+           fact that makes somebody look at the feed rather than at the app. -->
+      <div class="repairs-trend" role="img"
+        [attr.aria-label]="'Repairs per day, last ' + repairTrendData().days.length + ' days'"
+        [title]="repairTrendLine()">
+        @for (day of repairTrendData().days; track day.atMs) {
+        <span class="repairs-trend-bar" [class.repairs-trend-bar--empty]="!day.count"
+          [style.height.%]="repairBarHeight(day)"
+          [title]="day.label + ': ' + day.count + (day.count === 1 ? ' repair' : ' repairs')"></span>
+        }
+      </div>
+      <p class="default-hint repairs-trend-line">{{ repairTrendLine() }}</p>
+      <ul class="repairs-list" aria-label="Partial recordings repaired automatically">
+        @for (repair of visibleRepairs(); track repair.file) {
+        <li class="repairs-item">
+          <span class="repairs-when">{{ repairWhen(repair.atMs) }}</span>
+          <strong class="repairs-show">{{ repair.title }}</strong>
+          <span class="repairs-note">{{ repair.note }}</span>
+          @if (repair.cause) {
+          <!-- The rules' sentence, not a post-mortem: the note counts the
+               minutes, this says what stopped the recorder. -->
+          <span class="repairs-cause">{{ repair.cause }}</span>
+          }
+          @if (repairBuild(repair); as build) {
+          <!-- Which build repaired it. The process that wrote this entry has
+               been restarted by a deploy since, so without it a repair from a
+               bug that is already fixed reads like one made by this build. -->
+          <span class="repairs-build">repaired by {{ build }}</span>
+          }
+          @if (repair.title) {
+          <!-- What the capture became: the pass marked its row failed and the
+               DVR rebooked the airing, so the library is where it lives now. -->
+          <button type="button" class="repairs-open" (click)="openRepair(repair)">
+            Show in library
+          </button>
+          }
+        </li>
+        }
+      </ul>
+      @if (repairScopeLine(); as scope) {
+      <p class="default-hint repairs-filtered">{{ scope }}</p>
+      }
+      <p class="default-hint">
+        Newest first, from the recovery pass's own log. Its airing was rebooked
+        at the next showing; the library page lists the same captures.
+      </p>
+      }
+    </div>
+
+    <!-- Caption transcripts are the programme's own CEA-608/708 captions. A
+         channel can broadcast two languages, so this picks the one to
+         transcribe; a track in another language is skipped for whisper. -->
+    <div class="url-editor-row">
+      <label class="url-label" for="caption-language">Caption language</label>
+      <div class="url-value-wrap">
+        <select id="caption-language" class="url-input"
+          [value]="captionLanguage()"
+          [disabled]="captionLanguageBusy()"
+          (change)="setCaptionLanguage($any($event.target).value)">
+          @for (option of captionLanguages; track option.code) {
+          <option [value]="option.code">{{ option.label }}</option>
+          }
+        </select>
+      </div>
+      <p class="default-hint">
+        TV and IPTV transcripts use the programme's own closed captions. When a
+        channel broadcasts two languages, this is the one transcribed; captions
+        in another language are skipped and speech-to-text is used instead.
+        Existing recordings whose captions are in another language are rebuilt
+        automatically, and live TV captions fall back to whatever the channel
+        sends when this language is not broadcast.
+      </p>
+    </div>
+
+    @if (captureCap(); as cap) {
+    <div class="url-editor-row">
+      <label class="url-label" for="capture-cap">Concurrent stream recordings</label>
+      <div class="url-value-wrap">
+        <input id="capture-cap" class="url-input" type="number" min="0" max="64"
+          [value]="cap.chosen ?? cap.effective"
+          [disabled]="captureCapBusy()"
+          (change)="setCaptureCap($any($event.target).valueAsNumber)">
+        <button type="button" class="btn btn-sm"
+          [disabled]="captureCapBusy() || cap.chosen === cap.recommended"
+          (click)="setCaptureCap(cap.recommended)">
+          Use recommended ({{ cap.recommended }})
+        </button>
+        @if (cap.chosen !== null) {
+        <button type="button" class="btn btn-sm"
+          [disabled]="captureCapBusy()"
+          (click)="setCaptureCap(null)">Reset</button>
+        }
+      </div>
+      <p class="default-hint">
+        Running now: {{ cap.effective === 0 ? 'no limit' : cap.effective }}.
+        Recommended for this machine ({{ cap.threads }} threads): {{ cap.recommended }}.
+        Each stream capture uses only a few percent of a core, so the CPU
+        rarely limits this; providers do — Pluto serves about two streams per
+        IP and stalls the rest. TV tuner recordings have their own limit.
+        0 removes the bound.
+      </p>
+    </div>
+    }
+
+    <!-- The limit above prices this machine's CPU; this one prices the
+         PROVIDER. Pluto serves about two streams per IP and stalls the rest
+         with a playlist that keeps answering 200, so three scheduled airings
+         from one host captured 410 s of 1,680, 1,094 of 1,500 and 2,283 of
+         3,240 (bench 2026-11-12). -->
+    @if (hostCap(); as cap) {
+    <div class="url-editor-row">
+      <label class="url-label" for="host-cap">Concurrent recordings per provider</label>
+      <div class="url-value-wrap">
+        <input id="host-cap" class="url-input" type="number" min="0" max="32"
+          [value]="cap.chosen ?? cap.effective"
+          [disabled]="hostCapBusy()"
+          (change)="setHostCap($any($event.target).valueAsNumber)">
+        @if (cap.chosen !== null) {
+        <button type="button" class="btn btn-sm"
+          [disabled]="hostCapBusy()" (click)="setHostCap(null)">Reset</button>
+        }
+      </div>
+      <p class="default-hint">
+        Running now: {{ cap.effective === 0 ? 'no limit' : cap.effective }} from
+        any one streaming provider (default {{ cap.default }}). This is not the
+        CPU limit above and not the tuner limit: it decides how many internet
+        channels one address is asked for at once, and a provider that serves
+        two stalls the third while still answering. 0 removes the bound.
+      </p>
+    </div>
+    }
+
+    <!-- A listen keeps a rolling buffer so it can be paused and rewound. The
+         window is disk as well as time, so how much is a machine choice. -->
+    @if (radioBuffer(); as buffer) {
+    <div class="url-editor-row">
+      <label class="url-label" for="radio-rewind">Internet radio rewind window</label>
+      <div class="url-value-wrap">
+        <select id="radio-rewind" class="url-input"
+          [value]="radioBufferChoice()"
+          [disabled]="radioBufferBusy()"
+          (change)="setRadioBuffer(+$any($event.target).value)">
+          @for (minutes of radioBufferChoices(); track minutes) {
+          <!-- The stored window marks its own option: `[value]` on the select
+               lands before @for builds the list, and the browser then keeps
+               its first option. -->
+          <option [value]="minutes" [selected]="radioBufferSelected(minutes)">
+            {{ minutes }} minutes
+          </option>
+          }
+        </select>
+        @if (buffer.chosen !== null) {
+        <button type="button" class="btn btn-sm"
+          [disabled]="radioBufferBusy()" (click)="setRadioBuffer(null)">Reset</button>
+        }
+      </div>
+      <p class="default-hint">
+        Running now: {{ buffer.effective }} minutes (default {{ buffer.default }}).
+        While a station plays, that much audio stays on disk — about 28 MB per
+        half hour — and is deleted when the listen ends. Longer means you can
+        rewind an interview; shorter means a card with little room keeps it.
+      </p>
+    </div>
+    }
+
+    <!-- A broadcast ad tag (ADWTAG_120000) is not a song: the cutter refuses
+         one now, and this is the switch for what an older library still holds.
+         The pass deletes media, so the sentence says what is left and the off
+         is one press away. -->
+    @if (musicAds(); as ads) {
+    <div class="url-editor-row">
+      <label class="url-label">
+        <input type="checkbox" [checked]="ads.enabled"
+          [disabled]="musicAdsBusy() || ads.deploymentOff"
+          (change)="setMusicAds($any($event.target).checked)" />
+        Drop broadcast ad breaks from the music library
+      </label>
+      <p class="default-hint">{{ musicAdsLine() }}</p>
+    </div>
+    }
+
+    <!-- The recordings library tidies itself in the background: a read-only
+         survey every few hours, and a move only when this is on. Moving a
+         library nobody asked to have moved is a surprise, not a service. -->
+    <div class="url-editor-row">
+      <label class="url-label">
+        <input type="checkbox" [checked]="organizeAuto()?.enabled === true"
+          [disabled]="organizeAutoBusy()"
+          (change)="setOrganizeAuto($any($event.target).checked)" />
+        Organize the library automatically
+      </label>
+      <p class="default-hint">
+        The shell surveys your recordings every few hours whatever this says.
+        With it on, each capture is moved into one folder per show and titles
+        like “Bull” and “Bull ION Plus” become one show.
+      </p>
+      @if (organizeAuto(); as auto) {
+      <p class="default-hint">
+        @if (auto.generatedMs) {
+          Last survey: {{ auto.report?.captures ?? 0 }} capture(s) in
+          {{ auto.report?.shows ?? 0 }} show(s), {{ auto.report?.failed ?? 0 }} failed.
+        } @else {
+          No survey yet — the shell runs one a few minutes after launch.
+        }
+        @if (auto.applied; as applied) {
+          Last pass moved {{ applied.count }} capture(s).
+        }
+        <!-- A row whose capture a join consumed can never play, so the pass
+             clears it unasked. Nothing else on this page would ever mention
+             that, and a refused prune (an unmounted folder) must not read as
+             a library with nothing to clear. -->
+        <!-- "nothing to clear" is an ANSWER, not an empty row: a page that says
+             nothing after a quiet pass cannot be told apart from one whose
+             prune never ran. `pruned` is null when the pass found no stale row
+             at all, so the survey's own count answers there. -->
+        @if (auto.pruned; as pruned) {
+          @if (pruned.refused) {
+            <span class="storage-info">
+              Nothing was cleared: {{ pruned.refused }}.
+            </span>
+          } @else if (pruned.count) {
+            <span class="storage-info">
+              Last pass cleared {{ pruned.count }} row(s) whose capture is gone.
+            </span>
+          } @else {
+            <span class="storage-info">
+              No row was missing its capture — nothing to clear.
+            </span>
+          }
+        } @else if (auto.report?.missingFiles === 0) {
+          <span class="storage-info">
+            No row is missing its capture — nothing to clear.
+          </span>
+        }
+      </p>
+      }
+      @if (organizeAutoNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+      <button class="btn btn-secondary" type="button" (click)="surveyLibraryNow()"
+        [disabled]="organizeAutoBusy()">
+        {{ organizeAutoBusy() ? '…' : 'Survey now' }}
+      </button>
+    </div>
+  </section>
+
+  <!-- What the silicon is actually doing. A firmware clock clamp (the package
+       held at 800 MHz) and a TV transcode that quietly fell back off the
+       hardware encoder (iGPU or Pi VPU) both look like "the machine is slow"
+       everywhere else. -->
+  <section class="about-card" aria-labelledby="hardware-title">
+    <h2 id="hardware-title">Hardware acceleration</h2>
+    @if (hardware(); as hw) {
+    <div class="status-line">
+      <span class="status-label" [title]="hw.cpu.model">CPU clocks</span>
+      <span class="status-pill"
+        [class.status-ok]="hw.cpu.state === 'ok'"
+        [class.status-fail]="hw.cpu.state === 'clamped' || hw.cpu.state === 'degraded'"
+        [title]="hw.cpu.model">
+        {{ cpuClockLabel() }}
+      </span>
+    </div>
+    @if (hw.cpu.hint; as hint) {
+    <p class="section-help storage-error">{{ hint }}</p>
+    }
+
+    <div class="status-line">
+      <span class="status-label">TV transcode</span>
+      <span class="status-pill" [class.status-ok]="hw.video.encode !== 'libx264'">
+        {{
+          hw.video.encode === 'vaapi'
+            ? 'Hardware (VAAPI)'
+            : hw.video.encode === 'v4l2m2m'
+              ? 'Hardware (VPU)'
+              : 'Software (libx264)'
+        }}
+      </span>
+    </div>
+    <p class="default-hint">{{ hw.video.note }}</p>
+
+    @if (hw.output; as out) {
+    <div class="status-line">
+      <span class="status-label">Sound</span>
+      <span class="status-pill"
+        [class.status-ok]="!out.sinkMuted && out.server !== null && out.sound === 'hdmi'"
+        [class.status-fail]="!!out.sinkMuted || out.server === null"
+        [title]="out.sink ?? ''">
+        {{
+          out.sinkMuted
+            ? 'Muted — nothing audible'
+            : out.server === null
+              ? 'No sound server'
+              : out.sound === 'hdmi'
+                ? 'HDMI (display speakers)'
+                : out.sound === 'analog'
+                  ? 'Analog / built-in'
+                  : out.sound
+        }}
+      </span>
+    </div>
+    <!-- The server itself: with none running there is no sink to unmute and
+         no profile to switch, so a card that only reported routing read as a
+         driver problem (2026-11-22). Drawn only when the shell can answer, so
+         an older build adds no invented row. -->
+    @if (out.server !== undefined) {
+    <div class="status-line">
+      <span class="status-label">Sound server</span>
+      <span class="status-pill"
+        [class.status-fail]="!out.server"
+        [class.status-ok]="!!out.server">
+        {{ out.server || 'not running' }}
+      </span>
+    </div>
+    }
+    <!-- A muted microphone is "the assistant cannot hear me" with no error
+         anywhere: the source exists and its level is set. Drawn only when the
+         shell could answer, so an older build adds no invented row. -->
+    @if (out.sourceMuted !== undefined) {
+    <div class="status-line">
+      <span class="status-label">Microphone</span>
+      <span class="status-pill"
+        [class.status-fail]="out.sourceMuted || out.server === null">
+        {{
+          out.server === null
+            ? 'cold — no sound server'
+            : out.sourceMuted
+              ? 'Muted — nothing recorded'
+              : 'ready'
+        }}
+      </span>
+    </div>
+    }
+    <div class="status-line">
+      <span class="status-label">Display</span>
+      <span class="status-pill" [class.status-fail]="!out.displays.length">
+        {{ out.displays.length ? out.displays.join(' · ') : 'no display attached' }}
+      </span>
+    </div>
+    @if (out.note; as note) {
+    <p class="default-hint">{{ note }}</p>
+    }
+    }
+
+    <!-- Every IR receiver the box registers: a remote is an evdev keyboard, so
+         "my remote does nothing" is either the wrong rc protocol enabled or a
+         keymap that cannot produce the keys the app acts on. A tuner's own
+         receiver can be refused by its driver while a USB dongle beside it
+         works, so the card lists them all and the usable one leads. -->
+    @if (irRows(hw); as rows) {
+    @for (ir of rows; track ir.device) {
+    <div class="status-line">
+      <span class="status-label" [title]="ir.name ?? ir.device">
+        {{ rows.length > 1 ? 'IR remote · ' + ir.device : 'IR remote' }}
+      </span>
+      <span class="status-pill"
+        [class.status-ok]="ir.keymapRead && !ir.missing.length"
+        [class.status-fail]="ir.keymapRead && ir.missing.length > 0"
+        [title]="ir.name ?? ir.device">
+        {{ irPillText(hw, ir, $index === 0) }}
+      </span>
+    </div>
+    }
+    @if (rows.length > 1) {
+    <p class="default-hint">
+      This box registers {{ rows.length }} receivers. The one that can drive the
+      app leads; a tuner's own receiver can be refused by its driver while a USB
+      dongle beside it works — <code>scripts/ir-remote-selftest.py --list</code>
+      says which is which.
+    </p>
+    }
+    @if (rows[0]; as ir) {
+    @if (ir.keymapRead && ir.missing.length) {
+    <p class="section-help storage-error">
+      This remote cannot drive the app: {{ ir.missing.join(', ') }} are not decoded.
+      Run <code>sudo scripts/ir-remote-keymap.sh --apply --protocols=nec --install</code>
+      on the box that owns the tuner.
+    </p>
+    }
+    @if (!ir.keymapRead) {
+    @if (ir.keymapTool) {
+    <!-- The tool is here and the read still failed, so the fix is a group, not
+         a package: "install ir-keytable" over a permission problem sends the
+         reader to apt for something they already have. -->
+    <p class="section-help storage-error">
+      <code>ir-keytable</code> is installed but could not read this receiver's
+      keymap — the user that runs the shell must be in the <code>input</code>
+      group (a group change applies at the next login), and a receiver the
+      driver refuses has no keymap to read at all.
+      <code>sudo scripts/setup-tuner-firmware.sh --install</code> adds the group.
+      Protocols: {{ ir.protocols }}.
+    </p>
+    } @else {
+    <p class="default-hint">
+      Install <code>ir-keytable</code> to read which keys this receiver decodes
+      (protocols: {{ ir.protocols }}).
+    </p>
+    }
+    }
+    @if (ir.keymapRead && !ir.missing.length) {
+    <p class="default-hint">
+      A bound keymap is not proof the receiver delivers: some tuners register
+      their remote device and never decode anything (the em28xx WinTV-dualHD
+      reports “Remote control support is not available for this card”).
+      <code>scripts/ir-remote-selftest.py</code> checks that verdict.
+    </p>
+    }
+    }
+    <!-- A remap lives in the driver, so a reboot restores the stock table. The
+         leader's pill says which kind of bound keymap this is (one unit per
+         box, so repeating it on every row would say nothing new), and only an
+         answer of FALSE earns a paragraph — a shell that cannot ask stays
+         silent rather than claiming the remap is for one boot only. -->
+    @if (hw.keymapBoot === false) {
+    <p class="default-hint">
+      This remap lasts until the next reboot: it lives in the driver, so a
+      reboot or a replug restores the stock table.
+      <code>sudo scripts/ir-remote-keymap.sh --apply --install</code> writes the
+      oneshot unit that re-applies it.
+    </p>
+    }
+    }
+
+    <button class="btn btn-secondary" type="button" (click)="refreshHardware()"
+      [disabled]="hardwareBusy()">
+      {{ hardwareBusy() ? 'Probing…' : 'Refresh' }}
+    </button>
+    } @else {
+    <p class="section-help">Checking…</p>
+    }
+  </section>
+  }
+  </section>
+}
+@if (activeTab() === 'tuners') {
+  <section class="about-tab-panel" role="tabpanel" aria-label="TV Tuner Admin">
+  @if (bridge.isDesktop) {
+  <section class="about-card" aria-labelledby="tuner-title">
+    <h2 id="tuner-title">TV Tuner (OTA)</h2>
+    <p class="section-help">
+      Scan broadcast frequencies with the tuner hardware, then map the found services to
+      guide station IDs so they appear in the Broadcast lineup and can be recorded.
+    </p>
+
+    <!-- Media subsystem health drawer: the single support surface for
+         "why doesn't X play" — sessions, producing state, dongle, store. -->
+    <div class="media-health">
+      <button type="button" class="rb-ctrl-btn" (click)="toggleMediaHealth()"
+        [attr.aria-expanded]="mediaHealthOpen()">
+        {{ mediaHealthOpen() ? '▾' : '▸' }} Media health
+      </button>
+      @if (mediaHealthOpen()) {
+        <!-- The entity index is the one background worker this drawer has to
+             mention: it raises no error when it stops, so "why is nothing new?"
+             is asked here. Same sentence and same helper as About's AI card and
+             the entities page, silence included. -->
+        @if (entityBacklogLine(); as queue) {
+          <p class="mh-queue">{{ queue }}</p>
+        }
+        <!-- The queue's STATE, not just its size: a backlog priced at the
+             machine's pace says how long, and `stalled` plus the holders says
+             whether anything is moving at all. Same report the bell sends
+             (read-only, so opening this drawer never spends the notice stamp
+             the Clear button is for). -->
+        @if (entityStall(); as stall) {
+          <div class="status-line mh-index-queue">
+            <span class="status-label">Index queue</span>
+            <span class="status-pill" [class.status-ok]="!stall.starved"
+              [class.status-fail]="stall.starved"
+              title="Starved: sources are waiting and nothing has finished for six hours — the shell's own definition, the one the bell uses.">
+              {{ stall.starved ? 'stalled' : 'moving' }}
+            </span>
+            <span class="status-pill">{{ stall.backlog }} waiting</span>
+            @if (stall.hoursSince !== null) {
+              <span class="status-note">last analysis {{ stall.hoursSince }} h ago</span>
+            }
+            @for (h of stall.holders; track h) {
+              <span class="status-pill"
+                title="Another device is using this machine's Ollama; the index waits behind it.">
+                {{ h }}
+              </span>
+            }
+            <!-- The once-a-day stamp is what makes "nothing rang" ambiguous, so
+                 the control that clears it belongs beside the queue it applies
+                 to. Same command the AI card's button calls, and it answers with
+                 what it found — the row above already states the state. -->
+            <button type="button" class="rb-ctrl-btn" (click)="resetEntityStall()"
+              [disabled]="entityStallBusy()"
+              title="Clears the once-a-day stall notice stamp so the next starved pass rings again.">
+              {{ entityStallBusy() ? 'Clearing…' : 'Clear notice stamp' }}
+            </button>
+          </div>
+          @if (entityStallNotice(); as notice) {
+            <p class="section-help mh-index-queue-note">{{ notice }}</p>
+          }
+        }
+        <!-- The BACKGROUND GATE: every heavy worker waits for a quiet box, so a
+             box that records all evening defers all of it and says nothing. The
+             bars are idle share per hour (an unsampled hour stays empty rather
+             than reading as busy), and the rows are what each once-a-day job is
+             waiting for. Null from the shell draws NO block: "cannot say" and
+             "everything is running" are different answers. -->
+        @if (schedule(); as sched) {
+          <div class="status-line mh-schedule">
+            <span class="status-label">Background work</span>
+            <span class="status-pill" [class.status-ok]="sched.idleNow"
+              [class.status-fail]="!sched.idleNow"
+              [title]="scheduleBusyLine() ?? ''">
+              {{ sched.idleNow ? 'idle' : 'busy' }}
+            </span>
+            @if (scheduleIdleLine(); as share) {
+              <span class="status-note">{{ share }}</span>
+            }
+          </div>
+          @if (!sched.idleNow) {
+            <p class="section-help mh-schedule-busy">{{ scheduleBusyLine() }}</p>
+          }
+          <div class="mh-schedule-bars" role="img"
+            [attr.aria-label]="'Share of each of the last 24 hours the box was idle'">
+            @for (bar of scheduleBars(); track bar.atMs) {
+              <span class="mh-schedule-bar" [class.mh-schedule-bar--none]="bar.pct === null"
+                [style.height.%]="bar.pct === null ? 4 : (bar.pct > 4 ? bar.pct : 4)"
+                [title]="bar.label + ': ' + (bar.pct === null ? 'no sample' : bar.pct + '% idle')"></span>
+            }
+          </div>
+          @if (scheduleJobs().length) {
+            <ul class="mh-schedule-jobs">
+              @for (job of scheduleJobs(); track job.key) {
+                <li class="mh-schedule-job" [class.mh-schedule-job--waiting]="job.waiting">
+                  {{ job.text }}
+                </li>
+              }
+            </ul>
+          }
+        }
+        <!-- The repair record's SHAPE, beside the other records this drawer
+             keeps. The rows in Connection & Storage answer which captures; this
+             answers whether they were one bad night or a run of them, and it is
+             drawn from the same `repairs.json` read (so an active filter narrows
+             it exactly as it narrows the rows). -->
+        @if (repairs().length) {
+          <div class="status-line mh-repairs">
+            <span class="status-label">Repairs</span>
+            <span class="status-pill">{{ repairTrendData().total }} in 14 days</span>
+            <span class="status-note">{{ repairShows().length }} show(s)</span>
+          </div>
+          <div class="repairs-trend" role="img"
+            [attr.aria-label]="'Repairs per day, last ' + repairTrendData().days.length + ' days'">
+            @for (day of repairTrendData().days; track day.atMs) {
+            <span class="repairs-trend-bar" [class.repairs-trend-bar--empty]="!day.count"
+              [style.height.%]="repairBarHeight(day)"
+              [title]="day.label + ': ' + day.count + (day.count === 1 ? ' repair' : ' repairs')"></span>
+            }
+          </div>
+          <p class="section-help mh-repairs-line">{{ repairTrendLine() }}</p>
+          <!-- The record's head under the shape it makes: the bars say "three
+               nights running", the rows say it was the same show every time.
+               The full list, the filters and the causes stay in Connection &
+               Storage, which is where a record is read rather than glanced at. -->
+          <ul class="mh-repair-rows">
+            @for (entry of drawerRepairs(); track entry.atMs + (entry.file ?? '')) {
+            <li class="mh-repair-row">
+              <span class="mh-repair-show">{{ entry.title || 'a capture' }}</span>
+              <span class="status-note">{{ repairWhen(entry.atMs) }}</span>
+              @if (entry.note) {
+                <span class="mh-repair-note">{{ entry.note }}</span>
+              }
+            </li>
+            }
+          </ul>
+          @if (visibleRepairs().length > drawerRepairLimit) {
+            <p class="section-help">the newest {{ drawerRepairLimit }} of
+              {{ visibleRepairs().length }} — the full record is in Connection &amp; Storage</p>
+          }
+        }
+        <!-- The DVR queue's own attention list, in the drawer a headless box is
+             read with. Same rows and same sentences as Coming up's panel (one
+             `attentionRows`), and drawn whether or not anything is waiting —
+             `none` is an answer, and a section that only exists after a bad
+             night is one nobody knows to look for. -->
+        @if (attentionLoaded()) {
+          <div class="status-line mh-attention" id="recordings-needing-attention">
+            <span class="status-label">Recordings needing attention</span>
+            @if (!attention().length) {
+              <span class="status-pill">none</span>
+              <span class="status-note">every scheduled airing is on track</span>
+            } @else {
+              <span class="status-pill">{{ attention().length }}</span>
+              <a class="status-note" routerLink="/upcoming">open Coming up</a>
+            }
+          </div>
+          @if (attention().length) {
+            <ul class="repairs-list" aria-label="Scheduled recordings that need attention">
+              @for (row of attention(); track row.id) {
+                <li class="repairs-item mh-attention-row">
+                  <strong class="repairs-show">{{ row.title }}</strong>
+                  <span class="status-note">{{ row.channel }} · {{ row.windowText }}</span>
+                  <span class="repairs-note">
+                    {{ row.waiting ? 'waiting to start' : 'did not record' }} — {{ row.reason }}
+                  </span>
+                  @if (row.leftText) {
+                    <span class="status-pill">{{ row.leftText }}</span>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        }
+        @if (mediaHealth(); as health) {
+          <div class="status-line">
+            <span class="status-label">Dongle</span>
+            <span class="status-pill" [class.status-ok]="health.dongle === 'present'"
+              [class.status-fail]="health.dongle === 'absent' || health.dongle === 'busy'">
+              {{ dongleLabel() }}
+            </span>
+            <span class="status-label">Store</span>
+            <span class="status-pill" [class.status-ok]="health.storeOk"
+              [class.status-fail]="!health.storeOk">
+              {{ health.storeOk ? '✅ reachable' : '❌ unreachable' }}
+            </span>
+            @if (health.gpu) {
+              <span class="status-label">GPU</span>
+              <span class="status-pill" [class.status-ok]="gpuLabel().startsWith('✅')"
+                [class.status-fail]="!gpuLabel().startsWith('✅')"
+                title="WebKitGTK renderer (WEBKIT_DISABLE_DMABUF_RENDERER / _COMPOSITING_MODE)">
+                {{ gpuLabel() }}
+              </span>
+            }
+          </div>
+          <!-- How many OTA captures this host actually carries: its tuners,
+               capped by what the encode path can sustain. The number the
+               conflict panel and the scheduler warn against, so the limit is
+               explainable here instead of mysterious in the library. -->
+          <div class="status-line">
+            <span class="status-label">OTA recording</span>
+            <span class="status-pill" [class.status-ok]="otaCapacityLabel().startsWith('✅')"
+              [class.status-fail]="otaCapacityLabel().startsWith('⚠️')"
+              title="Concurrent OTA captures this host can carry: its physical tuners, capped by what the encode path sustains (a Pi 4B has 2 tuners and carries one HD capture). Scheduled recordings start at most this many at once — the rest wait for a free slot, and a live view counts against it.">
+              {{ otaCapacityLabel() }}
+            </span>
+          </div>
+          <div class="status-line">
+            <span class="status-label">Sessions</span>
+            @if (health.sessions.length === 0) {
+              <span class="status-pill">none active</span>
+            } @else {
+              @for (s of health.sessions; track s.id) {
+                <span class="status-pill" [class.status-ok]="s.producing"
+                  [class.status-fail]="!s.producing"
+                  title="{{ s.kind }} · {{ s.id }}">
+                  {{ s.kind }}: {{ s.title }} ({{ s.channel }}) —
+                  {{ s.producing ? 'producing' : 'FROZEN' }}
+                </span>
+              }
+            }
+          </div>
+          <!-- Live views the shell STOPPED because their client stopped
+               checking in (a closed tab, a kiosk reload). The session is
+               already gone from the list above by the time anyone looks, so
+               without this a picture that stopped on its own has no
+               explanation anywhere in the app. The record survives a restart
+               (`<app-data>/freed-views.json`), and Clear forgets it: it is a
+               diagnostic a person reads once, not a history.
+               The row is always drawn — `none` is an answer, and a section
+               that only exists after an incident is one nobody knows to look
+               for. Clear is disabled while there is nothing to forget. -->
+          <div class="status-line status-stopped-streams">
+            <span class="status-label">Stopped streams</span>
+            @for (v of health.idleViewsFreed ?? []; track v.atMs + v.title) {
+              <span class="status-pill"
+                title="{{ v.kind }} — its client stopped checking in, so the shell stopped the session. No recording was affected.">
+                {{ v.title }} ({{ v.channel }}) — {{ v.atMs | date:'shortTime' }}
+              </span>
+            }
+            @if (!health.idleViewsFreed?.length) {
+              <span class="status-pill">none</span>
+            }
+            <button type="button" class="rb-ctrl-btn" (click)="clearFreedViews()"
+              [disabled]="!health.idleViewsFreed?.length"
+              [title]="health.idleViewsFreed?.length
+                ? 'Forget this record. It is a diagnostic, not a history: the next sweep starts clean.'
+                : 'Nothing to clear: no live view has been stopped since the record was last cleared.'">
+              Clear
+            </button>
+            @if (freedViewsNotice(); as note) {
+              <span class="status-note">{{ note }}</span>
+            }
+          </div>
+          <!-- What recent deploys did to a scheduled recording. Replacing the
+               binary stops the unit, so an airing in flight is cut; the app
+               resumes it at startup, so the library shows one continuous
+               capture and nothing else on the box names the interruption.
+               `scripts/deploy-headless.sh` writes this file itself, and EVERY
+               deploy writes an entry — "no recording in flight" is an entry,
+               so an empty record means no deploy has run here at all. -->
+          @if (deployCutsLoaded()) {
+            <div class="status-line status-deploy-cuts" id="deploy-record">
+              <span class="status-label">Deploy record</span>
+              @if (!deployCuts().length) {
+                <span class="status-pill">none</span>
+                <span class="status-note">no deploy has run here since this record existed</span>
+              } @else {
+                <span class="status-note">what each update did to a scheduled recording</span>
+              }
+            </div>
+            @if (deployCuts().length) {
+              <ul class="repairs-list deploy-cut-list" aria-label="What recent deploys did to a recording">
+                @for (cut of deployCuts(); track cut.atMs + cut.version) {
+                  <li class="repairs-item">
+                    <span class="repairs-when">{{ repairWhen(cut.atMs) }}</span>
+                    <strong class="repairs-show">{{ cut.version }}</strong>
+                    <span class="repairs-note">{{ deployCutSentence(cut) }}</span>
+                    @if (cutStanding(cut); as standing) {
+                      <span class="status-pill">{{ standing }}</span>
+                    }
+                    @if (ledgerAnswered() && !cutInLedger(cut)) {
+                      <span class="status-note">not in this box's version ledger</span>
+                    }
+                    @if (cutCaptureNote(cut); as note) {
+                      <span class="status-note">{{ note }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+            <!-- The captures themselves. A deploy mark is written beside the
+                 media, so it outlives the twenty-entry record above; the
+                 library stopped drawing it, because a viewer opening their
+                 shows is not asking what an update did. -->
+            @if (cutCaptures().length) {
+              <div class="status-line status-cut-captures" id="cut-captures">
+                <span class="status-label">Resumed captures</span>
+                <span class="status-pill">{{ cutCaptures().length }}</span>
+                <span class="status-note">recordings an update began mid-programme — each plays as one file</span>
+              </div>
+              <ul class="repairs-list cut-capture-list" aria-label="Recordings an update began mid-programme">
+                @for (capture of cutCaptures(); track capture.filePath) {
+                  <li class="repairs-item">
+                    <span class="repairs-when">{{ repairWhen(capture.atMs) }}</span>
+                    <strong class="repairs-show">{{ capture.title || 'a capture' }}</strong>
+                    <span class="repairs-note">
+                      {{ capture.version || 'an update' }} cut this airing@if (capture.parts > 1) { — one file made of {{ capture.parts }} parts }
+                    </span>
+                  </li>
+                }
+              </ul>
+            }
+            @if (rollbackNote(); as note) {
+              <p class="section-help" style="color:#e53935">{{ note }}</p>
+            }
+          }
+          <!-- The versions this box has RUN: the deploy script's own ledger,
+               written once a build is proven live. A deploy that cut nothing
+               has no trace in the record above, and a version number in a
+               support conversation is answered from the box itself. -->
+          @if (deployVersions(); as versions) {
+            <div class="status-line status-deploy-versions" id="deploy-versions">
+              <span class="status-label">Deploy versions</span>
+              @if (!versions.length) {
+                <span class="status-pill">none</span>
+                <span class="status-note">no deploy has recorded a version here yet</span>
+              } @else {
+                <span class="status-note">the builds this box has run, newest first</span>
+              }
+            </div>
+            @if (versions.length) {
+              <ul class="repairs-list deploy-version-list" aria-label="Versions this box has run">
+                @for (entry of versions; track entry.version + entry.atMs) {
+                  <li class="repairs-item">
+                    <span class="repairs-when">{{ repairWhen(entry.atMs) }}</span>
+                    <strong class="repairs-show">{{ entry.version }}</strong>
+                    <span class="repairs-note">{{ entry.commit }}</span>
+                  </li>
+                }
+              </ul>
+            }
+          }
+        } @else if (mediaHealthError(); as err) {
+          <p class="section-help" style="color:#e53935">{{ err }}</p>
+        }
+      }
+    </div>
+    @if (lastScanSummary(); as s) {
+    <p class="section-help storage-info">
+      Last scan: {{ s.imported }} service{{ s.imported === 1 ? '' : 's' }} imported at
+      {{ s.finishedAtMs | date:'medium' }}{{ s.outputFile ? ' — ' + s.outputFile : '' }}.
+      {{ scannedChannels().length }} channel{{ scannedChannels().length === 1 ? '' : 's' }} in the table below.
+    </p>
+    }
+
+    <div class="status-line">
+      <span class="status-label">Tuners</span>
+      @if (tuners().length === 0) {
+      <span class="status-pill status-fail">None detected</span>
+      } @else {
+      @for (t of tuners(); track t) {
+      <span class="status-pill status-ok">{{ t }}</span>
+      }
+      }
+    </div>
+    @if (tuners().length === 0 && tunerHint()) {
+    <p class="section-help storage-info">{{ tunerHint() }}</p>
+    }
+
+    <div class="url-editor-row">
+      <label class="url-label" for="tuner-scan-file">Frequency list</label>
+      <div class="url-value-wrap">
+        <select id="tuner-scan-file" class="url-input" [value]="scanFile()"
+          (change)="scanFile.set($any($event.target).value)">
+          @for (f of scanFiles(); track f) {
+          <option [value]="f">{{ f }}</option>
+          }
+        </select>
+        <label class="url-label" for="tuner-scan-adapter">Adapter</label>
+        <input id="tuner-scan-adapter" type="number" min="0" class="url-input" style="max-width: 5rem"
+          [value]="scanAdapter()" (change)="scanAdapter.set($any($event.target).valueAsNumber || 0)" />
+        <button class="btn btn-primary" type="button" (click)="runTunerScan()" [disabled]="scanBusy() || tuners().length === 0">
+          {{ scanBusy() ? 'Scanning… (takes minutes)' : 'Run scan' }}
+        </button>
+        @if (scanBusy()) {
+        <button class="btn btn-secondary" type="button" (click)="cancelScan()">Stop</button>
+        }
+      </div>
+      @if (scanProgress(); as progress) {
+      <p class="section-help storage-info" role="status" aria-live="polite">{{ progress }}</p>
+      }
+      @if (scanNotice(); as notice) {
+      <p class="section-help storage-info">{{ notice }}</p>
+      }
+      @if (scanError(); as error) {
+      <p class="section-help storage-error">{{ error }}</p>
+      }
+    </div>
+
+    @if (scannedChannels().length > 0) {
+    <div class="scan-table-wrap">
+      <table class="scan-table">
+        <caption class="section-help">
+          Found services — map a guide station ID to each channel you receive
+          @if (sdAutoMapSuggestions().length > 0) {
+          <button class="btn btn-primary" type="button" (click)="autoMapSd()" [style.margin-left]="'0.75rem'">
+            Auto-map from SD ({{ sdAutoMapSuggestions().length }})
+          </button>
+          }
+          @if (sdMappingRepairs().length > 0) {
+          <button class="btn btn-primary" type="button" (click)="repairSdMappings()" [disabled]="repairSdBusy()"
+            style="margin-left: 0.75rem"
+            title="These mappings point one subchannel off: the scan row's own virtual channel names a different Schedules Direct station, so their guide shows a neighbour's schedule. One click re-points them.">
+            {{ repairSdBusy() ? 'Re-pointing…' : 'Fix ' + sdMappingRepairs().length + ' wrong SD mapping' + (sdMappingRepairs().length === 1 ? '' : 's') }}
+          </button>
+          }
+          @if (pendingMappingCount() > 0) {
+          <button class="btn btn-primary" type="button" (click)="saveAllMappings()" [disabled]="saveAllBusy()">
+            {{ saveAllBusy() ? 'Saving…' : 'Save all (' + pendingMappingCount() + ')' }}
+          </button>
+          }
+        </caption>
+        <thead>
+          <tr><th scope="col">RF</th><th scope="col">Virtual</th><th scope="col">Service</th><th scope="col">Station ID</th><th scope="col"></th></tr>
+        </thead>
+        <tbody>
+          @for (row of scannedChannels(); track row.id) {
+          <tr>
+            <td>{{ row.rf_channel }}</td>
+            <td>{{ row.vchannel || '—' }}</td>
+            <td>{{ row.service_name || '—' }}</td>
+            <td>
+              <input class="url-input" type="text" list="station-id-options" [attr.aria-label]="'Station ID for ' + (row.service_name || row.id)"
+                [value]="mappingInputs()[row.id] ?? stationMappings()[row.id] ?? ''"
+                (input)="onMappingInput(row.id, $any($event.target).value)" />
+              @if (isSdMapping(mappingInputs()[row.id] ?? stationMappings()[row.id])) {
+              <span class="status-pill" title="Mapped to your Schedules Direct capture">SD</span>
+              }
+              <button class="btn btn-secondary" type="button" (click)="openSdPicker(row.id)"
+                [disabled]="sdStations() === null && sdStationsError() !== null">
+                {{ sdPickerFor() === row.id ? 'Close list' : 'From SD…' }}
+              </button>
+            </td>
+            <td>
+              <button class="btn btn-secondary" type="button" (click)="saveMapping(row)" [disabled]="mappingBusy()[row.id]">Save</button>
+              @if (stationMappings()[row.id]) {
+              <button class="btn btn-secondary" type="button" (click)="removeMapping(row)" [disabled]="mappingBusy()[row.id]">Remove</button>
+              }
+            </td>
+          </tr>
+          @if (sdSuggestionFor(row.id); as sug) {
+          <tr>
+            <td colspan="5">
+              <button class="btn btn-secondary" type="button" (click)="pickSdStation(row.id, sug.station.stationId)"
+                title="{{ sug.why }} — fill the ID with {{ sug.station.stationId }}">
+                Suggest: {{ sug.station.callsign }}
+                @if (sug.station.affiliate) {
+                <span class="section-help">{{ sug.station.affiliate }}</span>
+                }
+                <span class="section-help">({{ sug.why }})</span>
+              </button>
+            </td>
+          </tr>
+          }
+          @if (sdPickerFor() === row.id) {
+          <tr>
+            <td colspan="5">
+              @if (sdStationsError(); as err) {
+              <p class="section-help storage-error">{{ err }}</p>
+              } @else if (sdStations() === null) {
+              <p class="section-help storage-info" role="status" aria-live="polite">Reading your Schedules Direct capture…</p>
+              } @else {
+              <div class="url-editor-row">
+                <input class="url-input" type="search" placeholder="Filter by callsign, name or channel…"
+                  aria-label="Filter Schedules Direct stations"
+                  [value]="sdStationFilter()" (input)="sdStationFilter.set($any($event.target).value)" />
+                <span class="section-help">Pick a station from your capture — it fills the ID field, then Save.</span>
+              </div>
+              <div class="scan-table-wrap">
+                <table class="scan-table">
+                  <tbody>
+                    @for (st of sdPickerOptions(); track st.stationId) {
+                    <tr>
+                      <td>
+                        @if (st.logoUrl && !logoFailed(st.stationId)) {
+                        <img [proxiedArtwork]="st.logoUrl" alt="" width="30" height="23"
+                          (error)="markLogoFailed(st.stationId)" />
+                        } @else {
+                        <span aria-hidden="true">{{ (st.displayName || st.callsign).slice(0, 2) }}</span>
+                        }
+                      </td>
+                      <td><strong>{{ st.channum || '—' }}</strong></td>
+                      <td>
+                        {{ st.displayName || st.callsign }}<span class="section-help">{{ st.callsign }}</span>
+                        @if (st.affiliate) {
+                        <span class="section-help">{{ st.affiliate }}</span>
+                        }
+                      </td>
+                      <td>
+                        <span class="status-pill" [title]="st.scheduleRows + ' schedule rows in the capture'">
+                          {{ st.scheduleRows > 0 ? st.scheduleRows + ' days of data' : 'no guide data' }}
+                        </span>
+                      </td>
+                      <td>
+                        <button class="btn btn-primary" type="button" (click)="pickSdStation(row.id, st.stationId)">
+                          Use {{ st.stationId }}
+                        </button>
+                      </td>
+                    </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              }
+            </td>
+          </tr>
+          }
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (mappingError(); as error) {
+    <p class="section-help storage-error">{{ error }}</p>
+    }
+    <datalist id="station-id-options">
+      @for (opt of stationOptions(); track opt.value) {
+      <option [value]="opt.value">{{ opt.label }}</option>
+      }
+    </datalist>
+    } @else {
+    <p class="section-help">No scanned channels yet — run a scan above.</p>
+    }
+  </section>
+
+  <section class="about-card" aria-labelledby="epg-title">
+    <h2 id="epg-title">On-air guide (PSIP)</h2>
+    <p class="section-help">
+      Read the broadcast EPG straight off the mux: now/next + 12 hours per channel, with titles,
+      descriptions and ratings. Holds the tuner ~10–25 s — a scan or live tune must not be running.
+    </p>
+    <div class="url-editor-row">
+      <label class="url-label" for="epg-rf">RF channel</label>
+      <input id="epg-rf" type="number" min="2" max="69" class="url-input" style="max-width: 5rem"
+        [value]="epgRf()" (change)="epgRf.set($any($event.target).valueAsNumber || 0)" />
+      <button class="btn btn-primary" type="button" (click)="fetchEpg()" [disabled]="epgBusy()">
+        {{ epgBusy() ? 'Reading on-air guide…' : 'Fetch guide' }}
+      </button>
+    </div>
+    @if (epgBusy()) {
+    <p class="section-help storage-info" role="status" aria-live="polite">{{ epgProgressLabel() }}</p>
+    }
+    @if (epgError(); as error) {
+    <p class="section-help storage-error">{{ error }}</p>
+    }
+    @if (epgGuide(); as guide) {
+    <p class="section-help storage-info">
+      RF {{ guide.rf }}: {{ epgVisibleChannels().length }} channel{{ epgVisibleChannels().length === 1 ? '' : 's' }} with
+      schedule data ({{ guide.channels.length }} on the mux).
+      @if (guide.stationClockAgeDays !== 0) {
+      Times shown relative to the station clock (encoder clock is {{ guide.stationClockAgeDays }} days off).
+      }
+    </p>
+    <div class="scan-table-wrap">
+      <table class="scan-table">
+        <thead>
+          <tr><th scope="col">Ch</th><th scope="col">Name</th><th scope="col">Now / next</th></tr>
+        </thead>
+        <tbody>
+          @for (ch of epgVisibleChannels(); track ch.vchannel) {
+          <tr>
+            <td><strong>{{ ch.vchannel }}</strong></td>
+            <td>{{ ch.shortName }}</td>
+            <td>
+              @if (ch.events[0]; as now) {
+              <span class="status-pill">{{ epgStartLabel(now) }} — {{ now.title }}</span>
+              }
+              @if (ch.events[1]; as next) {
+              <span class="status-pill">next: {{ next.title }}</span>
+              }
+              <button class="btn btn-secondary" type="button" (click)="toggleEpgChannel(ch.vchannel)">
+                {{ epgOpenChannel() === ch.vchannel ? 'Hide' : 'All' }}
+              </button>
+            </td>
+          </tr>
+          @if (epgOpenChannel() === ch.vchannel) {
+          <tr>
+            <td colspan="3">
+              <table class="scan-table">
+                <thead>
+                  <tr><th scope="col">Start</th><th scope="col">Length</th><th scope="col">Rating</th><th scope="col">Program</th></tr>
+                </thead>
+                <tbody>
+                  @for (row of ch.events; track row.eventId + '-' + row.startOffsetSeconds) {
+                  <tr>
+                    <td>{{ epgStartLabel(row) }}</td>
+                    <td>{{ row.durationSeconds / 60 | number:'1.0-0' }} min</td>
+                    <td>{{ row.rating || '—' }}</td>
+                    <td>
+                      {{ row.title }}
+                      @if (row.description) {
+                      <p class="section-help">{{ row.description }}</p>
+                      }
+                    </td>
+                  </tr>
+                  }
+                </tbody>
+              </table>
+            </td>
+          </tr>
+          }
+          }
+        </tbody>
+      </table>
+    </div>
+    }
+  </section>
+
+  <section class="about-card" aria-labelledby="sd-epg-title">
+    <h2 id="sd-epg-title">Schedules Direct guide (local capture)</h2>
+    <p class="section-help">
+      30 days of guide data from your own Schedules Direct account — every
+      lineup the account holds, OTA and streaming — captured by this app
+      itself into <code>~/.xmltv/SchedulesDirect.DB</code>
+      (on Windows: <code>%USERPROFILE%\.xmltv\…</code> — the same capture the
+      server's grabber writes). Refreshes in the background: catch-up on
+      launch, then every 15 min while the app is open but only once the capture
+      is 24 h old (a failed grab stands down 6 h, or a day when Schedules
+      Direct refuses the account).
+    </p>
+    @if (sdGrab(); as grab) {
+      @if (grab.linked) {
+        <div class="url-editor-row">
+          <button class="btn btn-primary" type="button"
+            (click)="grabSdNow()" [disabled]="grab.running">
+            {{ grab.running ? 'Refreshing…' : 'Refresh capture now' }}
+          </button>
+          @if (grab.running) {
+          <span class="status-pill">{{ grab.phase || 'working…' }}</span>
+          }          @else if (grab.error; as err) {
+          <span class="status-pill">{{ err }}</span>
+          @if (sdFailedAtNote(grab); as when) {
+          <span class="status-pill">{{ when }}</span>
+          }
+          @if (sdRetryNote(grab); as note) {
+          <span class="status-pill">{{ note }}</span>
+          }
+          @if (sdAccountRefusalHint(grab); as hint) {
+          <span class="status-pill storage-error">{{ hint }}</span>
+          }
+          } @else if (grab.ok) {
+          <span class="status-pill">last grab {{ grab.ok }}</span>
+          }
+        </div>
+      } @else {
+        <div class="url-editor-row">
+          <label class="url-label" for="sd-link-user">SD username</label>
+          <input id="sd-link-user" class="url-input" type="text" autocomplete="username"
+            [value]="sdLinkUser()" (input)="sdLinkUser.set($any($event.target).value)" />
+          <label class="url-label" for="sd-link-pass">Password</label>
+          <input id="sd-link-pass" class="url-input" type="password" autocomplete="current-password"
+            [value]="sdLinkPass()" (input)="sdLinkPass.set($any($event.target).value)" />
+          <button class="btn btn-primary" type="button" (click)="linkSdAccount()"
+            [disabled]="sdLinkBusy() || !sdLinkUser().trim() || !sdLinkPass()">
+            {{ sdLinkBusy() ? 'Linking…' : 'Link Schedules Direct' }}
+          </button>
+        </div>
+        <p class="section-help storage-info">
+          Linking validates against Schedules Direct, stores the username + a
+          password hash in the capture (never the password itself, never sent
+          anywhere else), and starts the first guide grab.
+        </p>
+      }
+    }
+    @if (sdLinkError(); as linkErr) {
+    <p class="section-help storage-error">{{ linkErr }}</p>
+    }
+    @if (sdStatus(); as status) {
+    <p class="section-help storage-info">
+      @if (status.available) {
+        {{ status.dbPath }} — {{ status.lineups.length }} lineup{{ status.lineups.length === 1 ? '' : 's' }},
+        {{ status.stations }} stations with schedules, data through {{ status.lastDay }}.
+        @if (sdFreshnessLabel(); as fresh) {
+        <span class="status-pill">{{ fresh }}</span>
+        }
+      } @else {
+        {{ status.error || 'Capture not found.' }}
+      }
+    </p>
+    @if (status.available && status.lineups.length > 0) {
+    <div class="url-editor-row">
+      <label class="url-label" for="sd-lineup">Lineup</label>
+      <select id="sd-lineup" class="url-input" [value]="sdLineup()"
+        (change)="sdLineup.set($any($event.target).value)">
+        @for (lu of status.lineups; track lu.lineup) {
+        <option [value]="lu.lineup">{{ lu.lineup }}{{ lu.name ? ' — ' + lu.name : '' }}</option>
+        }
+      </select>
+      <button class="btn btn-primary" type="button" (click)="fetchSdEpg()" [disabled]="sdBusy()">
+        {{ sdBusy() ? 'Reading capture…' : 'Fetch guide' }}
+      </button>
+    </div>
+    }
+    }
+    @if (sdError(); as error) {
+    <p class="section-help storage-error">{{ error }}</p>
+    }
+    @if (sdGuide(); as guide) {
+    <p class="section-help storage-info">
+      {{ guide.lineup }}: {{ sdVisibleChannels().length }} channel{{ sdVisibleChannels().length === 1 ? '' : 's' }} with
+      schedule data ({{ guide.channels.length }} in the lineup).
+    </p>
+    <div class="scan-table-wrap">
+      <table class="scan-table">
+        <thead>
+          <tr><th scope="col">Ch</th><th scope="col">Name</th><th scope="col">Now / next</th></tr>
+        </thead>
+        <tbody>
+          @for (ch of sdVisibleChannels(); track ch.vchannel + '-' + ch.stationId) {
+          <tr>
+            <td><strong>{{ ch.vchannel }}</strong></td>
+            <td>{{ ch.displayName }}<span class="section-help">{{ ch.shortName }}</span></td>
+            <td>
+              @if (ch.events[0]; as now) {
+              <span class="status-pill">{{ sdEventLabel(now) }} — {{ now.title }}</span>
+              }
+              @if (ch.events[1]; as next) {
+              <span class="status-pill">next: {{ next.title }}</span>
+              }
+              <button class="btn btn-secondary" type="button" (click)="toggleSdChannel(ch.vchannel)">
+                {{ sdOpenChannel() === ch.vchannel ? 'Hide' : 'All' }}
+              </button>
+            </td>
+          </tr>
+          @if (sdOpenChannel() === ch.vchannel) {
+          <tr>
+            <td colspan="3">
+              <table class="scan-table">
+                <thead>
+                  <tr><th scope="col">Start</th><th scope="col">Length</th><th scope="col">Rating</th><th scope="col">Program</th></tr>
+                </thead>
+                <tbody>
+                  @for (row of ch.events; track row.startOffsetSeconds + '-' + row.title) {
+                  <tr>
+                    <td>{{ sdEventLabel(row) }}</td>
+                    <td>{{ (row.endOffsetSeconds - row.startOffsetSeconds) / 60 | number:'1.0-0' }} min</td>
+                    <td>{{ row.rating || '—' }}</td>
+                    <td>
+                      {{ row.title }}
+                      @if (row.description) {
+                      <p class="section-help">{{ row.description }}</p>
+                      }
+                    </td>
+                  </tr>
+                  }
+                </tbody>
+              </table>
+            </td>
+          </tr>
+          }
+          }
+        </tbody>
+      </table>
+    </div>
+    }
+  </section>
+
+  <!-- Which starred internet channels the capture can guide, and the ones it
+       cannot: a FAST brand no lineup carries stays a gap, and a channel whose
+       guide name is nothing like the catalog's can be pointed at one here.
+       Nothing is guessed — the choice is the user's. -->
+  <section class="about-card" aria-labelledby="iptv-guide-title">
+    <h2 id="iptv-guide-title">IPTV guide coverage</h2>
+    <p class="section-help">
+      Your starred internet channels get their guide from the Schedules Direct
+      capture. A station is matched by name, then callsign, then by the words
+      both names share once qualifiers (“East”, “Network”, “The”) and a leading
+      provider tag (“Pluto TV”) are dropped — never across countries, and never
+      between two regional copies of one brand. Whatever is left can be pointed
+      at a guide channel here, and that choice wins on every later collection.
+    </p>
+    <div class="url-editor-row">
+      <button class="btn btn-secondary" type="button" (click)="loadEpgCoverage(true)"
+        [disabled]="epgCoverageBusy()">
+        {{ epgCoverageBusy() ? 'Reading…' : 'Refresh coverage' }}
+      </button>
+      @if (epgCoverage(); as cov) {
+        <span class="status-pill" [class.status-ok]="cov.covered >= cov.catalogStations"
+          [class.status-fail]="cov.covered < cov.catalogStations">
+          {{ cov.covered }} of {{ cov.catalogStations }} starred channel{{ cov.catalogStations === 1 ? '' : 's' }} guided
+        </span>
+        @if (cov.mapped > 0) {
+          <span class="status-pill">{{ cov.mapped }} mapped by hand</span>
+        }
+        @if (cov.lineups.length > 0) {
+          <span class="status-pill">lineups: {{ cov.lineups.join(', ') }}</span>
+        }
+        @if (cov.unknown > 0) {
+          <span class="status-pill"
+            title="Ids the bundled catalog does not know — each one is listed below with what it is. No guide can attach to one; re-star the station from the IPTV tab and it resolves again.">
+            {{ cov.unknown }} starred id{{ cov.unknown === 1 ? '' : 's' }} the catalog does not know
+          </span>
+        }
+      }
+    </div>
+    @if (epgCoverage(); as cov) {
+      @if (cov.unknowns.length > 0) {
+        <div class="scan-table-wrap">
+          <table class="scan-table">
+            <caption class="section-help">
+              {{ cov.unknowns.length }} starred id{{ cov.unknowns.length === 1 ? '' : 's' }} the
+              bundled catalog cannot resolve. No guide can attach to one, so it is not a
+              matching failure — re-star the station from the IPTV tab and it resolves again.
+            </caption>
+            <thead>
+              <tr><th scope="col">Starred id</th><th scope="col">What it is</th></tr>
+            </thead>
+            <tbody>
+              @for (unknown of cov.unknowns; track unknown.stationId) {
+                <tr>
+                  <td><code>{{ unknown.stationId }}</code></td>
+                  <td class="section-help">{{ unknown.reason }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+    @if (epgLineups().length > 0) {
+      <div class="url-editor-row">
+        @for (lu of epgLineups(); track lu.lineup) {
+          <span class="status-pill" [title]="lu.read
+            ? 'Read by the internet guide: every non-OTA lineup in the capture is'
+            : 'The antenna lineup the tuner uses — not an internet guide source'">
+            {{ lu.lineup }}{{ lu.transport ? ' · ' + lu.transport : '' }} · {{ lu.channels }} ch{{ lu.read ? '' : ' (OTA)' }}
+          </span>
+        }
+        <button class="btn btn-secondary" type="button" (click)="openSdLineups()">
+          Add a lineup at Schedules Direct
+        </button>
+      </div>
+      <p class="section-help">
+        The internet guide reads <strong>every non-OTA lineup</strong> the
+        capture holds — a satellite or cable package counts, not just a
+        streaming one. Adding a lineup is done on your Schedules Direct
+        account: then <strong>Refresh capture now</strong> (above) and
+        <strong>Refresh coverage</strong> here, and its channels become
+        choices under <em>Choose guide…</em>.
+      </p>
+    }
+    @if (epgCoverageError(); as error) {
+      <p class="section-help storage-error">{{ error }}</p>
+    }
+    @if (epgMapNotice(); as notice) {
+      <p class="section-help storage-info" role="status" aria-live="polite">{{ notice }}</p>
+    }
+    @if (epgCoverage(); as cov) {
+      @if (cov.gaps.length === 0) {
+        <p class="section-help">Every starred channel the catalog knows has a guide.</p>
+      } @else {
+        <div class="scan-table-wrap">
+          <table class="scan-table">
+            <caption class="section-help">
+              {{ cov.gaps.length }} starred channel{{ cov.gaps.length === 1 ? '' : 's' }} with no guide
+            </caption>
+            <thead>
+              <tr><th scope="col">Channel</th><th scope="col">Why</th><th scope="col"></th></tr>
+            </thead>
+            <tbody>
+              @for (gap of cov.gaps; track gap.stationId) {
+                <tr>
+                  <td>
+                    {{ gap.name }}
+                    <span class="section-help">{{ gap.stationId }}</span>
+                  </td>
+                  <td class="section-help">{{ gap.reason }}</td>
+                  <td>
+                    <button class="btn btn-secondary" type="button"
+                      (click)="toggleEpgPicker(gap.stationId)" [disabled]="epgPickerBusy()">
+                      {{ epgPickerFor() === gap.stationId ? 'Close' : 'Choose guide…' }}
+                    </button>
+                    @if (gap.mapped) {
+                      <button class="btn btn-secondary" type="button"
+                        (click)="clearEpgMap(gap.stationId)" [disabled]="epgPickerBusy()">
+                        Use automatic
+                      </button>
+                    }
+                  </td>
+                </tr>
+                @if (epgPickerFor() === gap.stationId) {
+                  <tr>
+                    <td colspan="3">
+                      @if (epgPickerBusy()) {
+                        <p class="section-help">Reading the capture…</p>
+                      } @else if (epgCandidates(); as cands) {
+                        @if (cands.candidates.length === 0) {
+                          <p class="section-help">
+                            No lineup in the capture carries a channel that
+                            resembles {{ cands.stationName }}. Adding a wider
+                            lineup at Schedules Direct, then refreshing the
+                            capture, is the only way to guide it.
+                          </p>
+                        } @else {
+                          <p class="section-help">
+                            Pick the guide channel for {{ cands.stationName }}:
+                          </p>
+                          <div class="url-editor-row">
+                            @for (cand of cands.candidates.slice(0, 12); track cand.lineup + cand.sdStation) {
+                              <button class="btn btn-secondary" type="button"
+                                (click)="saveEpgMap(cands.stationId, cand)" [disabled]="epgPickerBusy()"
+                                [title]="cand.reason + ' · ' + cand.lineup + ' · channel ' + cand.vchannel">
+                                {{ cand.current ? '✓ ' : '' }}{{ cand.name || cand.callsign }}
+                                <span class="section-help">{{ cand.vchannel }} · {{ cand.reason }}</span>
+                              </button>
+                            }
+                          </div>
+                        }
+                      }
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </section>
+
+  <section class="about-card" aria-labelledby="radio-tuner-title">
+    <h2 id="radio-tuner-title">Radio Tuner (OTA FM)</h2>
+    <p class="section-help">
+      Scan the FM band with the NESDR dongle, name found stations via RDS, and
+      star the ones you listen to. Starred stations appear on the Radio page
+      under ★ My Lineup, alongside your internet-radio favorites.
+    </p>
+    <!-- The tuner's playback surfaces in the SAME shared bar as internet
+         radio (RadioPlayerService) — one player, wherever OTA can be heard. -->
+    <app-radio-now-playing></app-radio-now-playing>
+    <app-ota-radio [admin]="true" style="display:block;"></app-ota-radio>
+  </section>
+  } @else {
+  <section class="about-card">
+    <h2>Desktop app required</h2>
+    <p class="section-help">
+      Tuner scanning and station mapping run on the tuner hardware, which is controlled by the
+      desktop app. Open the About page inside the desktop app to administer TV tuners.
+    </p>
+  </section>
+  }
+  </section>
+}
+</div>

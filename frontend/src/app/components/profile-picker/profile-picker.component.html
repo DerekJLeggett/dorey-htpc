@@ -1,0 +1,72 @@
+<div class="pp-root">
+  <button type="button" class="pp-chip" (click)="toggle()"
+    aria-haspopup="dialog" [attr.aria-expanded]="open()"
+    aria-label="Switch profile"
+    [title]="'Profile: ' + (profiles.activeProfile()?.name ?? 'Default')">
+    <span class="pp-chip__icon" aria-hidden="true">{{ iconFor(profiles.activeProfile()?.icon) }}</span>
+    <span class="pp-chip__name">{{ profiles.activeProfile()?.name ?? 'Default' }}</span>
+  </button>
+
+  @if (open()) {
+  <div class="pp-panel" role="dialog" aria-label="Profiles">
+    <div class="pp-panel__head">
+      <span class="pp-panel__title">Who's watching?</span>
+      <button type="button" class="pp-close" (click)="toggle()" aria-label="Close profiles">✕</button>
+    </div>
+
+    <ul class="pp-list">
+      @for (p of profiles.profiles(); track p.id) {
+      <li class="pp-row-wrap">
+        <button type="button" class="pp-row"
+          [class.pp-row--active]="p.id === profiles.activeProfileId()"
+          (click)="choose(p)"
+          [attr.aria-pressed]="p.id === profiles.activeProfileId()">
+          <span class="pp-row__icon" aria-hidden="true">{{ iconFor(p.icon) }}</span>
+          <span class="pp-row__name">{{ p.name }}</span>
+          @if (p.id === profiles.activeProfileId()) {
+          <span class="pp-row__check" aria-hidden="true">✓</span>
+          }
+        </button>
+        @if (p.id !== 1) {
+        <button type="button" class="pp-row__action" (click)="startEdit(p)"
+          [attr.aria-label]="'Edit profile ' + p.name" title="Edit">✎</button>
+        <button type="button" class="pp-row__action pp-row__action--del" (click)="remove(p)"
+          [attr.aria-label]="'Delete profile ' + p.name" title="Delete (removes its favorites and subscriptions)">🗑</button>
+        }
+      </li>
+      }
+    </ul>
+
+    <button type="button" class="pp-add" (click)="startCreate()">＋ New profile</button>
+
+    @if (formOpen()) {
+    <form class="pp-form" (submit)="$event.preventDefault(); save()">
+      <label class="pp-form__label" for="pp-name">{{ editingId() !== null ? 'Rename profile' : 'Profile name' }}</label>
+      <input id="pp-name" class="pp-form__input" type="text" maxlength="40" autocomplete="off"
+        placeholder="Nickname" [value]="editName()"
+        (input)="editName.set($any($event.target).value)" />
+
+      <span class="pp-form__label" id="pp-icon-label">Icon</span>
+      <div class="pp-icon-grid" role="group" aria-labelledby="pp-icon-label">
+        @for (ic of icons; track ic.key) {
+        <button type="button" class="pp-icon"
+          [class.pp-icon--active]="editIcon() === ic.key"
+          (click)="pickIcon(ic.key)"
+          [attr.aria-pressed]="editIcon() === ic.key"
+          [attr.aria-label]="'Icon ' + ic.key">{{ ic.emoji }}</button>
+        }
+      </div>
+
+      @if (error()) {
+      <p class="pp-form__error" role="alert">{{ error() }}</p>
+      }
+
+      <div class="pp-form__actions">
+        <button type="submit" class="pp-btn pp-btn--primary">{{ editingId() !== null ? 'Save' : 'Create' }}</button>
+        <button type="button" class="pp-btn" (click)="resetForm()">Cancel</button>
+      </div>
+    </form>
+    }
+  </div>
+  }
+</div>

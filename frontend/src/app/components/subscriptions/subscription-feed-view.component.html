@@ -1,0 +1,128 @@
+<div class="article-list">
+  <!-- What THIS publication is reporting now: the shell summarizes the feed's
+       own stored stories (never a topic shared with other outlets). The reader
+       only reads it; the button is an explicit ask. -->
+  @if (canSummarize) {
+    <section class="feed-summary" [class.feed-summary--empty]="!summary()"
+      [attr.aria-label]="'Summary of ' + (channelTitle() || 'this feed')">
+      <header class="feed-summary__head">
+        <h3 class="feed-summary__title">What this feed is reporting</h3>
+        @if (summary(); as brief) {
+          <span class="feed-summary__meta"
+            [title]="'Written from ' + brief.articleCount + ' stored stories, newest ' + summaryWhen(brief.newestMs)">
+            {{ brief.articleCount }} {{ brief.articleCount === 1 ? 'story' : 'stories' }} ·
+            summarized {{ summaryWhen(brief.generatedMs) }}
+          </span>
+        }
+        <button type="button" class="feed-summary__action" (click)="summariseNow()"
+          [disabled]="summaryLoading()">
+          {{ summaryLoading() ? 'Summarizing…' : summary() ? 'Refresh summary' : 'Summarize stories' }}
+        </button>
+      </header>
+      @if (summary(); as brief) {
+        <p class="feed-summary__text">{{ brief.summary }}</p>
+        @if (brief.model) {
+          <!-- Named, not just "AI": the app-wide model is a setting, and a card
+               written by last week's model should say so. -->
+          <p class="feed-summary__by"
+            [title]="'This summary was written by the local model ' + brief.model + '. Picking another model in About rewrites it on the next pass.'">
+            Written by {{ brief.model }}
+          </p>
+        }
+      } @else if (!summaryLoading()) {
+        <p class="feed-summary__hint">
+          A short AI summary of what this publication is reporting now, written from its own recent stories.
+          The shell writes one as new stories arrive.
+        </p>
+      }
+      @if (summaryError(); as failure) {
+        <p class="feed-summary__error">{{ failure }}</p>
+      }
+    </section>
+  }
+  @if (loading()) {
+    @for (s of skeletons; track s) {
+      <div class="article-skeleton">
+        <div class="skel w-50"></div>
+        <div class="skel w-85 skel-title"></div>
+        <div class="skel w-90"></div>
+        <div class="skel w-35 skel-sm"></div>
+      </div>
+    }
+  }
+  @if (!loading() && error()) {
+    <div class="list-message list-error">
+      <span class="msg-icon">⚠️</span>
+      <p>{{ error() }}</p>
+      <button class="retry-btn" (click)="loadFeedContent()">Retry</button>
+    </div>
+  }
+  @if (!loading() && !error()) {
+    @for (item of feedItems(); track item.link) {
+      <!-- In-place reading: an expanded card shows the FULL article body
+           (content:encoded when present) with its images inline, instead of
+           only the 160-char excerpt. Collapsed cards keep the compact
+           summary; the chevron communicates the toggle. -->
+      <article
+        class="article-card article-card--expandable"
+        [class.active]="selectedItemLink() === item.link"
+        [class.expanded]="expandedLink() === item.link">
+        <button
+          type="button"
+          class="article-card__toggle"
+          (click)="toggleArticle(item)"
+          [attr.aria-expanded]="expandedLink() === item.link"
+          [attr.aria-label]="(expandedLink() === item.link ? 'Collapse ' : 'Expand ') + item.title">
+          <div class="card-main">
+            <div class="card-meta">
+              <span class="meta-date">{{ relativeDate(item.pubDate) }}</span>
+              @if (item.author) {
+                <span class="meta-sep">·</span>
+                <span class="meta-author">{{ item.author }}</span>
+              }
+              @if (item.category) {
+                <span class="meta-tag">{{ item.category }}</span>
+              }
+            </div>
+            <h3 class="card-title">{{ item.title }}</h3>
+            @if (expandedLink() !== item.link) {
+              <p class="card-excerpt">{{ excerpt(item) }}</p>
+            }
+            <span class="reading-time">{{ readingTime(item) }} min read</span>
+          </div>
+          @if (item.imageUrl) {
+            <div class="card-thumb">
+              <img [proxiedArtwork]="item.imageUrl" [alt]="item.title" loading="lazy" />
+            </div>
+          }
+        </button>
+        @if (expandedLink() === item.link) {
+          <div class="article-card__full">
+            @if (item.imageUrl) {
+              <div class="article-card__hero">
+                <img [proxiedArtwork]="item.imageUrl" [alt]="item.title" loading="lazy" />
+              </div>
+            }
+            <div class="article-card__body" [innerHTML]="fullBody(item)"></div>
+            @if (item.link) {
+              <app-source-synopsis kind="link" [sourceId]="item.link" />
+            }
+            @if (item.link) {
+              <div class="article-card__footer">
+                <a [href]="item.link" target="_blank" rel="noopener noreferrer" class="original-link">
+                  Read original article
+                </a>
+              </div>
+            }
+          </div>
+        }
+      </article>
+    }
+    @if (feedItems().length === 0) {
+      <div class="list-message">
+        <span class="msg-icon">📭</span>
+        <p>No articles in this feed</p>
+      </div>
+    }
+  }
+</div>

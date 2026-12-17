@@ -1,0 +1,110 @@
+/*
+ * TV mode (10-foot UI) styles.
+ *
+ * Applied while <app-root class="tv-mode"> is active (the "TV Mode: ON" header
+ * toggle, persisted in localStorage). Everything is scoped under .tv-mode so
+ * normal desktop/mobile rendering is untouched.
+ *
+ * Two tiers:
+ *  - Base (any viewport): unmistakable focus ring for remote/gamepad spatial
+ *    navigation, 44px hit targets, and a kiosk bar that never blocks clicks
+ *    in the area it covers. Phones/tablets in TV mode stop here.
+ *  - TV-sized screens (>= 1280px): full 10-foot treatment — larger base type
+ *    so UI is legible from ~3m, bigger kiosk bar, roomier header.
+ */
+
+/* ---- Base tier ---------------------------------------------------------------- */
+
+/* Focus (not just :focus-visible): spatial navigation sets .focus()
+   programmatically, which some TV webviews never match against
+   :focus-visible. The ring must survive 3m viewing distance. */
+html.tv-mode :where(a, button, input, select, textarea, [tabindex], [role='button'], [role='link']):focus {
+  outline: 4px solid #ffd54f;
+  outline-offset: 3px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.55);
+  z-index: 1;
+  position: relative;
+}
+
+/* Row-like focusables (list items, cards) get an inner ring so the highlight
+   is obvious even at panel edges. */
+html.tv-mode :where(li[tabindex], [data-remote-focusable='true']):focus {
+  outline-offset: -4px;
+}
+
+/* Remote-first hit targets (mirrors the coarse-pointer rules for touch). */
+html.tv-mode button,
+html.tv-mode a,
+html.tv-mode [role='button'],
+html.tv-mode [role='link'],
+html.tv-mode select {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Kiosk bar: only its buttons capture pointers, so the bar never blocks
+   clicks on page content that happens to sit underneath (e.g. bottom-edge
+   scroll targets on short viewports). */
+html.tv-mode .tv-kiosk-bar {
+  pointer-events: none;
+}
+
+html.tv-mode .tv-kiosk-bar button {
+  pointer-events: auto;
+}
+
+/* ---- TV tier (10-foot displays) ------------------------------------------------ */
+
+@media (min-width: 1280px) {
+  /* 10-foot type scale: rem-based so every rem-sized UI scales together. */
+  html.tv-mode {
+    font-size: 118%;
+  }
+
+  /* The bar is a fixed-height single row (see app.css): the 10-foot tier only
+     widens its horizontal padding, never its vertical padding, or the row
+     grows taller than the height pages reserve for it. */
+  html.tv-mode .global-header {
+    padding: 0 0.75rem !important;
+  }
+
+  html.tv-mode .gh-tab,
+  html.tv-mode .gh-icon-btn {
+    font-size: 1.05rem;
+  }
+
+  html.tv-mode .tv-kiosk-bar {
+    gap: 0.75rem;
+    padding: 0.7rem;
+    border-radius: 14px;
+  }
+
+  html.tv-mode .tv-kiosk-bar button {
+    min-height: 52px;
+    min-width: 88px;
+    font-size: 1.05rem;
+    font-weight: 600;
+    border-radius: 10px;
+  }
+
+  html.tv-mode .voice-toast {
+    font-size: 1rem;
+    padding: 0.7rem 1.2rem;
+    max-width: min(640px, 90vw);
+  }
+
+  /* Native media control glyphs are tiny from a couch; give them room. */
+  html.tv-mode audio,
+  html.tv-mode video {
+    min-height: 54px;
+  }
+}
+
+/* Respect reduced motion: kill our transitions if the user asks. */
+@media (prefers-reduced-motion: reduce) {
+  html.tv-mode * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

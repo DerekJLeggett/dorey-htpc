@@ -1,0 +1,405 @@
+<div class="up-page">
+  <header class="up-head">
+    <div class="up-head__text">
+      <h1>Coming up</h1>
+      <p class="up-lede">
+        Every airing on the channels in your lineup in the next {{ days() }} days, grouped by
+        title — your antenna's saved channels and the internet stations you follow. The record
+        button books the earliest showing that fits this machine; later ones are listed below
+        each tile, and any that clashes with what is already scheduled is skipped for one that
+        does not.
+      </p>
+      @if (guide()?.lineups?.length) {
+        <p class="up-source">Guide source: {{ lineups() }}</p>
+      }
+    </div>
+    <div class="up-head__actions">
+      <label class="up-field">
+        <span>Window</span>
+        <select [value]="days()" (change)="setDays($any($event.target).value)">
+          <!-- `[value]` on the select is applied before `@for` has built the
+               list, so the control showed the first option (7 days) while the
+               page really read 14. Selection is marked per option instead, the
+               same way the voice picker does it. -->
+          @for (option of dayOptions; track option) {
+            <option [value]="option" [selected]="option === days()">{{ option }} days</option>
+          }
+        </select>
+      </label>
+      <button type="button" class="up-refresh" (click)="reload()" [disabled]="loading()">
+        {{ loading() ? 'Reading…' : 'Refresh' }}
+      </button>
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="up-error" role="alert">{{ error() }}</p>
+  } @else {
+    @if (captureNote()) {
+      <p class="up-note">{{ captureNote() }}</p>
+    }
+    @if (artworkNote()) {
+      <p class="up-note">{{ artworkNote() }}</p>
+    }
+
+    <!-- The queue's own trouble, drawn where the next airing is booked: a row
+         waiting for a slot, or one that never recorded, is exactly the reason
+         another booking tonight will clash. The library lists the same rows
+         from the same table — this is the same fact, one page earlier. -->
+    @if (trouble().length) {
+      <section class="up-trouble" aria-labelledby="up-trouble-title">
+        <h2 class="up-trouble__title" id="up-trouble-title">
+          ⚠ {{ trouble().length === 1 ? 'A scheduled recording needs' : trouble().length + ' scheduled recordings need' }}
+          attention
+        </h2>
+        <p class="up-trouble__help">
+          An airing that already missed can be recorded again from here — the next showing the
+          guide holds is booked. Cancel gives up an airing that has not started yet.
+        </p>
+        <ul class="up-trouble__rows">
+          @for (row of trouble(); track row.id) {
+            <li class="up-trouble__row">
+              <strong>{{ row.title }}</strong>
+              <span class="up-trouble__where">{{ row.channel }}</span>
+              <span class="up-trouble__when">{{ row.windowText }}</span>
+              <span class="up-trouble__why">
+                {{ row.waiting ? 'waiting to start' : 'did not record' }} — {{ row.reason }}
+              </span>
+              @if (row.leftText) {
+                <span class="up-trouble__left">{{ row.leftText }}</span>
+              }
+              <span class="up-trouble__actions">
+                <!-- The recordings page opens a show's own episodes from
+                     `?show=`, and PLAYS the capture that began at `?at=` — so
+                     a failure the box did record part of leads to that
+                     episode, not to the show among two hundred tiles. A row
+                     still waiting has recorded nothing, so it carries no
+                     stamp instead of aiming at somebody else's capture. -->
+                <a
+                  class="up-trouble__open"
+                  routerLink="/iptv/recordings"
+                  [queryParams]="{ show: row.title, at: row.waiting ? null : row.startMs }"
+                  [attr.aria-label]="'Open ' + row.title + ' in the recordings library'"
+                  >Open in the library</a
+                >
+                @if (troubleCanRecover(row)) {
+                  <button
+                    type="button"
+                    class="up-trouble__fix"
+                    (click)="recoverTrouble(row)"
+                    [disabled]="troubleRecovering() === row.id"
+                    [attr.aria-label]="'Record the next airing of ' + row.title"
+                  >
+                    {{ troubleRecovering() === row.id ? 'Booking…' : 'Record the next airing' }}
+                  </button>
+                }
+                <!-- Only after a recovery press found nothing to book: a
+                     standing rule is a bigger commitment than the press that
+                     answers one failure, so it is offered, not always drawn. -->
+                @if (troubleOffer() === row.id) {
+                  <button
+                    type="button"
+                    class="up-trouble__series"
+                    (click)="bookSeriesFromTrouble(row)"
+                    [disabled]="troubleSeriesBusy() === row.id"
+                    [attr.aria-label]="'Record the series ' + row.title"
+                  >
+                    {{ troubleSeriesBusy() === row.id ? 'Working…' : 'Record the series' }}
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="up-trouble__cancel"
+                  (click)="cancelTrouble(row.id)"
+                  [disabled]="troubleCancelling() === row.id"
+                  [attr.aria-label]="troubleCancelLabel(row) + ' ' + row.title"
+                >
+                  {{
+                    troubleCancelling() === row.id ? 'Clearing…' : troubleCancelLabel(row)
+                  }}
+                </button>
+              </span>
+            </li>
+          }
+        </ul>
+        <a class="up-trouble__more" routerLink="/iptv/recordings">Open the recordings library</a>
+      </section>
+    }
+
+    <!-- The series sweep's own queue: airings it wants but cannot book yet.
+         Nothing to cancel here (no row exists), which is why this is a separate
+         list from the trouble panel — but a series rule whose airings are all
+         waiting looks exactly like one that is not running, so it is said. -->
+    @if (deferred().length) {
+      <section class="up-trouble up-trouble--deferred" aria-labelledby="up-deferred-title">
+        <h2 class="up-trouble__title" id="up-deferred-title">
+          ⏳
+          {{
+            deferred().length === 1
+              ? 'A series airing is'
+              : deferred().length + ' series airings are'
+          }}
+          waiting for a free slot
+        </h2>
+        <ul class="up-trouble__rows">
+          @for (row of deferred(); track row.key) {
+            <li class="up-trouble__row">
+              <strong>{{ row.title }}</strong>
+              <span class="up-trouble__where">{{ row.channel }}</span>
+              <span class="up-trouble__when">{{ row.windowText }}</span>
+              <span class="up-trouble__why">
+                booked as soon as a slot frees — the sweep retries every 90 s while it is still on
+              </span>
+              @if (row.leftText) {
+                <span class="up-trouble__left">{{ row.leftText }}</span>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    <div class="up-filters">
+      <div class="up-kinds" role="group" aria-label="Type of show">
+        @for (option of kinds; track option.value) {
+          <button
+            type="button"
+            class="up-chip"
+            [class.up-chip--on]="kind() === option.value"
+            [attr.aria-pressed]="kind() === option.value"
+            (click)="setKind(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        }
+      </div>
+
+      <label class="up-field">
+        <span>Genre</span>
+        <select [value]="genre() ?? ''" (change)="setGenre($any($event.target).value)">
+          <option value="">Any genre</option>
+          @for (facet of genres(); track facet.label) {
+            <option [value]="facet.label">{{ facet.label }} ({{ facet.count }})</option>
+          }
+        </select>
+      </label>
+
+      <label class="up-field">
+        <span>Rating</span>
+        <select [value]="rating() ?? ''" (change)="setRating($any($event.target).value)">
+          <option value="">Any rating</option>
+          @for (facet of ratings(); track facet.label) {
+            <option [value]="facet.label">{{ facet.label }} ({{ facet.count }})</option>
+          }
+        </select>
+      </label>
+
+      <label class="up-search">
+        <span class="up-sr">Search titles</span>
+        <input
+          type="search"
+          placeholder="Search titles, genres…"
+          [value]="query()"
+          (input)="setQuery($any($event.target).value)"
+        />
+      </label>
+
+      <span class="up-count">
+        {{ titles().length }} of {{ total() }} title{{ total() === 1 ? '' : 's' }}
+      </span>
+      @if (hasFilters()) {
+        <button type="button" class="up-clear" (click)="clearFilters()">Clear filters</button>
+      }
+    </div>
+
+    <p class="up-source">
+      Ratings are the guide's broadcast content ratings (TV-14, PG-13…). The guide carries no
+      customer reviews, so none are shown here.
+    </p>
+
+    @if (notice()) {
+      <p class="up-notice" role="status">{{ notice() }}</p>
+    }
+
+    @if (loading() && !titles().length) {
+      <p class="up-empty">Reading the guide…</p>
+    } @else if (!titles().length) {
+      <p class="up-empty">
+        Nothing matches this window. Try a wider window, another genre, or clear the text filter.
+      </p>
+    } @else {
+      <div class="up-grid">
+        @for (title of titles(); track title.key) {
+          <article class="up-tile">
+            <div class="up-poster">
+              @if (poster(title); as src) {
+                <img [src]="src" [alt]="title.title" loading="lazy" />
+              } @else {
+                <span class="up-poster__fallback" aria-hidden="true">
+                  {{ title.kind === 'movie' ? '🎬' : '📺' }}
+                </span>
+              }
+              @if (title.rating) {
+                <span class="up-badge">{{ title.rating }}</span>
+              }
+              @if (title.airings.length > 1) {
+                <span class="up-badge up-badge--count">{{ title.airings.length }} airings</span>
+              }
+              @if (scheduledCount(title); as held) {
+                <span class="up-badge up-badge--scheduled">{{ held }} scheduled</span>
+              }
+              @if (seriesBadge(title); as label) {
+                <span
+                  class="up-badge up-badge--series"
+                  [class.up-badge--paused]="seriesState(title) === 'paused'"
+                >
+                  {{ label }}
+                </span>
+              }
+            </div>
+            <div class="up-body">
+              <h2>{{ title.title }}</h2>
+              @if (title.description) {
+                <p class="up-plot" [title]="title.description">{{ title.description }}</p>
+              }
+              <p class="up-meta">{{ metaLine(title) }}</p>
+              <p class="up-next">{{ nextLine(title) }}</p>
+              <!-- The two choices a viewer actually makes, both named for what
+                   they do. A press books the airing THIS tile names (what is on
+                   now, else the next) — never a later showing it could have
+                   climbed to, which is how "record this film" silently became
+                   "record tomorrow's airing". A clash is explained here and
+                   answered at the press by the conflict panel. -->
+              <div class="up-actions">
+                <button
+                  type="button"
+                  class="up-rec"
+                  (click)="recordCurrent(title)"
+                  [disabled]="busyKey() === title.key || recDisabled(title)"
+                  [attr.aria-label]="
+                    'Record current airing of ' + title.title + ' — ' + recTarget(title)
+                  "
+                  [attr.title]="recTarget(title)"
+                >
+                  {{ busyKey() === title.key ? 'Scheduling…' : recLabel(title) }}
+                </button>
+                <button
+                  type="button"
+                  class="up-series__btn"
+                  [class.up-series__btn--on]="seriesState(title) === 'on'"
+                  (click)="toggleSeries(title)"
+                  [disabled]="
+                    busySeriesKey() === title.key ||
+                    (seriesState(title) === 'off' && seriesStations(title).length === 0)
+                  "
+                  [attr.aria-label]="seriesButtonLabel(title) + ' — ' + title.title"
+                >
+                  {{ busySeriesKey() === title.key ? 'Working…' : seriesButtonLabel(title) }}
+                </button>
+              </div>
+              @if (recNote(title); as why) {
+                <p class="up-why">{{ why }}</p>
+              }
+              <p class="up-series__hint">{{ seriesHint(title) }}</p>
+              @if (seriesStat(title); as stat) {
+                <span class="up-series__stat">{{ stat }}</span>
+              }
+              <!-- The list is rendered only while the drawer is OPEN. Three
+                   hundred tiles keep their airings here, so rendering them
+                   under a collapsed `<details>` put ~40,000 elements on the
+                   page for a Series window and made the chip's own press the
+                   slowest thing on the screen (bench 2026-11-12: 454 ms
+                   against 60 ms for Movies, whose tiles have fewer showings).
+                   The summary above is always drawn, so the count is still
+                   visible before the press. -->
+              <details
+                class="up-airings"
+                (toggle)="onAiringsToggled(title, $event)"
+              >
+                <summary>{{ title.airings.length }} airing{{ title.airings.length === 1 ? '' : 's' }}</summary>
+                @if (airingsOpen(title)) {
+                <ul>
+                  @for (airing of title.airings; track airing.stationId + ':' + airing.startMs) {
+                    <li>
+                      <span class="up-airing__when">{{ airing.startMs | date: 'EEE d MMM, h:mm a' }}</span>
+                      <span class="up-airing__where">{{ airing.channelName }}</span>
+                      <span
+                        class="up-airing__ok"
+                        [class.up-airing__ok--no]="airingState(airing) === 'no stream'"
+                        [class.up-airing__ok--booked]="airingState(airing) === 'scheduled'"
+                      >
+                        {{ airingLabel(airing) }}
+                      </span>
+                    </li>
+                  }
+                </ul>
+                }
+              </details>
+            </div>
+          </article>
+        }
+      </div>
+
+      @if (canLoadMore()) {
+        <div class="up-more-row">
+          <button type="button" class="up-more" (click)="loadMore()" [disabled]="loadingMore()">
+            {{ loadingMore() ? 'Loading…' : 'Load more titles' }}
+          </button>
+          <span class="up-count">{{ total() - titles().length }} more in this window</span>
+        </div>
+      }
+    }
+  }
+
+  <!-- The clash this press created, answered here. Every airing in the
+       over-subscribed window is listed with the one just booked marked, and a
+       Cancel on each — including that one, because which show to lose is the
+       person's call. "Keep both" leaves the bell's warning standing. -->
+  @if (conflict(); as panel) {
+    <div class="up-conflict__overlay" role="dialog" aria-modal="true" aria-labelledby="up-conflict-title">
+      <div class="up-conflict">
+        <h2 class="up-conflict__title" id="up-conflict-title">⚠ Recording conflict</h2>
+        <p class="up-conflict__headline">{{ panel.headline }}</p>
+        <p class="up-conflict__sentence">{{ panel.sentence }}</p>
+        <ul class="up-conflict__rows">
+          @for (row of panel.rows; track row.id) {
+            <li class="up-conflict__row" [class.up-conflict__row--mine]="row.mine">
+              <strong>{{ row.title }}</strong>
+              <span class="up-conflict__where">{{ row.channel }}</span>
+              <span class="up-conflict__when">{{ row.windowText }}</span>
+              @if (row.mine) {
+                <span class="up-conflict__badge">just booked</span>
+              }
+              <button
+                type="button"
+                class="up-conflict__cancel"
+                (click)="cancelConflict(row.id)"
+                [disabled]="conflictCancelling() === row.id"
+                [attr.aria-label]="
+                  row.mine
+                    ? 'Cancel ' + row.title + ', the airing just booked'
+                    : 'Cancel ' + row.title + ' and keep this airing'
+                "
+              >
+                {{
+                  conflictCancelling() === row.id
+                    ? 'Cancelling…'
+                    : row.mine
+                      ? 'Cancel this new one'
+                      : 'Cancel this one'
+                }}
+              </button>
+            </li>
+          }
+        </ul>
+        <p class="up-conflict__note">
+          Nothing is cancelled unless you choose. Keeping both leaves the warning in the bell: the
+          later airing may be missed, not the earlier one.
+        </p>
+        <button type="button" class="up-conflict__keep" (click)="dismissConflict()">
+          Keep both
+        </button>
+      </div>
+    </div>
+  }
+</div>

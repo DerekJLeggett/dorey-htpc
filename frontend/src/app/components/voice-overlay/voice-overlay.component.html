@@ -1,0 +1,20 @@
+@if (voice.isAwake()) {
+<div class="voice-overlay" role="status" aria-live="polite">
+  <div class="voice-overlay-head">
+    <span class="voice-overlay-dot" [class.busy]="voice.isTranscribing()" aria-hidden="true"></span>
+    <strong class="voice-overlay-state">{{ stateLabel() }}</strong>
+    <button type="button" class="voice-overlay-sleep" title="Say “go to sleep”, or click"
+      (click)="sleep()">Sleep</button>
+  </div>
+
+  @if (voice.lastHeard(); as heard) {
+  <p class="voice-overlay-heard">“{{ heard }}”</p>
+  } @else {
+  <p class="voice-overlay-heard voice-overlay-muted">Say a command…</p>
+  }
+
+  @if (voice.listeningStatus(); as status) {
+  <p class="voice-overlay-action">{{ status }}</p>
+  }
+</div>
+}

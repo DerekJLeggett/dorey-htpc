@@ -1,0 +1,133 @@
+/* Rows in About → Connection & Storage. The page's own `.url-editor-row` rules
+   do not reach inside a component, so the shapes they share are restated here
+   against this component's classes. */
+.auth {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.auth__row {
+  padding: 0.85rem 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.auth__title {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.auth__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin-bottom: 0.4rem;
+}
+
+.auth__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 16rem;
+  min-width: 10rem;
+}
+
+.auth__field span {
+  font-size: 0.82rem;
+  opacity: 0.8;
+}
+
+.auth__saved {
+  font-size: 0.85rem;
+}
+
+.auth__hint,
+.auth__note {
+  margin: 0.25rem 0 0.4rem;
+  font-size: 0.85rem;
+  opacity: 0.78;
+  max-width: 80ch;
+}
+
+.auth__note {
+  opacity: 0.9;
+}
+
+.auth__link {
+  color: var(--link-color);
+}
+
+/* The device code is read across a room and typed on a phone, so it is the
+   largest text here and sits beside a QR of the same address. */
+.auth__device {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--border-color);
+}
+
+.auth__device-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.auth__device-text {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.auth__device-code {
+  margin: 0.2rem 0 0.4rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  user-select: all;
+}
+
+.auth__qr {
+  flex: 0 0 auto;
+  width: 9rem;
+}
+
+.auth__account {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.5rem 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.auth__avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+
+.auth__account-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.auth__presence {
+  font-size: 0.82rem;
+  opacity: 0.78;
+}
+
+@media (max-width: 480px) {
+  .auth__qr {
+    width: 7rem;
+  }
+
+  .auth__device-code {
+    font-size: 1.3rem;
+  }
+}

@@ -1,0 +1,1037 @@
+/* Home dashboard: charts over the app's own index.
+   Colours come from the theme variables so light and dark both work; the bar
+   and slice accents are fixed because they are data, not text. */
+
+.home-container {
+  width: 100%;
+  max-width: 1440px;
+  margin: 32px auto 48px;
+  padding: 0 3vw;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  color: var(--text-primary);
+}
+
+/* ---- Head ---------------------------------------------------------- */
+.dash-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.dash-title h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.dash-lede {
+  margin: 8px 0 0;
+  max-width: 70ch;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.dash-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  /* A chip may not be wider than the phone drawing it: the longest saved-trip
+     name measured 344px on a 320px screen and pushed the whole row off it (the
+     320px sweep's own reading), so the row must be free to shrink and every
+     chip ellipsises instead of hanging over the edge. */
+  min-width: 0;
+}
+
+.dash-actions > * {
+  max-width: 100%;
+}
+
+.dash-actions > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dash-age {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dash-refresh {
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #fff;
+  background: #1976d2;
+  border: 0;
+  border-radius: 999px;
+  padding: 9px 20px;
+  cursor: pointer;
+}
+
+.dash-refresh:hover:not(:disabled),
+.dash-refresh:focus-visible {
+  background: #1565c0;
+  outline: none;
+}
+
+.dash-refresh:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Whose numbers these are — the same muted pill as the output chip, because it
+   is a statement of scope, not a state anyone has to act on. */
+.dash-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+/* A muted tone on purpose: it is a fact about the box, not an alarm. */
+.output-chip,
+.dash-facebook {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+/* The Car shopper's Facebook chip is LINK, not a status line, and it wears its
+   own class: `gateway-parity` asserts `.output-chip` is the box's sound and
+   display route, so a second element sharing that class is a strict-mode
+   failure in a spec that has nothing to do with cars. */
+.dash-facebook {
+  text-decoration: none;
+}
+
+/* The account's own picture, at chip size: a 200px square shrunk by CSS is a
+   layout shift, so the box is fixed and the crop is round. */
+.dash-facebook__avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+
+.dash-facebook:hover {
+  border-color: var(--text-secondary);
+}
+
+/* YouTube's day allowance. Its own class for the reason above: a spec owns
+   `.output-chip`, and a second element wearing it is a strict-mode failure. */
+.dash-youtube {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
+.dash-youtube:hover {
+  border-color: var(--text-secondary);
+}
+
+/* What this box remembers about YouTube: the same pill as the allowance, with a
+   title's own length capped so one long video name cannot push the row apart. */
+.dash-youtube-kept {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 22ch;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-decoration: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dash-youtube-kept:hover {
+  border-color: var(--text-secondary);
+}
+
+/* Twitch follows. A follow is local, so the chip is drawn with no Twitch
+   credential; the colour is reserved for "somebody is live". Its own class,
+   for the strict-locator reason above. */
+.dash-twitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
+.dash-twitch:hover {
+  border-color: var(--text-secondary);
+}
+
+.dash-twitch--live {
+  border-color: #b31217;
+  color: #b31217;
+}
+
+/* The Twitch APPLICATION's state — a different fact from the follows chip
+   beside it. Amber for the one state that needs a person: a Public app whose
+   client id is saved but whose one code has not been typed yet. */
+.dash-twitch-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
+.dash-twitch-app:hover {
+  border-color: var(--text-secondary);
+}
+
+.dash-twitch-app--warn {
+  border-color: #f0a800;
+  color: #a86b00;
+}
+
+/* The map's saved trips. A link into the traffic panel (`?az511=1`), so a kiosk
+   can reach the route check from the page it lands on. Its own class for the
+   strict-locator reason above. */
+.dash-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.dash-route:hover {
+  border-color: var(--text-secondary);
+}
+
+/* More trips than the row draws: a dashed pill saying how many, so the cap
+   reads as a cap and not as the whole list. */
+.dash-route--more {
+  border-style: dashed;
+}
+
+/* Nearly out is the state worth acting on, so it is the one that is coloured. */
+.dash-youtube--warn {
+  border-color: #f0a800;
+  color: #a86b00;
+}
+
+.output-chip--issue {
+  border-color: #d93025;
+  color: #d93025;
+}
+
+/* The USB link, beside the sound/display chip. Its own class — `gateway-parity`
+   asserts `.output-chip` is the box's sound route, and a second element wearing
+   it is a strict-mode failure. Red only for a device this box has had. */
+.dash-usb {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
+a.dash-usb:hover {
+  border-color: var(--text-secondary);
+}
+
+.dash-usb--warn {
+  border-color: #d93025;
+  color: #d93025;
+}
+
+/* The route chip is a LINK to About's hardware card: it carries no underline of
+   its own, because it reads as a status line until somebody needs the fix. */
+a.output-chip {
+  text-decoration: none;
+}
+
+a.output-chip:hover {
+  border-color: var(--text-secondary);
+}
+
+.dash-note,
+.dash-foot {
+  margin: 0;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  color: var(--text-secondary);
+  line-height: 1.55;
+  font-size: 0.92rem;
+}
+
+.dash-foot {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.82rem;
+}
+
+.dash-note a,
+.bar-empty a {
+  color: var(--link-color);
+}
+
+/* ---- KPI tiles ----------------------------------------------------- */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 2px 10px var(--shadow);
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.kpi:hover,
+.kpi:focus-visible {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px var(--shadow);
+  outline: none;
+  border-color: #1976d2;
+}
+
+.kpi-value {
+  font-size: 1.9rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #1976d2;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.kpi-detail {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+/* ---- Chart cards --------------------------------------------------- */
+/* The streaming row: brand-coloured marks, a press straight to the service.
+   Sized for a TV first — a thumb-sized tile with a name readable at 10 feet. */
+.stream-grid { margin: 0 0 1rem; }
+.stream-head { display: flex; align-items: baseline; gap: 0.6rem; margin: 0 0 0.5rem; }
+.stream-head h2 { margin: 0; font-size: 1rem; }
+.stream-head span { font-size: 0.78rem; opacity: 0.65; }
+.stream-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+  gap: 0.55rem;
+}
+.stream-tile {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 10px;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.88rem;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
+}
+.stream-tile:hover,
+.stream-tile:focus-visible {
+  filter: brightness(1.1);
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.stream-tile__mark {
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.16);
+  display: grid;
+  place-items: center;
+  font-size: 0.82rem;
+}
+.stream-tile__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.chart-grid {
+  display: grid;
+  /* `min(320px, 100%)`: a bare 320px minimum is wider than the column box on a
+     320px phone (10px of page padding leaves 301px), so every card hung 10px
+     off the right edge — invisible, because `main.app-content` clips its own
+     overflow-x. Measured on the live box at 320px: the grid box 301px wide
+     with a computed track of 320px. */
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 20px;
+  /* Each card sizes to its own content: a short Music card should not stretch
+     to the height of the tall Knowledge card and sit there empty. */
+  align-items: start;
+}
+
+.chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px;
+  border-radius: 18px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 2px 12px var(--shadow);
+  min-width: 0;
+}
+
+.chart-card--wide {
+  grid-column: span 2;
+}
+
+@media (max-width: 900px) {
+  .chart-card--wide {
+    grid-column: span 1;
+  }
+}
+
+.chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.chart-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.chart-unit {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-foot {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+/* ---- Entity briefing (in the news / rising names) ------------------- */
+.news-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.news-item {
+  border-left: 3px solid #7b3fc4;
+  padding-left: 12px;
+  min-width: 0;
+}
+
+.news-name {
+  font-weight: 700;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.news-name:hover,
+.news-name:focus-visible {
+  text-decoration: underline;
+  outline: none;
+}
+
+.news-meta {
+  margin-left: 8px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A quote is evidence, so it stays readable at three lines rather than
+   stretching a card for one long paragraph. */
+.news-quote {
+  margin: 4px 0 2px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.news-source {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.mover-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.mover-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 42px;
+  align-items: center;
+  gap: 8px;
+}
+
+.mover-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+}
+
+.mover-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  overflow: hidden;
+}
+
+.mover-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ab7df6, #7b3fc4);
+}
+
+.mover-delta {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #2e7d32;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.mover-counts {
+  grid-column: 1 / -1;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.health-line {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.health-line--bad {
+  color: #c62828;
+}
+
+.health-line a {
+  color: var(--link-color);
+}
+
+/* ---- Claim checks ------------------------------------------------- */
+.claim-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.claim {
+  appearance: none;
+  font: inherit;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.claim:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+/* The open verdict reads as pressed, so the list below has a visible cause. */
+.claim--on {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.claim--ok {
+  color: #2e7d32;
+  background: rgba(46, 125, 50, 0.12);
+  border-color: rgba(46, 125, 50, 0.35);
+}
+
+.claim--bad {
+  color: #c62828;
+  background: rgba(198, 40, 40, 0.12);
+  border-color: rgba(198, 40, 40, 0.35);
+}
+
+/* Unverified is an answer, so it is neutral rather than a warning. */
+.claim--idle {
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border-color: var(--border-color);
+}
+
+/* Seven stacked columns: the same three verdicts, per day. */
+.claim-trend {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  align-items: end;
+  margin: 2px 0 10px;
+}
+
+.claim-trend-day {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.claim-trend-track {
+  display: flex;
+  flex-direction: column-reverse;
+  height: 56px;
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  overflow: hidden;
+}
+
+.claim-seg {
+  display: block;
+  width: 100%;
+}
+
+.claim-seg--ok {
+  background: #2e7d32;
+}
+
+.claim-seg--bad {
+  background: #c62828;
+}
+
+.claim-seg--idle {
+  background: #9e9e9e;
+}
+
+.claim-trend-label {
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.claim-detail {
+  margin-top: 12px;
+  border-top: 1px solid var(--border-color);
+  padding-top: 10px;
+}
+
+.claim-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.claim-item {
+  min-width: 0;
+}
+
+.claim-claim {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.claim-why {
+  margin: 2px 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.claim-origin {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+/* A citation is the evidence, so it reads as a quotation, not a footnote. */
+.claim-cite {
+  margin: 6px 0 0;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--border-color);
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.claim-cite span,
+.claim-cite a {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.claim-cite a,
+.claim-origin a {
+  color: var(--link-color);
+}
+
+/* Per-outlet corroboration: the bar is the RATE, so a 12-check outlet and a
+   2-check one are comparable at a glance; the counts sit underneath. */
+.claim-outlets {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.claim-outlets .bar-heading {
+  margin: 0;
+}
+
+.bar-fill--claim {
+  background: linear-gradient(90deg, #2e7d32, #66bb6a);
+}
+
+.bar-counts {
+  grid-column: 1 / -1;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-compare {
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+/* ---- Columns (per-day activity) ------------------------------------ */
+.columns {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 150px;
+}
+
+.columns--short {
+  height: 110px;
+}
+
+.column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+}
+
+.column-track {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 5px;
+  background: var(--bg-secondary);
+}
+
+.column-fill {
+  width: 100%;
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(180deg, #42a5f5, #1976d2);
+}
+
+.column-fill--index {
+  background: linear-gradient(180deg, #ab7df6, #7b3fc4);
+}
+
+.column-fill--failure {
+  background: linear-gradient(180deg, #ef5350, #c62828);
+}
+
+.bar-heading {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.column-label {
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  height: 0.9rem;
+}
+
+/* ---- Ranked bars --------------------------------------------------- */
+.bar-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 22px;
+}
+
+.bar-panel h3 {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.bar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) 1fr 2.2rem;
+  align-items: center;
+  gap: 10px;
+}
+
+.bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+}
+
+.bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1976d2, #42a5f5);
+}
+
+.bar-fill--alt {
+  background: linear-gradient(90deg, #00796b, #26a69a);
+}
+
+.bar-fill--soft {
+  background: linear-gradient(90deg, #6d4c9f, #ab7df6);
+}
+
+.bar-fill--music {
+  background: linear-gradient(90deg, #c2185b, #f06292);
+}
+
+.bar-fill--failure {
+  background: linear-gradient(90deg, #c62828, #ef5350);
+}
+
+.bar-fill--category {
+  background: linear-gradient(90deg, #455a64, #78909c);
+}
+
+.bar-value {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-empty {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  grid-column: 1 / -1;
+}
+
+/* ---- Stacked pipeline bars ----------------------------------------- */
+.stack {
+  display: flex;
+  height: 18px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.stack-part {
+  display: block;
+  height: 100%;
+}
+
+.stack-part--ok,
+.dot--ok {
+  background: #34a853;
+}
+
+.stack-part--busy,
+.dot--busy {
+  background: #f9a825;
+}
+
+.stack-part--idle,
+.dot--idle {
+  background: #90a4ae;
+}
+
+.stack-part--bad,
+.dot--bad {
+  background: #d93025;
+}
+
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* The area's weather: the same read the overlay polls, so the dashboard answers
+   "what is it doing outside?" without a second call. A replayed answer carries
+   its age in the text, never a silent day-old card. */
+.dash-forecast {
+  margin: 0;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+/* The same tone the overlay's card and the TV bar wear, so one warning reads
+   the same on every surface that shows the forecast. */
+.dash-forecast--severe {
+  border-color: #e5533d;
+  color: #ffe3dd;
+  background: rgba(229, 83, 61, 0.16);
+}
+
+.dash-forecast--extreme {
+  border-color: #d32f2f;
+  color: #ffd7d2;
+  background: rgba(211, 47, 47, 0.18);
+}
+
+.dash-forecast__warn {
+  color: #ffb4a8;
+  font-weight: 600;
+  margin-left: 0.3rem;
+}

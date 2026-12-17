@@ -1,0 +1,379 @@
+<section class="podcast-manager">
+  <header class="manager-header">
+    <div>
+      <p class="eyebrow">Podcast Hub</p>
+      <h2>Your Subscribed Shows</h2>
+      <p class="subtitle">Browse, play, and download episodes from one focused dashboard.</p>
+    </div>
+    <div class="stats" aria-label="Subscription statistics">
+      <div class="stat-card">
+        <span class="stat-label">On disk</span>
+        <strong>{{ totalCacheSize() ?? '—' }}</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Subscriptions</span>
+        <strong>{{ podcasts().length }}</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Episodes</span>
+        <strong>{{ totalEpisodeCount() }}</strong>
+      </div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <label class="search" aria-label="Search podcasts and episodes">
+      <span>Search</span>
+      <input
+        type="text"
+        placeholder="Find a show, creator, or episode"
+        [value]="searchQuery()"
+        (input)="setSearchQuery($any($event.target).value)"
+      />
+    </label>
+    @if (searchQuery()) {
+      <button class="ghost-btn" (click)="clearSearch()">Clear</button>
+    }
+    @if (podcastAi.available) {
+      <button
+        class="ghost-btn"
+        type="button"
+        (click)="podcastAi.refresh()"
+        [disabled]="podcastAi.refreshing()"
+        title="Download and transcribe new episodes now"
+      >
+        {{ podcastAi.refreshing() ? 'Checking feeds…' : 'Check for new episodes' }}
+      </button>
+    }
+  </div>
+
+  @if (podcastAi.error(); as aiError) {
+    <div class="status-card status-card--error">{{ aiError }}</div>
+  }
+
+  @if (selectedEpisodeKey()) {
+    <div class="mini-player" aria-live="polite">
+      <div class="mini-player__info">
+        <span class="mini-player__label">Now playing</span>
+        <strong>{{ nowPlayingTitle() || 'Podcast episode' }}</strong>
+      </div>
+      <div class="mini-player__controls">
+        <button class="ghost-btn" type="button" (click)="previousEpisode()" aria-label="Previous episode">⏮</button>
+        @if (currentEpisodeForSelection()) {
+          <div class="mini-player__panel" #miniPlayerPanel tabindex="0"
+            title="Click to play or pause — Left/Right to rewind or fast-forward">
+            <div class="mini-player__transport">
+              <button class="mini-player__button" type="button" (click)="toggleSelectedPlayback()">
+                {{ selectedAudioPlaying() ? 'Pause' : 'Play' }}
+              </button>
+              <label class="mini-player__volume" aria-label="Volume control">
+                <span>Vol</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  [value]="selectedVolume()"
+                  (input)="setSelectedVolume($any($event.target).value)"
+                />
+              </label>
+            </div>
+            @if (selectedEpisodeIsVideo()) {
+              <video
+                #miniPlayerAudio
+                controls
+                autoplay
+                preload="metadata"
+                playsinline
+                class="mini-player__video"
+                [src]="getMediaUrl(currentEpisodeForSelection()!.episode)"
+                (play)="selectedAudioPlaying.set(true)"
+                (pause)="selectedAudioPlaying.set(false)"
+                (ended)="selectedAudioPlaying.set(false)"
+                (loadedmetadata)="onMiniLoadedMetadata($event)"
+                (timeupdate)="onMiniTimeUpdate($event)"
+              ></video>
+            } @else {
+              <audio
+                #miniPlayerAudio
+                controls
+                autoplay
+                preload="metadata"
+                class="mini-player__audio"
+                [src]="getMediaUrl(currentEpisodeForSelection()!.episode)"
+                (play)="selectedAudioPlaying.set(true)"
+                (pause)="selectedAudioPlaying.set(false)"
+                (ended)="selectedAudioPlaying.set(false)"
+                (loadedmetadata)="onMiniLoadedMetadata($event)"
+                (timeupdate)="onMiniTimeUpdate($event)"
+              ></audio>
+              @if (miniPlayerAudioElement) {
+                <app-equalizer [audioElement]="miniPlayerAudioElement"></app-equalizer>
+              }
+            }
+            <!-- Same gestures as every video player, inline so the episode
+                 lists keep their arrow navigation. -->
+            <app-video-controls [video]="miniPlayerMediaElement" [headless]="true" [inline]="true"
+              [clickTarget]="miniPlayerPanel" [showClose]="false"
+              label="Podcast playback controls"></app-video-controls>
+            @if (selectedChapters().length) {
+              <app-podcast-chapter-rail
+                [chapters]="selectedChapters()"
+                [duration]="miniDuration()"
+                [currentTime]="miniCurrentTime()"
+                ariaLabel="Topics in this episode"
+                (seek)="seekMini($event, true)"
+              />
+            }
+          </div>
+        }
+        <button class="ghost-btn" type="button" (click)="nextEpisode()" aria-label="Next episode">⏭</button>
+      </div>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="status-card">Loading subscriptions...</div>
+  } @else {
+    @if (podcasts().length === 0) {
+      <div class="status-card">You are not subscribed to any podcasts yet.</div>
+    } @else {
+      @if (filteredPodcasts().length === 0) {
+        <div class="status-card">No matching podcasts or episodes were found.</div>
+      } @else {
+        <ul class="podcast-grid">
+          @for (podcast of filteredPodcasts(); track podcast.id) {
+            <li class="podcast-card">
+              <div class="podcast-head">
+                <img
+                  [proxiedArtwork]="podcast.logoUrl || podcast.imageUrl || 'assets/logo.png'"
+                  alt="{{ podcast.title }} artwork"
+                  class="podcast-art"
+                />
+                <div class="podcast-overview">
+                  <p class="tagline">{{ podcastTagline(podcast) }}</p>
+                  <h3>{{ podcast.title }}</h3>
+                  <p class="meta-line">
+                    <span class="meta-badge meta-badge--category">{{ categoryLabel(podcast) }}</span>
+                    <span class="meta-badge">{{ podcast.episodeCount }} episodes</span>
+                    <span class="meta-badge meta-badge--kept"
+                      title="The shell downloads and keeps only the newest {{ keepFor(podcast) }} episodes of this show; older ones are listed on request and play from the show itself."
+                    >
+                      {{ retainedCount(podcast.id) }} kept
+                    </span>
+                    <!-- One show's own window. An empty field means the global
+                         count from About, which is a real choice here. -->
+                    <label class="keep-field"
+                      title="How many of this show's newest episodes to keep on disk. Clear the field to use the global count from About.">
+                      keep
+                      <input type="number" min="1" max="20" inputmode="numeric"
+                        [value]="keepFor(podcast)"
+                        [disabled]="savingKeepFor(podcast.url)"
+                        (change)="saveKeep(podcast, $event)" />
+                    </label>
+                  </p>
+                </div>
+                <div class="podcast-actions">
+                  <button class="play-btn" type="button" (click)="playLatestEpisode(podcast)" [disabled]="!latestEpisodeForPodcast(podcast.id)">
+                    {{ latestEpisodeForPodcast(podcast.id)
+                      ? 'Play latest'
+                      : (episodesLoading()[podcast.id] ? 'Loading…' : 'No episodes') }}
+                  </button>
+                  <button class="ghost-btn" type="button"
+                    (click)="trimShow(podcast)"
+                    [disabled]="trimming(podcast.url)"
+                    title="Delete this show's captures outside the retained window now, without waiting for the next feed check.">
+                    {{ trimming(podcast.url) ? 'Trimming…' : 'Trim now' }}
+                  </button>
+                  <button class="danger-btn" type="button" (click)="unsubscribePodcast(podcast, $event)">
+                    Unsubscribe
+                  </button>
+                </div>
+              </div>
+
+              <p class="summary">{{ podcastSummary(podcast) }}</p>
+              @if (trimNotice(podcast.id); as note) {
+                <p class="trim-notice">{{ note }}</p>
+              }
+
+              <div class="episodes-wrap">
+                <div class="episodes-title-row">
+                  <strong>Recent Episodes</strong>
+                  @if (retainedSince(podcast.id); as since) {
+                    <!-- The kept window is a range, so its OLDEST episode dates
+                         it: "3 kept" says how much, this says how far back. -->
+                    <span class="episodes-since">kept back to {{ since | date:'mediumDate' }}</span>
+                  }
+                  @if (retainedSize(podcast); as size) {
+                    <span class="episodes-size">{{ size }} on disk</span>
+                  }
+                  @if ((recentEpisodesMap()[podcast.id] || []).length > 0) {
+                    @if (olderEpisodeCount(podcast.id) > 0) {
+                    <!-- The shell keeps only the newest few; the rest of the
+                         feed is a request, not a hidden download. -->
+                    <button class="ghost-btn episode-older-btn" type="button"
+                      [attr.aria-expanded]="showsOlder(podcast.id)"
+                      (click)="toggleOlderEpisodes(podcast.id)"
+                      title="The shell downloads and keeps only the newest {{ keepFor(podcast) }} episodes of this show; older ones are listed here on request and play from the show itself.">
+                      {{ showsOlder(podcast.id)
+                        ? 'Show only the newest ' + keepFor(podcast)
+                        : 'Show older episodes (' + olderEpisodeCount(podcast.id) + ' more)' }}
+                    </button>
+                    }
+                    <button class="ghost-btn" (click)="togglePodcast(podcast.id)">
+                      {{ isExpanded(podcast.id) ? 'Collapse episodes' : 'Expand episodes' }}
+                    </button>
+                  }
+                </div>
+
+                <ul class="episode-list">
+                  @for (episode of episodesForPodcast(podcast.id); track episodeTrackBy(episode)) {
+                    <li class="episode-item" [class.active]="selectedForEpisode(episode, podcast.id)">
+                      <div class="episode-main">
+                        <div class="episode-text">
+                          <a [href]="episode.link" target="_blank" rel="noopener noreferrer">
+                            {{ episode.title }}
+                          </a>
+                          <span class="episode-date">
+                            @if (episode.pubDate) {
+                              {{ episode.pubDate | date:'mediumDate' }}
+                            } @else {
+                              Date unavailable
+                            }
+                            <!-- Asked for by the user: its audio, transcript and
+                                 summary are kept past the retention sweep. -->
+                            @if (aiFor(podcast, episode)?.requested) {
+                              <span class="episode-kept"
+                                title="You asked for this episode, so its audio, transcript and summary are kept even after retention sweeps the automatic captures.">
+                                Kept
+                              </span>
+                            }
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          (click)="playEpisode(episode, podcast.id)"
+                          class="play-btn"
+                          [attr.aria-label]="selectedForEpisode(episode, podcast.id) ? 'Pause audio player' : 'Play episode'"
+                          title="Play episode"
+                        >
+                          {{ selectedForEpisode(episode, podcast.id) ? 'Pause' : 'Play' }}
+                        </button>
+
+                        <button
+                          type="button"
+                          (click)="downloadEpisode(episode)"
+                          class="ghost-btn"
+                          title="Download episode"
+                        >
+                          Download
+                        </button>
+                      </div>
+
+                      @if (aiFor(podcast, episode); as ai) {
+                        <div class="episode-ai">
+                          @if (ai.summary) {
+                            <app-source-synopsis kind="episode" [sourceId]="ai.episodeId" />
+                          }
+                          @if (ai.summary) {
+                            <details class="episode-ai__details">
+                              <summary>
+                                <span class="episode-ai__label">AI summary</span>
+                                <span class="episode-ai__meta">
+                                  {{ ai.summaryModel || 'Ollama' }}
+                                  @if (podcastAi.relativeTime(ai.summarizedMs); as when) {
+                                    · {{ when }}
+                                  }
+                                </span>
+                              </summary>
+                              <p class="episode-ai__body">{{ ai.summary }}</p>
+                              @if (canReadAloud) {
+                                <button type="button" class="ghost-btn episode-ai__read"
+                                  (click)="readSummaryAloud(episode, ai.summary)"
+                                  title="Read this summary aloud in your chosen voice">
+                                  🔊 Read aloud
+                                </button>
+                                <button type="button" class="ghost-btn episode-ai__stop"
+                                  (click)="stopReading()" title="Stop reading aloud">
+                                  ⏹ Stop
+                                </button>
+                              }
+                              @if (ai.chapters?.length) {
+                                <div class="episode-ai__topics" aria-label="Topics in this episode">
+                                  <span class="episode-ai__topics-label">Topics</span>
+                                  @for (chapter of ai.chapters; track chapter.startSeconds) {
+                                    <button
+                                      type="button"
+                                      class="topic-chip"
+                                      (click)="playAt(podcast, episode, chapter.startSeconds)"
+                                      [attr.title]="'Play from ' + fmtTime(chapter.startSeconds)"
+                                    >
+                                      <span class="topic-chip__time">{{ fmtTime(chapter.startSeconds) }}</span>
+                                      {{ chapter.title }}
+                                    </button>
+                                  }
+                                </div>
+                              }
+                            </details>
+                          } @else {
+                            <p class="episode-ai__status">
+                              <span class="episode-ai__pulse" aria-hidden="true"></span>
+                              {{ podcastAi.progressLabel(ai) }}
+                              @if (podcastAi.progressFor(ai); as live) {
+                                @if (live.percent !== null) {
+                                  <span class="episode-ai__bar" aria-hidden="true">
+                                    <span [style.width.%]="live.percent"></span>
+                                  </span>
+                                }
+                              }
+                              @if (podcastAi.failureFor(ai); as reason) {
+                                <span class="episode-ai__error">{{ reason }}</span>
+                              }
+                            </p>
+                            <!-- A failed row keeps its retry: a stuck episode
+                                 must not lose the only way to try it again. -->
+                            @if (podcastAi.failureFor(ai) && podcastAi.available && canSummarize(episode)) {
+                              <button
+                                type="button"
+                                class="ghost-btn episode-ai__request"
+                                (click)="requestSummary(podcast, episode)"
+                                [disabled]="isAiRequested(podcast, episode)"
+                                [title]="episode.videoUrl ? 'Extract this video episode’s audio, transcribe it and write a summary' : 'Download, transcribe and summarize this episode'"
+                              >
+                                {{ isAiRequested(podcast, episode) ? 'Queued…' : 'Retry AI summary' }}
+                              </button>
+                            }
+                          }
+                        </div>
+                      } @else if (podcastAi.available && canSummarize(episode)) {
+                        <button
+                          type="button"
+                          class="ghost-btn episode-ai__request"
+                          (click)="requestSummary(podcast, episode)"
+                          [disabled]="isAiRequested(podcast, episode)"
+                          [title]="episode.videoUrl ? 'Extract this video episode’s audio, transcribe it and write a summary' : 'Download, transcribe and summarize this episode'"
+                        >
+                          {{ isAiRequested(podcast, episode) ? 'Queued…' : 'AI summary' }}
+                        </button>
+                      }
+
+                    </li>
+                  }
+
+                  @if (!(recentEpisodesMap()[podcast.id]?.length)) {
+                    <li class="episode-empty">
+                      {{ episodesLoading()[podcast.id]
+                        ? 'Loading recent episodes…'
+                        : 'No episodes found or this feed is unavailable.' }}
+                    </li>
+                  }
+                </ul>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+</section>

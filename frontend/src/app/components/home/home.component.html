@@ -1,0 +1,745 @@
+<div class="home-container">
+  <header class="dash-head">
+    <div class="dash-title">
+      <h1>Overview</h1>
+      <p class="dash-lede">
+        Charts over what this library actually holds — captures, songs, subscribed episodes and the
+        sources the local AI has read. Every number comes from the app's own index; none of it calls a
+        model.
+      </p>
+    </div>
+    <div class="dash-actions">
+      <!-- Which profile's podcasts and knowledge index these numbers are: the
+           captures, songs and DVR queue are one library for the machine, but
+           those two cards are not, and the difference is a factor on one box. -->
+      @if (profileName(); as profile) {
+        <p class="dash-profile"
+          title="The podcast and knowledge cards are read for the active profile and follow the picker. Captures, songs and the DVR queue are one library for this machine.">
+          {{ profile }}
+        </p>
+      }
+      @if (output(); as out) {
+        <!-- A LINK, because every issue it can report is answered on About's
+             hardware card — and a kiosk lands here, where "no sound server" is
+             the one state nobody can fix without leaving the page. -->
+        <a class="output-chip"
+          routerLink="/about"
+          [class.output-chip--issue]="out.server === null || out.sound === 'unknown' || !out.displays.length"
+          [title]="outputHint(out)">
+          {{
+            out.server === null
+              ? '🔇'
+              : out.sound === 'hdmi'
+                ? '🔊'
+                : out.sound === 'unknown'
+                  ? '❔'
+                  : '🔈'
+          }}
+          {{ outputLabel(out) }}
+        </a>
+      }
+      <!-- The tuner and the SDR are the other two halves of "can this box do
+           its job", and a pulled cable reads as a broken app everywhere else
+           on this page. Its own class: a spec owns `.output-chip`, and the
+           banner at the top of the app is the interrupt while this is the
+           state. It turns red only for a device this machine has HAD, so a
+           desktop with no SDR is never accused of missing one. -->
+      @if (usbChip(); as usb) {
+        <a class="dash-usb" routerLink="/about"
+           [class.dash-usb--warn]="usb.warn" [title]="usb.hint">
+          🔌 {{ usb.text }}
+        </a>
+      }
+      <!-- The area's weather, from the read the overlay already polls: a kiosk
+           lands here, and "what is it doing outside?" is answered without a
+           second call. A stale replay says how old it is. -->
+      @if (forecastChip(); as chip) {
+        <p class="dash-forecast"
+           [class.dash-forecast--severe]="chip.tone === 'severe'"
+           [class.dash-forecast--extreme]="chip.tone === 'extreme'"
+           [title]="chip.hint">
+          &#9925;&#65039; {{ chip.text }}@if (chip.age) { · {{ chip.age }} }@if (chip.word) {
+            <span class="dash-forecast__warn">&#9888;&#65039; {{ chip.word }}</span>
+          }
+        </p>
+      }
+      <!-- The Car shopper's Facebook account: a kiosk lands here, and the question
+           after a Marketplace search opens a login wall is "am I signed in?". -->
+      @if (facebookChip(); as chip) {
+        <a class="dash-facebook" routerLink="/cars" [title]="facebookHint()">
+          <!-- The account's own picture when the shell carries one, the car mark
+               otherwise: the chip names a PERSON, and an avatar says whose at a
+               glance from across a room. -->
+          @if (facebook()?.account?.pictureUrl; as picture) {
+            <img class="dash-facebook__avatar" [proxiedArtwork]="picture"
+                 [alt]="facebook()?.account?.name || 'Facebook account'" />
+          } @else {
+            <span aria-hidden="true">🚗</span>
+          }
+          {{ chip }}
+        </a>
+      }
+      <!-- Today's YouTube searches: the assistant can spend them by voice, so
+           running out is worth seeing before anybody asks. Amber at ten left.
+           Nothing until an account is signed in — an unsigned box spends none. -->
+      @if (youtubeChip(); as chip) {
+        <a class="dash-youtube" routerLink="/youtube"
+           [class.dash-youtube--warn]="chip.warn" [title]="chip.hint">
+          ▶️ {{ chip.text }}
+        </a>
+      }
+      <!-- What this box REMEMBERS about YouTube. Its own class, not
+           `.dash-youtube`: a spec owns that locator, and a second element wearing
+           it is a strict-mode failure. Drawn with no credential at all, because
+           a kept video needs none. -->
+      @if (youtubeKept(); as kept) {
+        <a class="dash-youtube-kept" routerLink="/youtube" [title]="kept.hint">
+          {{ kept.text }}
+        </a>
+      }
+      <!-- The channels this profile follows. Following needs no account and no
+           key, so this is the YouTube fact a box that has never signed in can
+           still show — and a post nobody opened is what the bell said hours ago.
+           Its own class: a spec owns the other two YouTube locators. -->
+      @if (followsChip(); as follows) {
+        <a class="dash-youtube-follows" routerLink="/youtube"
+           [class.dash-youtube-follows--fresh]="follows.fresh > 0" [title]="follows.hint">
+          🔔 {{ follows.text }}
+        </a>
+      }
+      <!-- Twitch channels this profile follows. A follow is local, so this chip
+           exists with no Twitch credential; its live count is one read Twitch
+           answers at most every couple of minutes. Its own class: a spec owns
+           each of the other dashboard locators. -->
+      @if (twitchChip(); as twitch) {
+        <a class="dash-twitch" routerLink="/twitch"
+           [class.dash-twitch--live]="twitch.live > 0" [title]="twitch.hint">
+          🎮 {{ twitch.text }}
+        </a>
+      }
+      <!-- The Twitch APPLICATION's state, not the follows: a Public app (client
+           id only) cannot search until one code is typed, and that is worth
+           seeing before a press fails. Drawn only where an app exists; its own
+           class, because a spec owns each dashboard locator. -->
+      @if (twitchAppChip(); as app) {
+        <a class="dash-twitch-app" routerLink="/twitch"
+           [class.dash-twitch-app--warn]="app.warn" [title]="app.hint">
+          🟣 {{ app.text }}
+        </a>
+      }
+      <!-- ONE chip per trip the map keeps: a kiosk lands here, and each press
+           opens the AZ 511 panel AND checks that trip (`?trip=`), so the drive
+           somebody cares about is one press rather than a list to find it in.
+           The cap says how many it left rather than pretending to be the list;
+           its own class, because a spec owns every other dashboard locator. -->
+      @for (chip of routeChips(); track chip.name) {
+        <a class="dash-route" routerLink="/world" [queryParams]="chip.params"
+           [title]="chip.hint">
+          🗺 {{ chip.text }}
+        </a>
+      }
+      @if (routeChipOverflow(); as more) {
+        <a class="dash-route dash-route--more" routerLink="/world"
+           [queryParams]="{ az511: 1 }"
+           [title]="more + ' more saved trip(s) — the whole list is in the map\u2019s traffic panel'">
+          +{{ more }} more
+        </a>
+      }
+      @if (lastReadMs()) {
+        <span class="dash-age">Updated {{ age(lastReadMs()) }}</span>
+      }
+      <button type="button" class="dash-refresh" (click)="load()"
+        [disabled]="loading() || !nativeMedia.available">
+        {{ loading() ? 'Reading…' : 'Refresh' }}
+      </button>
+    </div>
+  </header>
+
+  <!-- The services a person already pays for, one press from the sofa. Plain
+       external links: the browser kiosk gives them the whole tab, the desktop
+       shell its own window, and a LAN tab a tab of its own. -->
+  <section class="stream-grid" aria-labelledby="streaming-heading">
+    <header class="stream-head">
+      <h2 id="streaming-heading">Streaming services</h2>
+      <span>opens in this window</span>
+    </header>
+    <ul class="stream-list">
+      @for (service of streamingServices; track service.name) {
+        <li>
+          <a class="stream-tile" [href]="service.url" target="_self"
+             [style.background]="service.colour" [style.color]="service.ink"
+             [attr.aria-label]="'Open ' + service.name"
+             [title]="'Open ' + service.name">
+            <span class="stream-tile__mark" aria-hidden="true">{{ service.mark }}</span>
+            <span class="stream-tile__name">{{ service.name }}</span>
+          </a>
+        </li>
+      }
+    </ul>
+  </section>
+
+  @if (!nativeMedia.available) {
+    <p class="dash-note">
+      The dashboard reads the recording library, the song library, subscribed episodes and the entity
+      index out of the desktop app's own database. Open the app on the machine that records to see it.
+    </p>
+  } @else if (lastReadMs() === 0) {
+    <p class="dash-note">Reading your library…</p>
+  } @else {
+
+    <!-- At a glance: each tile is a link to the page that owns the number. -->
+    <section class="kpi-grid" aria-label="Library at a glance">
+      @for (kpi of kpis(); track kpi.label) {
+        <a class="kpi" [routerLink]="kpi.link">
+          <span class="kpi-value">{{ kpi.value }}</span>
+          <span class="kpi-label">{{ kpi.label }}</span>
+          <span class="kpi-detail">{{ kpi.detail }}</span>
+        </a>
+      }
+    </section>
+
+    @if (empty()) {
+      <p class="dash-note">
+        Nothing recorded yet. Schedule something from the <a routerLink="/iptv">TV guide</a>, listen to
+        a station on the <a routerLink="/radio">radio page</a>, or subscribe to shows on
+        <a routerLink="/podcasts">Podcasts</a> — the charts fill in as the app captures and indexes.
+      </p>
+    }
+
+    <div class="chart-grid">
+
+      <!-- Captures per day: the library's own activity, from `started_at`. -->
+      <section class="chart-card chart-card--wide" aria-labelledby="activity-heading">
+        <header class="chart-head">
+          <h2 id="activity-heading">Captures, last {{ windowDays() }} days</h2>
+          <span class="chart-unit">{{ dailyTotal() }} in the last {{ windowDays() }} days · {{ hours(dailyHours()) }}</span>
+        </header>
+        <div class="columns" role="img"
+          [attr.aria-label]="'Captures per day, newest first: ' + dailyTotal() + ' in the last ' + windowDays() + ' days'">
+          @for (day of daily(); track day.key; let i = $index) {
+            <div class="column" [title]="day.count + ' capture(s) · ' + hours(day.hours)">
+              <div class="column-track">
+                <div class="column-fill" [style.height.%]="pct(day.count, maxDaily())"
+                  [style.minHeight.px]="day.count ? 3 : 0"></div>
+              </div>
+              <span class="column-label">{{ i % 2 === 0 || i === daily().length - 1 ? day.label : '' }}</span>
+            </div>
+          }
+        </div>
+      </section>
+
+      <!-- Captures the recovery pass repaired this week. Only drawn when there
+           is something to say: a run of nights is the fact that makes somebody
+           look at the feed, and the About row is the record itself. -->
+      @if (repairWeek().total > 0) {
+      <section class="chart-card" aria-labelledby="repairs-heading">
+        <header class="chart-head">
+          <h2 id="repairs-heading">Repairs this week</h2>
+          <a class="chart-unit" routerLink="/about" [queryParams]="{ tab: 'connection' }">
+            repair record →
+          </a>
+        </header>
+        <!-- Seven columns, the same shape as the activity card above: a gap in a
+             week is the interesting fact, so a quiet day keeps its column and
+             the label rides the newest one only. -->
+        <div class="columns columns--short" role="img"
+          [attr.aria-label]="'Repairs per day, newest first: ' + repairWeek().total + ' in the last 7 days'">
+          @for (day of repairWeek().days; track day.atMs) {
+          <div class="column"
+            [title]="day.label + ': ' + day.count + (day.count === 1 ? ' repair' : ' repairs')">
+            <div class="column-track">
+              <div class="column-fill" [style.height.%]="day.count ? pct(day.count, repairWeekPeak()) : 0"
+                [style.minHeight.px]="day.count ? 3 : 0"></div>
+            </div>
+            <span class="column-label">{{ $last ? day.label : '' }}</span>
+          </div>
+          }
+        </div>
+        <p class="dash-note">{{ repairWeekSentence() }}</p>
+        @if (repairCompareLine(); as compare) {
+          <p class="dash-compare">{{ compare }}</p>
+        }
+      </section>
+      }
+
+      <!-- What the library is made of: show, channel and guide genre. -->
+      <section class="chart-card chart-card--wide" aria-labelledby="library-heading">
+        <header class="chart-head">
+          <h2 id="library-heading">What you record</h2>
+          <span class="chart-unit">{{ totals().captures }} capture(s) in the index</span>
+        </header>
+        <div class="bar-columns">
+          <div class="bar-panel">
+            <h3>Shows</h3>
+            <ul class="bar-list">
+              @for (row of shows(); track row.name) {
+                <li class="bar-row">
+                  <span class="bar-name" [title]="row.name">{{ row.name }}</span>
+                  <span class="bar-track">
+                    <span class="bar-fill" [style.width.%]="pct(row.count, maxShows())"></span>
+                  </span>
+                  <span class="bar-value">{{ row.count }}</span>
+                </li>
+              } @empty {
+                <li class="bar-empty">No titled captures yet.</li>
+              }
+            </ul>
+          </div>
+          <div class="bar-panel">
+            <h3>Channels</h3>
+            <ul class="bar-list">
+              @for (row of channels(); track row.name) {
+                <li class="bar-row">
+                  <span class="bar-name" [title]="row.name">{{ row.name }}</span>
+                  <span class="bar-track">
+                    <span class="bar-fill bar-fill--alt" [style.width.%]="pct(row.count, maxChannels())"></span>
+                  </span>
+                  <span class="bar-value">{{ row.count }}</span>
+                </li>
+              } @empty {
+                <li class="bar-empty">No channel names stored yet.</li>
+              }
+            </ul>
+          </div>
+          <div class="bar-panel">
+            <h3>Genres</h3>
+            <ul class="bar-list">
+              @for (row of genres(); track row.name) {
+                <li class="bar-row">
+                  <span class="bar-name" [title]="row.name">{{ row.name }}</span>
+                  <span class="bar-track">
+                    <span class="bar-fill bar-fill--soft" [style.width.%]="pct(row.count, maxGenres())"></span>
+                  </span>
+                  <span class="bar-value">{{ row.count }}</span>
+                </li>
+              } @empty {
+                <li class="bar-empty">The guide has not placed these captures in a genre.</li>
+              }
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Songs cut out of radio captures: the music library's own rows. -->
+      <section class="chart-card" aria-labelledby="music-heading">
+        <header class="chart-head">
+          <h2 id="music-heading">Music</h2>
+          <span class="chart-unit">{{ tracks().length }} song(s)</span>
+        </header>
+        <ul class="bar-list">
+          @for (row of artists(); track row.name) {
+            <li class="bar-row">
+              <span class="bar-name" [title]="row.name">{{ row.name }}</span>
+              <span class="bar-track">
+                <span class="bar-fill bar-fill--music" [style.width.%]="pct(row.count, maxArtists())"></span>
+              </span>
+              <span class="bar-value">{{ row.count }}</span>
+            </li>
+          } @empty {
+            <li class="bar-empty">
+              Songs appear when a radio capture carries ICY or HD Radio titles.
+            </li>
+          }
+        </ul>
+        @if (tracks().length) {
+          <p class="chart-foot">Top artists by songs in the library.</p>
+        }
+      </section>
+
+      <!-- The podcast capture pipeline, as one stacked bar. -->
+      <section class="chart-card" aria-labelledby="podcast-heading">
+        <header class="chart-head">
+          <h2 id="podcast-heading">Podcasts</h2>
+          <span class="chart-unit">{{ podcastTotal() }} episode(s) captured</span>
+        </header>
+        @if (podcastTotal()) {
+          <div class="stack" role="img" [attr.aria-label]="sliceLabel(podcasts())">
+            @for (slice of podcasts(); track slice.label) {
+              <span class="stack-part" [class]="'stack-part stack-part--' + slice.tone"
+                [style.width.%]="pct(slice.count, podcastTotal())"
+                [title]="slice.label + ': ' + slice.count"></span>
+            }
+          </div>
+          <ul class="legend">
+            @for (slice of podcasts(); track slice.label) {
+              <li>
+                <span class="dot" [class]="'dot dot--' + slice.tone"></span>
+                {{ slice.label }} <strong>{{ slice.count }}</strong>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="bar-empty">
+            No subscribed episodes captured yet. The shell downloads and transcribes the newest
+            episodes of the shows on the <a routerLink="/podcasts/subscribed">subscribed page</a>.
+          </p>
+        }
+      </section>
+
+      <!-- The entity index: how much the local AI read, day by day. -->
+      <section class="chart-card" aria-labelledby="index-heading">
+        <header class="chart-head">
+          <h2 id="index-heading">Knowledge index</h2>
+          <span class="chart-unit">{{ analysedWeek() }} source(s) in 7 days</span>
+        </header>
+        @if (analysedWeek()) {
+          <div class="columns columns--short" role="img"
+            [attr.aria-label]="'Sources analysed per day: ' + analysedWeek() + ' in the last week'">
+            @for (day of entityDays(); track day.key) {
+              <div class="column" [title]="day.count + ' source(s) analysed'">
+                <div class="column-track">
+                  <div class="column-fill column-fill--index"
+                    [style.height.%]="pct(day.count, maxEntities())"
+                    [style.minHeight.px]="day.count ? 3 : 0"></div>
+                </div>
+                <span class="column-label">{{ day.label }}</span>
+              </div>
+            }
+          </div>
+        } @else {
+          <p class="bar-empty">Nothing analysed in the last week.</p>
+        }
+      </section>
+
+      <!-- What the library is talking about now: the names the index ranks
+           highest, each with the sentence that put it there. One shell read
+           (`entity_briefing`), never a model. -->
+      <section class="chart-card chart-card--wide" aria-labelledby="news-heading">
+        <header class="chart-head">
+          <h2 id="news-heading">In the news</h2>
+          <span class="chart-unit">named in the last 7 days</span>
+        </header>
+        @if (briefing(); as brief) {
+          @if (brief.entities.length) {
+            <ul class="news-list">
+              @for (entity of brief.entities; track entity.key) {
+                <li class="news-item">
+                  <a class="news-name" routerLink="/entities">{{ entity.name }}</a>
+                  <span class="news-meta">
+                    {{ entity.sources }} source(s){{ entity.category ? ' · ' + entity.category : '' }}
+                  </span>
+                  @if (entity.points[0]; as point) {
+                    <p class="news-quote">“{{ point.quote || point.synopsis }}”</p>
+                    <span class="news-source">
+                      {{ relationLabel(point.relation, point.byWhom) }}@if (point.outlet) { · {{ point.outlet }} }
+                    </span>
+                  }
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="bar-empty">
+              Nothing named in the last week yet. The index reads subscribed feeds and transcribed
+              podcast episodes on the <a routerLink="/entities">entities page</a>'s schedule.
+            </p>
+          }
+        }
+      </section>
+
+      <!-- What CHANGED: this week's reach against the week before it. A name
+           already everywhere is not news, so only risers are listed. -->
+      <section class="chart-card" aria-labelledby="movers-heading">
+        <header class="chart-head">
+          <h2 id="movers-heading">Rising names</h2>
+          <span class="chart-unit">this week vs last</span>
+        </header>
+        @if (movers().length) {
+          <ul class="mover-list">
+            @for (row of movers(); track row.key) {
+              <li class="mover-row">
+                <span class="mover-name" [title]="row.name">{{ row.name }}</span>
+                <span class="mover-track">
+                  <span class="mover-fill" [style.width.%]="pct(row.recent, maxMover())"></span>
+                </span>
+                <span class="mover-delta">+{{ row.recent - row.previous }}</span>
+                <span class="mover-counts">
+                  {{ row.recent }} source(s) now · {{ row.previous }} before@if (stanceLine(row); as stance) { · {{ stance }} }
+                </span>
+              </li>
+            }
+          </ul>
+          <p class="chart-foot">
+            Distinct sources naming each, over the last 7 days against the 7 before it. The
+            standing background is left out: a name already everywhere is not rising.
+          </p>
+        } @else {
+          <p class="bar-empty">
+            Nothing is gaining attention this week — every name the index holds was named as often,
+            or less, than the week before.
+          </p>
+        }
+      </section>
+
+      <!-- What the library's own fact-check found: corroborated, contradicted
+           or unverified — retrieval against the sources held here, never a
+           ruling on the world. -->
+      <section class="chart-card" aria-labelledby="claims-heading">
+        <header class="chart-head">
+          <h2 id="claims-heading">Claims checked</h2>
+          <span class="chart-unit">{{ claimTotal() }} check(s)</span>
+        </header>
+        @if (claims(); as c) {
+          @if (c.checkedSources) {
+            <div class="claim-list" role="group" aria-label="Claim verdicts">
+              <button
+                type="button"
+                class="claim claim--ok"
+                [class.claim--on]="claimVerdict() === 'corroborated'"
+                [attr.aria-pressed]="claimVerdict() === 'corroborated'"
+                (click)="toggleClaimVerdict('corroborated')">
+                {{ c.corroborated }} corroborated
+              </button>
+              <button
+                type="button"
+                class="claim claim--bad"
+                [class.claim--on]="claimVerdict() === 'contradicted'"
+                [attr.aria-pressed]="claimVerdict() === 'contradicted'"
+                (click)="toggleClaimVerdict('contradicted')">
+                {{ c.contradicted }} contradicted
+              </button>
+              <button
+                type="button"
+                class="claim claim--idle"
+                [class.claim--on]="claimVerdict() === 'unverified'"
+                [attr.aria-pressed]="claimVerdict() === 'unverified'"
+                (click)="toggleClaimVerdict('unverified')">
+                {{ c.unverified }} unverified
+              </button>
+            </div>
+            @if (claimTrendTotal()) {
+              <div
+                class="claim-trend"
+                role="img"
+                [attr.aria-label]="'Claim verdicts per day, last 7 days: ' + claimTrendTotal() + ' checks'">
+                @for (day of claimTrend(); track day.dayMs; let i = $index) {
+                  <div
+                    class="claim-trend-day"
+                    [title]="dayLabel(day.dayMs) + ': ' + day.corroborated + ' corroborated, ' + day.contradicted + ' contradicted, ' + day.unverified + ' unverified'">
+                    <div class="claim-trend-track">
+                      <span
+                        class="claim-seg claim-seg--ok"
+                        [style.height.%]="pct(day.corroborated, claimTrendMax())"
+                        [style.minHeight.px]="day.corroborated ? 2 : 0"></span>
+                      <span
+                        class="claim-seg claim-seg--bad"
+                        [style.height.%]="pct(day.contradicted, claimTrendMax())"
+                        [style.minHeight.px]="day.contradicted ? 2 : 0"></span>
+                      <span
+                        class="claim-seg claim-seg--idle"
+                        [style.height.%]="pct(day.unverified, claimTrendMax())"
+                        [style.minHeight.px]="day.unverified ? 2 : 0"></span>
+                    </div>
+                    <span class="claim-trend-label">
+                      {{ i % 2 === 0 || i === 6 ? dayLabel(day.dayMs) : '' }}
+                    </span>
+                  </div>
+                }
+              </div>
+            }
+            @if (claimOutlets().length) {
+              <div class="claim-outlets">
+                <h3 class="bar-heading">By outlet</h3>
+                <ul class="bar-list" aria-label="Corroboration rate by outlet">
+                  @for (row of claimOutlets(); track row.outlet) {
+                    <li class="bar-row">
+                      <span class="bar-name" [title]="row.outlet">{{ row.outlet }}</span>
+                      <span class="bar-track"
+                        [title]="row.corroborated + ' corroborated, ' + row.contradicted + ' contradicted, ' + row.unverified + ' unverified'">
+                        <span class="bar-fill bar-fill--claim" [style.width.%]="row.rate"></span>
+                      </span>
+                      <span class="bar-value">{{ row.rate }}%</span>
+                      <span class="bar-counts">
+                        {{ row.corroborated }}/{{ row.total }} held up · {{ row.contradicted }} against
+                      </span>
+                    </li>
+                  }
+                </ul>
+              </div>
+            }
+            <p class="chart-foot">
+              Each verdict compares a claim with the other sources this library holds, not with the
+              world: “unverified” means nothing here addresses it. Press a verdict to read the
+              claims and the citations behind it — a citation's outlet opens the story it came from.
+            </p>
+            @if (claimVerdict(); as verdict) {
+              <div class="claim-detail">
+                @if (claimRows()?.length) {
+                  <ul class="claim-items">
+                    @for (row of claimRows(); track $index) {
+                      <li class="claim-item">
+                        <p class="claim-claim">{{ row.claim }}</p>
+                        @if (row.rationale) {
+                          <p class="claim-why">{{ row.rationale }}</p>
+                        }
+                        @if (row.outlet || row.sourceTitle) {
+                          <p class="claim-origin">
+                            @if (row.sourceUrl) {
+                              <a [href]="row.sourceUrl" target="_blank" rel="noopener noreferrer">{{ row.outlet || 'Unknown outlet' }}</a>
+                            } @else {
+                              {{ row.outlet || 'Unknown outlet' }}
+                            }
+                            @if (row.sourceTitle) { · {{ row.sourceTitle }} }
+                          </p>
+                        }
+                        @for (cite of row.citations; track $index) {
+                          <blockquote class="claim-cite">
+                            “{{ cite.snippet }}”
+                            @if (cite.url) {
+                              <a [href]="cite.url" target="_blank" rel="noopener noreferrer">
+                                {{ cite.outlet || cite.title || 'Another source' }}
+                              </a>
+                            } @else {
+                              <span>{{ cite.outlet || cite.title || 'Another source' }}</span>
+                            }
+                          </blockquote>
+                        }
+                      </li>
+                    }
+                  </ul>
+                } @else if (claimRows()) {
+                  <p class="chart-foot">No {{ verdict }} claims yet.</p>
+                } @else {
+                  <p class="chart-foot">Reading the claims…</p>
+                }
+              </div>
+            }
+          } @else {
+            <p class="bar-empty">
+              No claims checked yet. The fact-check worker compares a story's claims with the other
+              sources the library holds, and every verdict is corroborated, contradicted or
+              unverified — never true or false.
+            </p>
+          }
+        }
+      </section>
+
+      <!-- Failures: how often, and the shell's own words for what stopped them. -->
+      <section class="chart-card" aria-labelledby="failures-heading">
+        <header class="chart-head">
+          <h2 id="failures-heading">Failures</h2>
+          <span class="chart-unit">{{ failureTotal() }} in {{ windowDays() }} days</span>
+        </header>
+        @if (failureTotal()) {
+          <div class="columns columns--short" role="img"
+            [attr.aria-label]="'Captures that did not finish per day: ' + failureTotal() + ' in 14 days'">
+            @for (day of failureDays(); track day.key; let i = $index) {
+              <div class="column" [title]="day.count + ' failed capture(s)'">
+                <div class="column-track">
+                  <div class="column-fill column-fill--failure"
+                    [style.height.%]="pct(day.count, maxFailureDays())"
+                    [style.minHeight.px]="day.count ? 3 : 0"></div>
+                </div>
+                <span class="column-label">{{ i % 2 === 0 || i === failureDays().length - 1 ? day.label : '' }}</span>
+              </div>
+            }
+          </div>
+          <h3 class="bar-heading">What stopped them</h3>
+          @if (causesLoaded()) {
+            <ul class="bar-list">
+              @for (row of causes(); track row.name) {
+                <li class="bar-row">
+                  <span class="bar-name" [title]="row.name">{{ short(row.name) }}</span>
+                  <span class="bar-track">
+                    <span class="bar-fill bar-fill--failure"
+                      [style.width.%]="pct(row.count, maxCause())"></span>
+                  </span>
+                  <span class="bar-value">{{ row.count }}</span>
+                </li>
+              }
+            </ul>
+            <p class="chart-foot">
+              Causes are the shell's own failure rules, read for the newest
+              {{ causes().length }} failed capture(s) — no model involved.
+            </p>
+          } @else {
+            <p class="bar-empty">Reading what stopped them…</p>
+          }
+        } @else {
+          <p class="bar-empty">
+            Every capture in the recording index finished. A dead feed or a cut
+            recording would show up here with the app's own explanation.
+          </p>
+          @if (dvrTrouble()) {
+            <p class="chart-foot">
+              The DVR queue is a different table, and it has {{ dvrTrouble() }} troubled
+              airing(s) — they are listed under Scheduled recordings.
+            </p>
+          }
+        }
+      </section>
+
+      <!-- What the entity index is about, by the category a person groups by. -->
+      <section class="chart-card" aria-labelledby="categories-heading">
+        <header class="chart-head">
+          <h2 id="categories-heading">Entity categories</h2>
+          <span class="chart-unit">{{ filedEntities() }} filed</span>
+        </header>
+        @if (categories().length) {
+          <ul class="bar-list">
+            @for (row of categories(); track row.name) {
+              <li class="bar-row">
+                <span class="bar-name" [title]="row.name">{{ row.name }}</span>
+                <span class="bar-track">
+                  <span class="bar-fill bar-fill--category"
+                    [style.width.%]="pct(row.count, maxCategory())"></span>
+                </span>
+                <span class="bar-value">{{ row.count }}</span>
+              </li>
+            }
+          </ul>
+          <p class="chart-foot">
+            @if (unfiledEntities()) {
+              Not filed under a category yet: {{ unfiledEntities() }} — grouped under their kind, as
+              the entities page does.
+            } @else {
+              Every indexed entity is filed under a category.
+            }
+          </p>
+        } @else {
+          <p class="bar-empty">
+            No entities indexed yet. The local AI reads feed stories and podcast transcripts on the
+            <a routerLink="/entities">entities page</a>'s schedule.
+          </p>
+        }
+      </section>
+
+      <!-- The DVR queue, by status: what is booked, recording, or went wrong. -->
+      <section class="chart-card" aria-labelledby="dvr-heading">
+        <header class="chart-head">
+          <h2 id="dvr-heading">Scheduled recordings</h2>
+          <span class="chart-unit">{{ dvrTotal() }} row(s)</span>
+        </header>
+        @if (dvrTotal()) {
+          <div class="stack" role="img" [attr.aria-label]="sliceLabel(dvrStates())">
+            @for (slice of dvrStates(); track slice.label) {
+              <span class="stack-part" [class]="'stack-part stack-part--' + slice.tone"
+                [style.width.%]="pct(slice.count, dvrTotal())"
+                [title]="slice.label + ': ' + slice.count"></span>
+            }
+          </div>
+          <ul class="legend">
+            @for (slice of dvrStates(); track slice.label) {
+              <li>
+                <span class="dot" [class]="'dot dot--' + slice.tone"></span>
+                {{ slice.label }} <strong>{{ slice.count }}</strong>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="bar-empty">
+            Nothing booked. The queue lives on the
+            <a routerLink="/iptv/recordings">recordings page</a>.
+          </p>
+        }
+      </section>
+    </div>
+
+    <p class="dash-foot">
+      Read from the shell's recording index, song library, podcast capture table, DVR queue and entity
+      index. Captures, songs and the DVR queue are one library for this machine, so those cards do not
+      change with the profile picker; the podcast capture table and the knowledge index are per profile
+      and follow it, re-read when it changes. Refreshed on open, on a profile change, whenever the
+      analysis worker files a source and whenever the fact-check worker files a verdict.
+    </p>
+  }
+</div>

@@ -1,0 +1,56 @@
+<svg width="600" height="320" viewBox="0 0 600 320" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .label { font: bold 16px sans-serif; fill: #222; }
+    .desc { font: 13px sans-serif; fill: #555; }
+    .box { fill: #f7f7f7; stroke: #bbb; stroke-width: 2; rx: 12; }
+    .arrow { stroke: #1976d2; stroke-width: 2; marker-end: url(#arrowhead); }
+    .dashed { stroke-dasharray: 6 4; }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#1976d2" />
+    </marker>
+  </defs>
+  <!-- Feed Collector -->
+  <rect x="30" y="30" width="140" height="60" class="box" />
+  <text x="100" y="55" class="label" text-anchor="middle">Feed Collector</text>
+  <text x="100" y="75" class="desc" text-anchor="middle">Fetches RSS feeds</text>
+
+  <!-- MySQL Database -->
+  <rect x="220" y="30" width="140" height="60" class="box" />
+  <text x="290" y="55" class="label" text-anchor="middle">MySQL Database</text>
+  <text x="290" y="75" class="desc" text-anchor="middle">Stores articles, tags</text>
+
+  <!-- Backend API -->
+  <rect x="410" y="30" width="140" height="60" class="box" />
+  <text x="480" y="55" class="label" text-anchor="middle">Backend API</text>
+  <text x="480" y="75" class="desc" text-anchor="middle">REST, read-only</text>
+
+  <!-- Frontend Website -->
+  <rect x="220" y="120" width="140" height="60" class="box" />
+  <text x="290" y="145" class="label" text-anchor="middle">Website</text>
+  <text x="290" y="165" class="desc" text-anchor="middle">Read-only UI</text>
+
+  <!-- thedoreyclient -->
+  <rect x="220" y="220" width="140" height="60" class="box" />
+  <text x="290" y="245" class="label" text-anchor="middle">thedoreyclient</text>
+  <text x="290" y="265" class="desc" text-anchor="middle">LAN Media Server</text>
+
+  <!-- Arrows -->
+  <line x1="170" y1="60" x2="220" y2="60" class="arrow" />
+  <line x1="360" y1="60" x2="410" y2="60" class="arrow" />
+  <line x1="290" y1="90" x2="290" y2="120" class="arrow" />
+  <line x1="290" y1="180" x2="290" y2="220" class="arrow" />
+  <line x1="360" y1="150" x2="410" y2="60" class="arrow dashed" />
+  <line x1="170" y1="150" x2="30" y2="60" class="arrow dashed" />
+
+  <!-- LAN connection -->
+  <rect x="410" y="220" width="140" height="60" class="box" fill="#e3f2fd" />
+  <text x="480" y="245" class="label" text-anchor="middle" fill="#1976d2">User Devices</text>
+  <text x="480" y="265" class="desc" text-anchor="middle">Streams from LAN</text>
+  <line x1="360" y1="250" x2="410" y2="250" class="arrow" />
+
+  <!-- Legend -->
+  <rect x="30" y="290" width="120" height="20" fill="#fff" stroke="#bbb" stroke-width="1" rx="6" />
+  <text x="90" y="305" class="desc" text-anchor="middle">Dashed = optional</text>
+</svg>

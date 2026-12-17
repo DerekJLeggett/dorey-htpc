@@ -1,0 +1,976 @@
+/* The Twitch page. Colours come from the shell's own tokens, so it reads the
+   same in either theme and at 10 feet on a TV. */
+.tw {
+  padding: 1rem clamp(0.75rem, 2vw, 2rem) 2rem;
+  width: 100%;
+}
+
+.tw__head h2 {
+  margin: 0 0 0.25rem;
+}
+
+.tw__sub,
+.tw__hint {
+  margin: 0 0 0.75rem;
+  opacity: 0.75;
+  font-size: 0.9rem;
+  max-width: 78ch;
+}
+
+.tw__card {
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.tw__card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.tw__card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.tw__count {
+  font-size: 0.85rem;
+  opacity: 0.65;
+  font-weight: 400;
+}
+
+.tw__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.tw__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 9rem;
+}
+
+
+
+.tw__field--wide {
+  flex: 1 1 18rem;
+}
+
+.tw__field span {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.tw__btn {
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tw__btn:hover:not(:disabled) {
+  border-color: var(--link-color);
+  color: var(--link-color);
+}
+
+.tw__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tw__more {
+  margin-top: 0.75rem;
+}
+
+.tw__link-btn {
+  border: 0;
+  background: none;
+  color: var(--link-color);
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 0.25rem 0;
+}
+
+.tw__note {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+
+.tw__note--bad {
+  color: #e57373;
+}
+
+/* Channels */
+.tw-channels,
+.tw-games,
+.tw-videos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.tw-channels {
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+.tw-chan__press {
+  display: flex;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.tw-chan__press:hover,
+.tw-chan__press:focus-visible {
+  border-color: var(--link-color);
+}
+
+.tw-chan__art {
+  flex: 0 0 4rem;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-weight: 600;
+}
+
+.tw-chan__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tw-chan__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.tw-chan__game,
+.tw-chan__title {
+  font-size: 0.82rem;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.tw-live {
+  font-size: 0.8rem;
+  color: #e57373;
+}
+
+/* Games and categories */
+.tw-games {
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+}
+
+.tw-game__press {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.tw-game__press:hover,
+.tw-game__press:focus-visible {
+  border-color: var(--link-color);
+}
+
+.tw-game__art {
+  aspect-ratio: 3 / 4;
+  border-radius: 0.4rem;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 1.6rem;
+}
+
+.tw-game__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tw-game__name {
+  font-size: 0.88rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The game behind a category listing: box art, name and IGDB id, read with
+   the videos rather than beside them. */
+.tw-game-head {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+  padding: 0.5rem 0 0.9rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  margin-bottom: 0.9rem;
+}
+
+.tw-game-head__art {
+  flex: 0 0 5rem;
+  width: 5rem;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 0.4rem;
+}
+
+.tw-game-head__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.tw-game-head__text strong {
+  font-size: 1.05rem;
+}
+
+.tw-game-head__id {
+  font-size: 0.8rem;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.tw-game-head__note {
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+/* Followed channels: local rows, so this list is drawn with no credential. */
+.tw-follows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+
+.tw-follow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tw-follow__open {
+  display: flex;
+  gap: 0.6rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.tw-follow__open:hover,
+.tw-follow__open:focus-visible {
+  border-color: var(--link-color);
+}
+
+.tw-follow__off,
+.tw-chan__follow,
+.tw-stream__follow {
+  min-height: 2.75rem;
+  padding: 0 0.7rem;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.tw-follow__off:disabled,
+.tw-chan__follow:disabled,
+.tw-stream__follow:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tw-chan {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.tw-chan__follow {
+  align-self: flex-start;
+}
+
+.tw-chan__follow[aria-pressed='true'],
+.tw-stream__follow[aria-pressed='true'] {
+  border-color: var(--link-color);
+  color: var(--link-color);
+}
+
+/* Live now — a channel embed, beside the VOD grid because VODs expire and a
+   channel on air may have published nothing. */
+.tw-live-strip {
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  margin-bottom: 0.9rem;
+}
+
+.tw-live-strip h4 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.tw-streams {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+.tw-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.tw-stream__follow {
+  align-self: flex-start;
+}
+
+.tw-stream__press {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tw-stream__press:hover,
+.tw-stream__press:focus-visible {
+  border-color: var(--link-color);
+}
+
+.tw-stream__thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.4rem;
+  overflow: hidden;
+  background: #0b0f13;
+}
+
+.tw-stream__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tw-stream__now {
+  position: absolute;
+  left: 0.3rem;
+  top: 0.3rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.25rem;
+  background: #b31217;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.tw-stream__viewers {
+  position: absolute;
+  right: 0.3rem;
+  bottom: 0.3rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.25rem;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tw-stream__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.tw-stream__title,
+.tw-stream__game {
+  font-size: 0.82rem;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* Browse & follow: coloured category pills, one press to that category's
+   live channels and videos. */
+.tw-pills {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.tw-pill {
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: #14202a;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tw-pill:hover,
+.tw-pill:focus-visible {
+  border-color: currentColor;
+  filter: brightness(1.05);
+}
+
+.tw-pill--t0 { background: #8ecae6; }
+.tw-pill--t1 { background: #ffb703; }
+.tw-pill--t2 { background: #b5e48c; }
+.tw-pill--t3 { background: #f4a3b8; }
+.tw-pill--t4 { background: #c3b1e1; }
+.tw-pill--t5 { background: #9ee6cf; }
+
+/* Videos */
+.tw-videos {
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+}
+
+.tw-video__press {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tw-video__press:hover:not(:disabled),
+.tw-video__press:focus-visible:not(:disabled) {
+  border-color: var(--link-color);
+}
+
+.tw-video__press:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.tw-video__thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.4rem;
+  overflow: hidden;
+  background: #0b0f13;
+}
+
+.tw-video__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tw-video__time {
+  position: absolute;
+  right: 0.3rem;
+  bottom: 0.3rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.25rem;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tw-video__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.tw-video__text strong {
+  font-size: 0.92rem;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.tw-video__meta {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.tw-video__bad {
+  font-size: 0.8rem;
+  color: #e5a273;
+}
+
+/* Player. Full-bleed over the page on every viewport: the picture is the
+   point, and the bar's close button is the way out (Escape/Back too). */
+.tw-player {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem clamp(0.5rem, 2vw, 1.5rem) 1rem;
+  background: rgba(4, 6, 8, 0.94);
+  color: #eef6f4;
+}
+
+.tw-player__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.tw-player__title {
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tw-player__frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+
+.tw-player__frame iframe {
+  width: 100%;
+  height: 100%;
+  max-width: 1280px;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #000;
+}
+
+.tw-player__note {
+  margin: 0;
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+
+
+
+
+
+
+/* The Steam card: a store row under the game it belongs to. The art is the
+   store's own header (wide), so it reads as a banner rather than a tile. */
+.steam-card {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  gap: 0.9rem;
+  align-items: start;
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 0.6rem;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.steam-card__art {
+  width: 100%;
+  height: auto;
+  border-radius: 0.4rem;
+  display: block;
+}
+
+.steam-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.steam-card__name {
+  font-size: 1rem;
+}
+
+.steam-card__meta,
+.steam-card__genres,
+.steam-card__note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  font-size: 0.82rem;
+  opacity: 0.78;
+}
+
+.steam-card__price {
+  font-weight: 700;
+  opacity: 1;
+}
+
+.steam-card__players {
+  font-size: 0.9rem;
+}
+
+.steam-card__desc {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.85;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.steam-card__store {
+  align-self: flex-start;
+  margin-top: 0.2rem;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .steam-card {
+    grid-template-columns: 1fr;
+  }
+
+  .steam-card__art {
+    max-width: 22rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .tw-videos,
+  .tw-channels,
+  .tw-streams,
+  .tw-follows {
+    grid-template-columns: 1fr;
+  }
+
+  .steam-lib__split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- The signed-in account's Steam library ------------------------------ */
+
+/* A launch press and its Close, kept together: one starts the client on this
+   box's screen, the other ends it (cage has no Alt-Tab). */
+.steam-lib__app {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: stretch;
+}
+
+.steam-lib__off {
+  flex: 0 0 auto;
+  min-width: 2.75rem;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.steam-lib__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steam-lib__press {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.steam-lib__art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 460 / 215;
+  overflow: hidden;
+  border-radius: 0.4rem;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.steam-lib__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.steam-lib__name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.steam-lib__time {
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+/* A game opened: a dialog over the library. The grid is what a person
+   scrolls; the news and the live channel under it made the page grow another
+   screen and a half, and the player that follows is a dialog for the same
+   reason. The panel scrolls, the backdrop closes it. */
+.steam-detail {
+  position: fixed;
+  inset: 0;
+  z-index: 10040;
+  display: grid;
+  place-items: center;
+  padding: clamp(0.5rem, 3vw, 2rem);
+  background: rgba(4, 6, 8, 0.82);
+  overflow: auto;
+}
+
+.steam-detail__panel {
+  width: min(72rem, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 0 1rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  background: var(--card-bg);
+}
+
+.steam-detail__panel .tw__card-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.9rem 0 0.6rem;
+  background: var(--card-bg);
+}
+
+.steam-lib__played {
+  margin: 0.2rem 0 0.5rem;
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+.steam-lib__split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.steam-lib__split h5 {
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+
+.steam-lib__news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steam-lib__news-title {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #93c5fd;
+  text-decoration: none;
+}
+
+/* A YouTube announcement is a button that plays in place, so it has to read
+   like the link beside it rather than like a form control. */
+.steam-lib__news-play {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #93c5fd;
+  text-align: left;
+  cursor: pointer;
+}
+
+.steam-lib__news-play span[aria-hidden] {
+  font-size: 0.7rem;
+}
+
+.steam-lib__video {
+  margin: 0 0 0.7rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: #000;
+}
+
+.steam-lib__video-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+}
+
+.steam-lib__video iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+}
+
+.steam-lib__news-title:hover,
+.steam-lib__news-title:focus-visible {
+  text-decoration: underline;
+}
+
+.steam-lib__news-meta {
+  display: block;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.steam-lib__news-body {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.steam-lib__stream {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.steam-lib__thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 0.4rem;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.steam-lib__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.steam-lib__stream-text {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+}
+
+.steam-lib__directory {
+  display: inline-block;
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 640px) {
+  .steam-lib__split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The one address a Public app's sign-in cannot finish without. */
+.tw__auth-link {
+  color: #93c5fd;
+  font-weight: 600;
+}

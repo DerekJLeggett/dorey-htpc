@@ -1,0 +1,48 @@
+<div class="rss-reader">
+  <aside class="feeds-sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-icon">RSS</div>
+      <h1>My Reader</h1>
+    </div>
+
+    <app-feed-picker
+      variant="sidebar"
+      [feeds]="subscriptions()"
+      [loading]="loading()"
+      [error]="error()"
+      [activeId]="activeFeedId()"
+      (feedSelected)="selectFeed($event)"
+      (retryRequested)="loadSubscriptions()">
+    </app-feed-picker>
+  </aside>
+
+  <section class="articles-pane">
+    @if (subscriptions().length > 0) {
+      <app-feed-picker
+        variant="bar"
+        [feeds]="subscriptions()"
+        [activeId]="activeFeedId()"
+        (feedSelected)="selectFeed($event)">
+      </app-feed-picker>
+    }
+    @if (activeFeedId()) {
+      <div class="articles-header">
+        @if (activeFeedChannelLogo()) {
+          <img class="channel-logo" [proxiedArtwork]="activeFeedChannelLogo()!" alt="channel logo" />
+        }
+        <h2 class="channel-name">{{ activeFeedChannelTitle() || activeFeedTitle() }}</h2>
+      </div>
+      <app-subscription-feed-view
+        [feedId]="activeFeedId()"
+        (articleSelected)="selectedArticle.set($event)"
+        (channelInfoLoaded)="onChannelInfoLoaded($event)">
+      </app-subscription-feed-view>
+    } @else {
+      <div class="pane-empty">
+        <div class="empty-illo">📰</div>
+        <p class="pane-empty__title">Pick a feed</p>
+        <p>Select a subscription from the sidebar</p>
+      </div>
+    }
+  </section>
+</div>

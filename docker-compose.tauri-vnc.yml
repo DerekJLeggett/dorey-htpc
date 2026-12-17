@@ -1,0 +1,43 @@
+# tauri-vnc — run the packaged TheDorey deb in a virtual display, exposed over
+# VNC + noVNC so the native shell can be tried out from a browser, attached to
+# the same compose network as the running thedorey stack.
+#
+# The image context is this directory; scripts/build-tauri-vnc-deb.sh stashes
+# the freshly built container-profile deb here (thedorey-container.deb) before
+# `docker compose build`.
+#
+#   ./scripts/build-tauri-vnc-deb.sh
+#   docker compose -f docker-compose.tauri-vnc.yml up -d --build
+#   open http://localhost:6080/vnc.html   (or connect a VNC client to :5900)
+
+services:
+  tauri-vnc:
+    build:
+      context: ./docker/tauri-vnc
+    image: thedorey-tauri-vnc:latest
+    container_name: thedorey-tauri-vnc
+    restart: unless-stopped
+    # Share the stack's network so "web" (Apache gateway, internal :8085)
+    # resolves — the container deb points the window at http://web:8085/.
+    networks: [thedorey_default]
+    environment:
+      TZ: America/Phoenix
+      SCREEN_GEOMETRY: 1280x800x24
+      VNC_PORT: "5900"
+      NOVNC_PORT: "6080"
+      # Set in .env (or export) to require a VNC password; empty = open.
+      VNC_PASSWORD: ${TAURI_VNC_PASSWORD:-}
+    ports:
+      - "5900:5900"   # native VNC clients
+      - "6080:6080"   # noVNC browser client
+    shm_size: "1gb"   # webkit2gtk shared memory
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  thedorey_default:
+    # The stack's project name is "thedorey" (docker-compose.yml `name:`), so
+    # its default network is thedorey_default; external keeps this file
+    # standalone (nothing this file manages can tear down stack resources).
+    external: true

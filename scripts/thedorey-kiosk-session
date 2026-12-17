@@ -1,0 +1,191 @@
+#!/bin/sh
+# TheDorey's kiosk SESSION: the single client cage runs, which pins the output
+# mode and then hands over to the app.
+#
+# Why a wrapper instead of ExecStart=cage -- thedorey (bench 2026-10-29,
+# Pi 4B + 4K TV):
+#
+#   * A 4K TV advertises 3840x2160 as its PREFERRED mode, and cage always takes
+#     the preferred one. A 10-foot UI at 4K on this class of box is unreadably
+#     small (device-pixel-ratio 1, no scaling) and on a Pi it is 30 Hz, so the
+#     kiosk should run 1080p — but cage 0.3 has no mode option at all.
+#   * `video=HDMI-A-1:1920x1080@60` on the kernel cmdline does NOT fix that:
+#     it sets the initial CRTC mode while the EDID preferred flag stays on 4K,
+#     so the compositor re-picks 4K as soon as it starts.
+#   * A mode SWITCH alone can leave the SINK displaying an un-locked signal
+#     (horizontal bands on a Sony Bravia), which is why the mode is followed by
+#     an off → mode → on cycle before the app is exec'd.
+#   * WebKitGTK's dmabuf renderer was blamed for a streaky screen ("the pi
+#     screen is all garbled") through 0.2.335, and every dmabuf variant did
+#     streak on THAT build — but the streaks were the TV chrome: it slid
+#     itself off the viewport and the strip it vacated was never repainted.
+#     0.2.343 faded it instead and 0.2.344 stopped hiding it at all, and on
+#     0.2.344 the same pages render clean with GL. So GPU compositing is the
+#     default and THEDOREY_KIOSK_HARDWARE=0 is the software fallback (see the
+#     measurements at the renderer choice below).
+#
+# So: force the mode, FORCE A FRESH HANDSHAKE at it, read it back, pick the
+# compositor path from what the output ACTUALLY ended up at (not from what we
+# asked for), then exec the app. The app logs `[app] webview renderer: …` for
+# whichever path it got, which is the line to check when a picture is wrong.
+#
+# Why the handshake step is not optional (bench 2026-10-29, Pi 4B → Sony
+# Bravia): a mode SWITCH leaves some sinks latched to the old timing. The TV
+# took 4K30 at cage start, the pin moved the CRTC to 1080p60, and the Sony then
+# showed the page as horizontal bands of half-written text. Cycling the output
+# off → mode → on makes the TV re-run its handshake at the FINAL mode and that
+# picture came back (verified on that set). It is a SEPARATE fault from a
+# renderer problem, and the two look identical from the sofa: this one leaves
+# the compositor's buffer correct, so a `grim` of the session is clean while
+# the TV is not, whereas a wrong render is wrong in the buffer too.
+set -eu
+
+MODE="${THEDOREY_KIOSK_MODE:-1920x1080}"
+OUTPUT="${THEDOREY_KIOSK_OUTPUT:-}"
+
+# The TV/kiosk may name its output anything (HDMI-A-1, HDMI-A-2). Pick the
+# first CONNECTED one, which is what cage is driving.
+if [ -z "$OUTPUT" ] && command -v wlr-randr >/dev/null 2>&1; then
+    OUTPUT=$(wlr-randr 2>/dev/null | awk '/^[^ ]/ {name=$1} /current/ && name {print name; exit}')
+fi
+
+if [ -z "$OUTPUT" ] || ! command -v wlr-randr >/dev/null 2>&1; then
+    echo "kiosk: wlr-randr is missing, so the mode stays whatever the TV asks for" >&2
+    echo "kiosk: sudo apt install wlr-randr — otherwise the kiosk runs at whatever mode the TV asks for (4K30 on a Pi: too small to read)" >&2
+else
+    if wlr-randr --output "$OUTPUT" --mode "$MODE" >/dev/null 2>&1; then
+        echo "kiosk: $OUTPUT pinned to $MODE"
+        # Re-handshake at the pinned mode. The off → mode → on order matters:
+        # wlr-randr refuses --mode on a disabled output, and the point of the
+        # cycle is that the sink sees the new timing FIRST, with nothing
+        # already latched to the previous one. A failure here is not fatal:
+        # a compositor that will not disable its only output still gets the
+        # plain pin above, which is the old (sometimes-streaky) behaviour.
+        if wlr-randr --output "$OUTPUT" --off >/dev/null 2>&1; then
+            sleep 1
+            wlr-randr --output "$OUTPUT" --mode "$MODE" >/dev/null 2>&1 || true
+            sleep 1
+            wlr-randr --output "$OUTPUT" --on >/dev/null 2>&1 || true
+            sleep 1
+            echo "kiosk: $OUTPUT cycled off/on so the TV re-locks at $MODE"
+        else
+            echo "kiosk: could not cycle $OUTPUT — a streaky picture means the TV never re-locked" >&2
+        fi
+    else
+        echo "kiosk: $OUTPUT refused mode $MODE — leaving it as the TV asked" >&2
+    fi
+fi
+
+# Read back what the output is REALLY at. Asking wlr-randr again (rather than
+# trusting $MODE) is what keeps this honest: a refused mode, an unplugged
+# display and a missing tool all end up here.
+WIDTH=0
+if command -v wlr-randr >/dev/null 2>&1 && [ -n "$OUTPUT" ]; then
+    WIDTH=$(wlr-randr 2>/dev/null | sed -n \
+        's/^ *\([0-9][0-9]*\)x[0-9][0-9]* px.*current.*/\1/p' | head -n1)
+fi
+[ -n "$WIDTH" ] || WIDTH=0
+
+# GL (DMABUF) COMPOSITING IS THE DEFAULT: the screen is painted by the V3D, so
+# a video frame can be handed over as a texture instead of being converted to
+# RGBA and memcpy'd through shared memory for every single frame.
+#
+# History, so nobody re-litigates it from one screenshot. dmabuf was turned OFF
+# here for a week because every page looked like horizontal streaks of
+# half-written text ("the pi screen is all garbled"), and one re-test "cleared"
+# it against a frame that was ALREADY corrupt — comparing two renderers to each
+# other proves nothing, which is how the fault was twice declared a misread and
+# twice declared a driver bug. What actually produced the streaks on 0.2.335
+# was the TV CHROME: the header slid itself off the viewport on an autohide
+# timer and the strip it vacated was never repainted, so a GPU compositor kept
+# the stale layer on screen. 0.2.343 (85a2876) faded the bar instead of
+# sliding it and 0.2.344 (1b8d5da) stopped hiding it at all; on 0.2.344 the
+# very pages that streaked — Music, About, /iptv/recordings, the home
+# briefings — render clean and legible under dmabuf, both with `gpu_mem` at
+# 76M and on a fresh boot with 256M, and `setup-kiosk.sh --check-screen`
+# reports ssim 0.9999+ (the drawn frame is the scanned-out frame).
+#
+# So the GPU paints, and the UI stops burning a core on software composition.
+# Verifying it the next time needs ONE screenshot of a real page compared
+# against the page's contents — not a capture of one renderer against another.
+#
+#   THEDOREY_KIOSK_HARDWARE=0   software compositing (the 0.2.335-era fallback)
+if [ "${THEDOREY_KIOSK_HARDWARE:-1}" = 0 ]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER=1
+    echo "kiosk: ${WIDTH}px output — software compositing (THEDOREY_KIOSK_HARDWARE=0)"
+    VIDEO_DECODE_DEFAULT=software
+else
+    # The tile atlas stays off: the clean 0.2.344 verification was made with
+    # it off, and turning it back on is a separate change to test on its own.
+    export WEBKIT_DISABLE_DMABUF_ATLAS=1
+    echo "kiosk: ${WIDTH}px output — GL compositing (dmabuf, atlas off)"
+    # …and GL paint is what makes the VPU worth using. See below.
+    VIDEO_DECODE_DEFAULT=vpu
+fi
+
+# VIDEO DECODE FOLLOWS THE COMPOSITOR. The decision is not a preference, it is
+# the price of getting a decoded frame onto the screen:
+#
+#   * GL compositing (the default): a frame the VPU produced is uploaded once
+#     (or, with dmabuf capture, imported as an EGLImage with no copy at all) and
+#     then painted by the V3D. Cheap.
+#   * software compositing: every frame has to be converted to RGBA and memcpy'd
+#     through shared memory, and a VPU frame that then needs that conversion is
+#     worse than not using the VPU at all.
+#
+# Bench 2026-10-29 (Pi 4B, real 1920x1080 59.94p H.264 capture — Reba__CMT,
+# 721 frames = 12 s, replayed through the COMPOSITOR's shape: import/upload
+# plus a GPU colour convert), paced to the wall clock with fpsdisplaysink:
+#
+#   path                                    avg fps   min fps   CPU
+#   avdec_h264 -> glupload + convert         15.75      9.42     97 s
+#   v4l2h264dec (sysmem) -> glupload         61.57     58.37      —
+#   v4l2h264dec (dmabuf) -> EGLImage         61.90     58.38   4.9 s
+#   avdec_h264, no render at all             58.60     43.81     25 s
+#
+# So with GL on the VPU is the ONLY decoder that holds 60p: software decode
+# cannot even keep up when it renders nothing (min 43.8 fps), and the upload
+# step the compositor then needs drops it to 16 fps. With the software
+# compositor the ordering inverts (VPU + RGBA conversion measured 97 s of work
+# for 12 s of video), which is why the decoders follow the compositor instead of
+# being pinned once: THEDOREY_KIOSK_HARDWARE=0 ranks them NONE, the GL default
+# ranks them MAX.
+#
+#     THEDOREY_KIOSK_VPU_DECODE=1|0   force a decoder, whatever the compositor
+if [ "${THEDOREY_KIOSK_VPU_DECODE:-$VIDEO_DECODE_DEFAULT}" != software ]; then
+    # Say it out loud rather than relying on GStreamer's default rank (257 for
+    # v4l2h264dec vs 256 for avdec_h264 — a one-point gap is not a policy).
+    export GST_PLUGIN_FEATURE_RANK="v4l2h264dec:MAX,v4l2slh265dec:MAX${GST_PLUGIN_FEATURE_RANK:+,$GST_PLUGIN_FEATURE_RANK}"
+    echo "kiosk: VPU video decoders (v4l2h264dec / v4l2slh265dec)"
+else
+    export GST_PLUGIN_FEATURE_RANK="v4l2h264dec:NONE,v4l2slh265dec:NONE${GST_PLUGIN_FEATURE_RANK:+,$GST_PLUGIN_FEATURE_RANK}"
+    echo "kiosk: software video decoders"
+fi
+
+# Make sure the box can be HEARD before the app takes the screen. A kiosk that
+# boots muted is "sound doesn't work" with every level on the box looking
+# healthy (bench 2026-11-22: no server running, then both ends muted), and it is
+# the one audio fault a session can fix for itself. ONCE per start, deliberately
+# not on a timer — a viewer muting the box is a decision, not a fault.
+if [ "${THEDOREY_KIOSK_AUDIO:-1}" != 0 ]; then
+    audio=/usr/local/bin/thedorey-kiosk-audio
+    [ -x "$audio" ] || audio="$(dirname "$0")/thedorey-kiosk-audio"
+    if [ -x "$audio" ]; then
+        "$audio" || true
+    else
+        echo "kiosk: no thedorey-kiosk-audio beside this session — re-run setup-kiosk.sh, or the box may start silent" >&2
+    fi
+fi
+
+# The client is an ARGUMENT so the browser kiosk gets this whole wrapper: the
+# mode pin, the off/on handshake and the read-back all apply to whatever paints
+# the screen, and only the GStreamer decoder ranking below is WebKit-specific
+# (harmless when the client is a browser — it just goes unused).
+#
+#   (no arguments)          the app's own webview (the default)
+#   <cmd> [args…]           that client, e.g. thedorey-kiosk-browser
+if [ "$#" -gt 0 ]; then
+    exec "$@"
+fi
+
+exec /usr/bin/thedorey

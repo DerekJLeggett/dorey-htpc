@@ -1,0 +1,297 @@
+<div class="fb-root">
+  <!-- Exposes the page as a completable region for screen-reader nav
+       (axe region rule) without double-nesting <main> inside app's <main>. -->
+  <span class="fb-region-anchor" role="region" aria-label="RSS feed browser"></span>
+
+  <!-- Toast notification -->
+  @if (toast()) {
+    <div class="fb-toast" [class.fb-toast--error]="toast()!.type === 'error'" role="alert">
+      <span class="fb-toast__icon">{{ toast()!.type === 'error' ? '✕' : '✓' }}</span>
+      {{ toast()!.message }}
+    </div>
+  }
+
+  <!-- Page mode: my feeds reader (default) vs the discovery catalog -->
+  <div class="fb-pagemodes">
+    <button type="button" class="fb-pagemode" [class.active]="pageView() === 'mine'"
+      (click)="setPageView('mine')" [attr.aria-pressed]="pageView() === 'mine'">❤️ My Feeds</button>
+    <button type="button" class="fb-pagemode" [class.active]="pageView() === 'browse'"
+      (click)="setPageView('browse')" [attr.aria-pressed]="pageView() === 'browse'">🔎 Browse &amp; Subscribe</button>
+  </div>
+
+  @if (pageView() === 'mine') {
+  <app-subscriptions />
+  }
+
+  @if (pageView() === 'browse') {
+  <!-- ── Hero Header ── -->
+  <header class="fb-hero">
+    <div class="fb-hero__inner">
+      <div class="fb-hero__title-row">
+        <h1 class="fb-hero__title">
+          <span class="fb-hero__icon">◉</span> RSS Feeds
+        </h1>
+        <div class="fb-hero__stats">
+          <div class="fb-stat">
+            <span class="fb-stat__value">{{ stats().total }}</span>
+            <span class="fb-stat__label">Feeds</span>
+          </div>
+          <div class="fb-stat">
+            <span class="fb-stat__value">{{ categories().length }}</span>
+            <span class="fb-stat__label">Categories</span>
+          </div>
+          <div class="fb-stat">
+            <span class="fb-stat__value">{{ subscribedCount() }}</span>
+            <span class="fb-stat__label">Subscribed</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Search -->
+      <div class="fb-search">
+        <span class="fb-search__icon">⌕</span>
+        <input
+          class="fb-search__input"
+          type="text"
+          placeholder="Search feeds by title, description, or URL…"
+          [value]="searchQuery()"
+          (input)="onSearch($any($event.target).value)"
+          aria-label="Search feeds"
+          autocomplete="off"
+        />
+        @if (searchQuery()) {
+          <button class="fb-search__clear" (click)="clearSearch()" aria-label="Clear search">✕</button>
+        }
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Toolbar ── -->
+  <div class="fb-toolbar">
+    <!-- Quick filters -->
+    <div class="fb-filters">
+      @for (f of quickFilters; track f.id) {
+        <button
+          class="fb-filter-btn"
+          [class.fb-filter-btn--active]="activeFilter() === f.id"
+          (click)="setActiveFilter(f.id)"
+        >{{ f.label }}</button>
+      }
+    </div>
+
+    <!-- View toggle -->
+    <div class="fb-view-toggle">
+      <button
+        class="fb-view-btn"
+        [class.fb-view-btn--active]="viewStyle() === 'grid'"
+        (click)="viewStyle.set('grid')"
+        aria-label="Grid view"
+        title="Grid view"
+      >⊞</button>
+      <button
+        class="fb-view-btn"
+        [class.fb-view-btn--active]="viewStyle() === 'list'"
+        (click)="viewStyle.set('list')"
+        aria-label="List view"
+        title="List view"
+      >☰</button>
+    </div>
+  </div>
+
+  <!-- ── Categories ── -->
+  <div class="fb-categories">
+    <button
+      class="fb-cat-pill"
+      [class.fb-cat-pill--active]="!selectedCategory()"
+      (click)="clearCategoryFilter()"
+    >All</button>
+    @for (cat of categories(); track cat.id; let idx = $index) {
+      <button
+        class="fb-cat-pill"
+        [class.fb-cat-pill--active]="selectedCategory()?.id === cat.id"
+        [style.--cat-color]="getCategoryColor(idx)"
+        (click)="filterByCategory(cat)"
+        [attr.aria-pressed]="selectedCategory()?.id === cat.id"
+      >{{ cat.name }}</button>
+    }
+  </div>
+
+  <!-- ── Results bar ── -->
+  @if (!loading()) {
+    <div class="fb-results-bar">
+      <span class="fb-results-bar__count">
+        {{ displayedFeeds().length }} feed{{ displayedFeeds().length !== 1 ? 's' : '' }}
+        @if (searchQuery()) { <em> matching "{{ searchQuery() }}"</em> }
+        @if (selectedCategory()) { <em> in {{ selectedCategory()!.name }}</em> }
+      </span>
+      @if (searchQuery() || selectedCategory() || activeFilter() !== 'all') {
+        <button class="fb-results-bar__reset" (click)="resetFilters()">Clear filters ✕</button>
+      }
+    </div>
+  }
+
+  <!-- ── Loading skeletons ── -->
+  @if (loading()) {
+    <div class="fb-grid">
+      @for (sk of skeletons; track sk) {
+        <div class="fb-card fb-card--skeleton">
+          <div class="fb-card__artwork sk-block"></div>
+          <div class="fb-card__body">
+            <div class="sk-line sk-line--title"></div>
+            <div class="sk-line sk-line--desc"></div>
+            <div class="sk-line sk-line--desc sk-line--short"></div>
+          </div>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- ── Error state ── -->
+  @if (error() && !loading()) {
+    <div class="fb-error">
+      <span class="fb-error__icon">⚠</span>
+      <p>{{ error() }}</p>
+      <button class="fb-btn fb-btn--primary" (click)="loadAllFeeds()">Try again</button>
+    </div>
+  }
+
+  <!-- ── Feed grid / list ── -->
+  @if (!loading() && !error()) {
+    <div class="fb-grid" [class.fb-grid--list]="viewStyle() === 'list'">
+      @for (feed of displayedFeeds(); track feed.id) {
+        <!-- Not role=button: the card contains real buttons/links, and an
+             implicit button role with nested controls fails axe's
+             nested-interactive rule (WCAG 4.1.2). Keyboard activation is
+             provided by the explicit keydown.enter handler instead. -->
+        <article
+          class="fb-card"
+          [class.fb-card--subscribed]="isSubscribed(feed)"
+          (click)="openFeed(feed)"
+          tabindex="0"
+          (keydown.enter)="openFeed(feed)"
+          [attr.aria-label]="feed.feedTitle || 'Untitled feed'"
+        >
+          <!-- Artwork / Logo -->
+          <div
+            class="fb-card__artwork"
+            [style.background]="feed.logoUrl ? 'transparent' : getFeedGradient(feed)"
+          >
+            @if (feed.logoUrl) {
+              <img
+                class="fb-card__logo"
+                [proxiedArtwork]="feed.logoUrl"
+                [alt]="feed.feedTitle || 'Feed logo'"
+                loading="lazy"
+                (error)="onImgError($event)"
+              />
+            } @else {
+              <span class="fb-card__initials">{{ getFeedInitials(feed) }}</span>
+            }
+            <!-- Status dot -->
+            <span
+              class="fb-card__status-dot"
+              [class.fb-card__status-dot--ok]="feed.fetchStatus === 'success'"
+              [class.fb-card__status-dot--warn]="feed.fetchStatus === 'pending'"
+              [class.fb-card__status-dot--err]="feed.fetchStatus === 'error'"
+              [title]="feed.fetchStatus"
+            ></span>
+          </div>
+
+          <!-- Body -->
+          <div class="fb-card__body">
+            <h2 class="fb-card__title">{{ feed.feedTitle || 'Untitled Feed' }}</h2>
+
+            @if (feed.feedDescription) {
+              <p class="fb-card__desc">{{ feed.feedDescription }}</p>
+            }
+
+            <!-- Category tags -->
+            @if (feed.categoryId) {
+              <div class="fb-card__tags">
+                @for (catId of getFeedCategories(feed); track catId; let idx = $index) {
+                  <button
+                    class="fb-tag"
+                    [style.--tag-color]="getCategoryColor(categoryIndexOf(catId))"
+                    [attr.aria-label]="'Filter feeds by category ' + getCategoryNameById(catId)"
+                    (click)="onCategoryTagClick(catId, $event)"
+                  >{{ getCategoryNameById(catId) }}</button>
+                }
+              </div>
+            }
+
+            <!-- Meta row -->
+            <div class="fb-card__meta">
+              @if (feed.lastFetched) {
+                <span class="fb-card__updated" [title]="feed.lastFetched | date:'medium'">
+                  {{ relativeTime(feed.lastFetched) }}
+                </span>
+              }
+              @if (feed.feedLanguage) {
+                <span class="fb-card__updated" title="Language declared by the feed itself">{{ feed.feedLanguage }}</span>
+              }
+              @if (feed.feedGenerator) {
+                <span class="fb-card__updated" [title]="'Publishing software declared by the feed: ' + feed.feedGenerator">{{ feed.feedGenerator.length > 18 ? feed.feedGenerator.slice(0, 18) + '…' : feed.feedGenerator }}</span>
+              }
+              <a
+                class="fb-card__url"
+                [href]="feed.feedUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                (click)="$event.stopPropagation()"
+                [title]="feed.feedUrl"
+                [attr.aria-label]="'Visit ' + shortUrl(feed.feedUrl) + ' website'"
+              >{{ shortUrl(feed.feedUrl) }}</a>
+            </div>
+          </div>
+
+          <!-- Actions footer -->
+          <div class="fb-card__actions" (click)="$event.stopPropagation()">
+            <button
+              class="fb-btn fb-btn--view"
+              [disabled]="viewingFeedId() === feed.id"
+              (click)="viewFeedArticles(feed, $event)"
+              aria-label="View articles for {{ feed.feedTitle }}"
+            >
+              {{ viewingFeedId() === feed.id ? 'Loading…' : '⊙ View' }}
+            </button>
+            @if (!isSubscribed(feed)) {
+              <button
+                class="fb-btn fb-btn--subscribe"
+                (click)="subscribeToFeed(feed, $event)"
+                aria-label="Subscribe to {{ feed.feedTitle }}"
+              >
+                + Subscribe
+              </button>
+            } @else {
+              <button
+                class="fb-btn fb-btn--subscribed"
+                (click)="unsubscribeFromFeed(feed, $event)"
+                aria-label="Unsubscribe from {{ feed.feedTitle }}"
+              >
+                ✓ Subscribed
+              </button>
+            }
+          </div>
+        </article>
+      }
+    </div>
+
+    <!-- Empty state -->
+    @if (displayedFeeds().length === 0) {
+      <div class="fb-empty">
+        <div class="fb-empty__icon">◎</div>
+        <h2 class="fb-empty__title">No feeds found</h2>
+        <p class="fb-empty__sub">Try adjusting your search or filters.</p>
+        @if (shellless) {
+          <p class="shellless-note">
+            The feed catalogue ships inside the app, so a page with no app behind it has none to
+            browse.
+          </p>
+        }
+        <button class="fb-btn fb-btn--primary" (click)="resetFilters()">Reset filters</button>
+      </div>
+    }
+  }
+  }
+
+</div>

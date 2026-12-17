@@ -1,0 +1,134 @@
+# Nightly exploratory crawl of the app, and the diff against the night before.
+#
+# `frontend/e2e/explore/crawl.mjs` measures facts (axe, console/network errors,
+# timings, the interactive DOM) against a running app; `history.mjs` keeps each
+# crawl and names what is NEW, exiting 1 on a regression — a fresh serious axe
+# rule, a new console error, a load over 50 % slower, or a single resource that
+# took a second to arrive (see the docstring for the exact thresholds). Nothing
+# here is left to a model, so a red run is a measured fact rather than an
+# opinion.
+#
+# The crawl targets whatever `THEDOREY_APP_URL` names, so CI points it at the
+# dev server it just started (`:4200`). That measures the WEB layer; the shell
+# (Tauri/LAN gateway) still has to be crawled from a box that runs it —
+# `THEDOREY_APP_URL=http://media-box:8780 npm run explore:crawl` on the bench.
+#
+# `explore-out/` is gitignored (a snapshot of one box at one moment, not
+# source), so the baseline a diff needs rides the Actions cache: a run restores
+# the newest previous snapshot tree and saves its own under a fresh key.
+#
+# The report lands in three places on purpose — the run summary (readable
+# without downloading anything), an artifact (the full index + trend), and the
+# job's own exit status (so a red run is visible where people look).
+
+name: Explore crawl (nightly)
+
+on:
+  schedule:
+    # 08:17 UTC — off the hour, so it does not queue behind everyone's cron.
+    - cron: "17 8 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: explore-crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # `history.mjs` keys the snapshot dir by hostname, so this also fixes the
+      # artifact paths below.
+      THEDOREY_APP_URL: http://127.0.0.1:4200
+      OUT: frontend/explore-out/127.0.0.1
+      # A nightly has no reason to be fast. 2.5 s (the default) measures while
+      # lazy content is still arriving — a pose-demo model load, the home page's
+      # cards — so axe can read a half-painted page. Two consecutive runs at
+      # 5 s produced byte-identical results (0 changes between them).
+      EXPLORE_SETTLE_MS: 5000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Install chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Start the dev server
+        working-directory: frontend
+        run: |
+          # Bind explicitly: `ng serve` otherwise picks localhost, which is
+          # ::1 on some stacks, and the probe below would never answer.
+          (npm start -- --host 127.0.0.1 >/tmp/ng-serve.log 2>&1 &)
+          for i in $(seq 1 90); do
+            if curl -sf -o /dev/null http://127.0.0.1:4200/; then
+              echo "dev server answered after ~$((i * 2))s"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error title=Dev server::nothing answered on :4200 — the crawl needs a running app"
+          tail -40 /tmp/ng-serve.log
+          exit 1
+
+      # Restore the previous crawl as this run's baseline. A miss is normal on
+      # the first run (and after the cache expires): history.mjs then records a
+      # baseline and exits 0.
+      - uses: actions/cache@v4
+        with:
+          path: frontend/explore-out
+          key: explore-out-${{ github.run_id }}
+          restore-keys: explore-out-
+
+      - name: Crawl every declared route
+        working-directory: frontend
+        run: npm run explore:crawl
+
+      - name: Diff against the previous crawl
+        id: history
+        working-directory: frontend
+        run: |
+          set +e
+          npm run explore:history
+          code=$?
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+
+      - name: Put the report on the run
+        if: always()
+        run: |
+          {
+            echo "## Crawl report"
+            echo
+            if [ -f "$OUT/regressions.md" ]; then
+              cat "$OUT/regressions.md"
+            else
+              echo "No regression report was written — the crawl itself failed (see the run log)."
+            fi
+            echo
+            echo "Trend rows: \`$OUT/trend.csv\` (artifact \`explore-crawl\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: explore-crawl
+          path: |
+            frontend/explore-out/127.0.0.1/regressions.md
+            frontend/explore-out/127.0.0.1/trend.csv
+            frontend/explore-out/127.0.0.1/index.json
+          if-no-files-found: warn

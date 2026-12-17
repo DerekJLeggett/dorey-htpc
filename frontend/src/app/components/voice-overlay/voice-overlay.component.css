@@ -1,0 +1,90 @@
+/* Floating state card for the voice assistant. Bottom-right, above page
+   content but below the header's menus (z-index 900 < 1000). Its footprint is
+   small on purpose: the point is a glance, not a dialog. */
+.voice-overlay {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 900;
+  max-width: min(360px, calc(100vw - 36px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 220, 180, 0.35);
+  background: rgba(12, 20, 18, 0.92);
+  color: #e8f5ef;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  line-height: 1.35;
+  backdrop-filter: blur(6px);
+}
+
+.voice-overlay-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-overlay-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7);
+  animation: voice-overlay-pulse 1.6s ease-out infinite;
+}
+
+.voice-overlay-dot.busy {
+  background: #fbbf24;
+  animation-duration: 0.8s;
+}
+
+@keyframes voice-overlay-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55); }
+  70% { box-shadow: 0 0 0 7px rgba(74, 222, 128, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
+}
+
+.voice-overlay-state {
+  flex: 1;
+  font-weight: 600;
+}
+
+.voice-overlay-sleep {
+  border: 1px solid rgba(232, 245, 239, 0.3);
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.voice-overlay-sleep:hover,
+.voice-overlay-sleep:focus-visible {
+  background: rgba(232, 245, 239, 0.12);
+}
+
+.voice-overlay-heard {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.voice-overlay-muted {
+  color: rgba(232, 245, 239, 0.65);
+  font-weight: 400;
+}
+
+.voice-overlay-action {
+  margin: 4px 0 0;
+  color: #9fe8c4;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-overlay-dot {
+    animation: none;
+  }
+}

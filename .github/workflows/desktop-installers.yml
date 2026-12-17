@@ -1,0 +1,248 @@
+# Desktop installers for the TheDorey Tauri shell — artifacts only, no store
+# submission, no signing (installers are unsigned; expect SmartScreen/Gatekeeper
+# prompts on first run).
+#
+#   Linux   x86_64 + aarch64 : .deb / .rpm / .AppImage
+#   Windows x86_64           : .msi (WiX) / -setup.exe (NSIS)
+#   macOS   aarch64 + x86_64 : .app (zipped) / .dmg
+#
+# Trigger manually (Actions tab) or push a v* tag. Each matrix leg builds the
+# Angular bundle itself (beforeBuildCommand) — runner minutes are cheaper than
+# artifact plumbing across 5 legs.
+#
+# A v* tag additionally PUBLISHES a GitHub Release (job `release`) with the
+# installers attached, so releases are downloadable without the Actions tab:
+# Windows setup.exe/.msi, Debian amd64 + arm64 .deb, rpm/AppImage, macOS.
+# The in-app auto-updater still reads https://thedorey.com/downloads/latest.json
+# (deploy-frontend.yml) — a GitHub Release is the human-facing channel, not the
+# updater feed.
+#
+# Note: ubuntu-*-arm runners are free on public repos; on private repos they
+# consume paid minutes (the job is marked continue-on-error so a runner
+# shortage never blocks the x86_64 / Windows / macOS artifacts).
+
+name: Desktop installers (Tauri)
+
+on:
+  workflow_dispatch: {}
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: desktop-installers
+  cancel-in-progress: false
+
+jobs:
+  # Fast compile gate: catch cross-platform cfg/Rust errors on a windows
+  # runner (cargo check — no linking, no bundling, no npm) before the
+  # 30-minute installer legs start. E.g. E0433 from a module gated to
+  # Linux-desktop but referenced unconditionally surfaces here in ~2 min.
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+          key: windows-check
+
+      - name: Typecheck shell for Windows target
+        working-directory: frontend/src-tauri
+        shell: bash
+        run: cargo check --bin thedorey
+
+  # Wingetless tuner tools (rtl-sdr trio, nrsc5, redsea) cross-compiled on
+  # Linux; only the Windows legs consume the artifact (Tauri sidecars — see
+  # scripts/stage-windows-sidecars.sh). winget covers ffmpeg/TSDuck and apt
+  # covers Linux, so nothing else bundles tools.
+  windows-sidecars:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross-compile prereqs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 cmake ninja-build \
+            pkg-config autoconf automake libtool xz-utils python3-pip
+          # apt's meson (0.61 on ubuntu-22.04) cannot resolve cross deps
+          # ("Pkg-config binary for machine 1 not found"); the staging
+          # script is verified with modern meson (bench: 1.7.0).
+          pip3 install --quiet --upgrade meson
+      - name: Stage wingetless tuner tools as sidecar binaries
+        run: ./scripts/stage-windows-sidecars.sh --zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-sidecars
+          path: windows-sidecars.tar.gz
+          if-no-files-found: error
+
+  installers:
+    needs: [windows-check, windows-sidecars]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: "deb,rpm,appimage"
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            bundles: "deb,rpm,appimage"
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: "msi,nsis"
+            tauri_config: src-tauri/tauri.sidecars.conf.json
+          - os: macos-14
+            target: aarch64-apple-darwin
+            bundles: "app,dmg"
+          - os: macos-13
+            target: x86_64-apple-darwin
+            bundles: "app,dmg"
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ contains(matrix.os, 'arm') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Reads the tree only: no install needed, so it fails in a second rather
+      # than after `npm ci` on all five legs.
+      - name: Guard — all relative imports resolve in the checkout
+        working-directory: frontend
+        run: node scripts/check-imports.mjs
+
+      - name: Install frontend dependencies (tauri CLI comes from devDependencies)
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+          key: ${{ matrix.target }}
+
+      # Windows sidecars only: the Windows label runs on the Linux staging
+      # job; every other leg has no tauri.sidecars.conf.json merge at all.
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-sidecars
+          path: windows-sidecars
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+      - name: Fetch wingetless tuner sidecars (built on the Linux staging job)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: bash
+        run: |
+          tar -xzf windows-sidecars/windows-sidecars.tar.gz -C frontend/src-tauri
+          ls frontend/src-tauri/binaries
+
+      - name: Build installers
+        working-directory: frontend
+        shell: bash
+        env:
+          TAURI_BUNDLES: ${{ matrix.bundles }}
+          # tauri.conf.json sets createUpdaterArtifacts: true, so every
+          # bundle format that feeds the updater (nsis/appimage/app) requires
+          # the signing key at bundle time — including here. deb/rpm/msi/dmg
+          # legs ignore it. The updater minisign is unrelated to OS
+          # code-signing; installers remain unsigned for SmartScreen/GK.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Windows leg merges the sidecar overlay (wingetless tuner tools);
+          # empty elsewhere.
+          TAURI_CONFIG: ${{ matrix.tauri_config }}
+        run: |
+          CONFIG_ARGS=()
+          [ -n "${TAURI_CONFIG:-}" ] && CONFIG_ARGS=(--config "$TAURI_CONFIG")
+          npx tauri build --target "${{ matrix.target }}" --bundles "${TAURI_BUNDLES}" "${CONFIG_ARGS[@]}"
+
+      # AppImage builds print their artifact with a versioned name; just grab
+      # everything the bundlers produced (small: a few MB per artifact).
+      - name: Stage bundle files
+        shell: bash
+        run: |
+          mkdir -p dist
+          find frontend/src-tauri/target -path '*/bundle/*' -type f \
+            \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
+               -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.app.tar.gz' \) \
+            -exec cp {} dist/ \;
+          ls -la dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thedorey-${{ matrix.os }}-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  # GitHub Release for a v* tag: attach every installer the matrix produced,
+  # plus the updater .sig files. Tagging is the ONLY trigger, so a branch build
+  # can never overwrite a published release.
+  release:
+    needs: [installers]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # Versions are never hand-edited: the deb/Windows builds run this same
+      # script, so the tag has to agree with what those legs stamp into the
+      # binaries (0.2.<git rev-list --count HEAD>).
+      - name: Compute the app version for this checkout
+        shell: bash
+        run: ./scripts/sync-app-version.sh
+
+      - name: Guard — the tag names this build's version
+        shell: bash
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          have="$(node -p "require('./frontend/src-tauri/tauri.conf.json').version")"
+          echo "tag=$GITHUB_REF_NAME app=$have"
+          if [ "$want" != "$have" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the computed app version $have (push a v$have tag instead)"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Stage release assets
+        shell: bash
+        run: |
+          mkdir -p release
+          find artifacts -type f \
+            \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
+               -o -name '*.msi' -o -name '*-setup.exe' -o -name '*.dmg' \
+               -o -name '*.app.tar.gz' -o -name '*.sig' \) \
+            -exec cp {} release/ \;
+          ls -la release/
+          if [ -z "$(ls -A release)" ]; then
+            echo "::error::no installer artifacts were produced — refusing to publish an empty release"
+            exit 1
+          fi
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+          else
+            gh release create "$tag" release/* \
+              --title "TheDorey $tag" \
+              --generate-notes
+          fi

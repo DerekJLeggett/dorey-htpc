@@ -1,0 +1,410 @@
+﻿/* â”€â”€ Design tokens â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+:host {
+  --bg:       #0f1117;
+  --surface:  #1a1d27;
+  --surface2: #22263a;
+  --border:   #2e3348;
+  --accent:   #6366f1;
+  --accent2:  #818cf8;
+  --text:     #e2e4f0;
+  --muted:    #8b8fa8;
+  --success:  #22c55e;
+  --danger:   #f43f5e;
+  --radius:   12px;
+  --shadow:   0 4px 24px rgba(0,0,0,.45);
+  display: block;
+  min-height: 100vh;
+  background: var(--bg);
+  padding: 4.75rem 1rem 4rem;
+}
+
+/* â”€â”€ Toast â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.pb-toast {
+  position: fixed;
+  bottom: 1.5rem;
+  right: 1.5rem;
+  z-index: 9999;
+  background: var(--success);
+  color: #fff;
+  padding: .75rem 1.25rem;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: .9rem;
+  box-shadow: var(--shadow);
+  animation: pb-toast-in .25s ease;
+}
+.pb-toast--error { background: var(--danger); }
+@keyframes pb-toast-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* â”€â”€ Filter panel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.podcast-filters-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.55); z-index: 9997;
+}
+.podcast-filters-panel {
+  /* Must clear the fixed global header: the shell publishes its real height
+     as --app-header-height, so the panel's close button can never sit under
+     the bar (at a fixed top it once did, and was unclickable). Keep in sync
+     with the radio/IPTV panels. */
+  position: fixed; top: var(--app-header-height, 3.5rem); left: 0; bottom: 0;
+  width: min(340px, 90vw);
+  background: #13151f;
+  color: var(--text);
+  z-index: 9998;
+  border-right: 1px solid var(--border);
+  box-shadow: 4px 0 20px rgba(0,0,0,.5);
+  overflow-y: auto;
+}
+.filters-panel-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 1rem 1.25rem; border-bottom: 1px solid var(--border);
+}
+.filters-panel-header h2 { margin: 0; font-size: 1rem; }
+.filters-close { background: none; border: none; color: var(--muted); font-size: 1.3rem; cursor: pointer; }
+.filters-close:hover { color: var(--text); }
+.filters-panel-section { padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+.filters-label {
+  font-size: .8rem; color: var(--muted); font-weight: 600;
+  text-transform: uppercase; letter-spacing: .5px; display: block; margin-bottom: .5rem;
+}
+.filters-select {
+  width: 100%; padding: .55rem .75rem;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text); font-size: .9rem;
+}
+
+/* â”€â”€ Hero â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.pb-hero {
+  max-width: 860px; margin: 0 auto 1.5rem;
+  display: flex; flex-direction: column; gap: .9rem;
+}
+.pb-search-wrap {
+  display: flex; align-items: center; gap: .5rem;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 50px; padding: .45rem .6rem .45rem 1rem;
+  transition: border-color .2s;
+}
+.pb-search-wrap:focus-within { border-color: var(--accent); }
+.pb-search-icon { font-size: 1rem; opacity: .5; flex-shrink: 0; }
+.pb-search-input {
+  flex: 1; background: none; border: none; outline: none;
+  color: var(--text); font-size: 1rem;
+}
+.pb-search-input::placeholder { color: var(--muted); }
+.pb-search-clear {
+  background: none; border: none; color: var(--muted);
+  cursor: pointer; font-size: .9rem; padding: 0 .25rem;
+}
+.pb-search-clear:hover { color: var(--text); }
+.pb-search-btn {
+  /* #4f46e5 (indigo-600) keeps white text above the 4.5:1 contrast threshold. */
+  background: #4f46e5; color: #fff; border: none;
+  border-radius: 50px; padding: .45rem 1.1rem;
+  font-weight: 600; font-size: .9rem; cursor: pointer; flex-shrink: 0;
+  transition: background .2s;
+}
+.pb-search-btn:hover { background: var(--accent2); }
+.pb-modes { display: flex; gap: .5rem; flex-wrap: wrap; }
+.pb-mode {
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--muted); border-radius: 50px; padding: .4rem 1rem;
+  font-size: .85rem; font-weight: 600; cursor: pointer;
+  transition: all .2s;
+}
+.pb-mode:hover { border-color: var(--accent); color: var(--text); }
+.pb-mode.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+
+/* Browse filters: media type, content rating, recommendation count. */
+.pb-filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .9rem;
+}
+.pb-filter {
+  display: inline-flex; align-items: center; gap: .4rem;
+  font-size: .76rem; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .04em;
+}
+.pb-filter select {
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); border-radius: 999px;
+  padding: .35rem .7rem; font-size: .8rem; font-weight: 600;
+  text-transform: none; letter-spacing: 0; cursor: pointer;
+}
+.pb-filter select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.pb-filter-clear {
+  background: none; border: 1px solid rgba(145, 158, 205, .35);
+  color: #a5b4fc; border-radius: 999px; padding: .3rem .75rem;
+  font-size: .78rem; font-weight: 600; cursor: pointer;
+}
+.pb-filter-clear:hover { border-color: var(--accent); color: #fff; }
+
+/* â”€â”€ Tag pills â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.pb-tags {
+  display: flex; gap: .5rem .7rem; flex-wrap: wrap; margin-bottom: 1.25rem;
+}
+.pb-tag {
+  --pill-color: var(--c, var(--accent));
+  border: 1px solid color-mix(in srgb, var(--pill-color) 45%, rgba(255,255,255,0.1));
+  background: color-mix(in srgb, var(--pill-color) 14%, rgba(15, 17, 23, 0.9));
+  color: color-mix(in srgb, var(--pill-color) 72%, white 28%);
+  border-radius: 999px; padding: .38rem .82rem;
+  font-size: .76rem; font-weight: 700; cursor: pointer;
+  letter-spacing: .01em; white-space: nowrap;
+  transition: all .15s ease;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.03);
+}
+.pb-tag:hover {
+  background: color-mix(in srgb, var(--pill-color) 24%, rgba(255,255,255,0.04));
+  color: #fff;
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--pill-color) 65%, rgba(255,255,255,0.12));
+}
+.pb-tag.active {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pill-color) 90%, white 10%), var(--pill-color));
+  border-color: transparent; color: #0b1120;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--pill-color) 26%, transparent);
+}
+
+/* â”€â”€ Alert â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.pb-alert {
+  background: rgba(244,63,94,.12); border: 1px solid rgba(244,63,94,.3);
+  color: #fca5a5; border-radius: 8px;
+  padding: .75rem 1rem; margin-bottom: 1rem; font-size: .9rem;
+}
+
+/* â”€â”€ Grid / Cards â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.pb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 1rem; margin-bottom: 1.5rem;
+}
+.pb-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden; cursor: pointer;
+  display: flex; flex-direction: column;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s;
+}
+.pb-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 32px rgba(0,0,0,.5);
+  border-color: var(--accent);
+}
+.pb-card--subscribed { border-color: rgba(34,197,94,.4); box-shadow: 0 0 0 1px rgba(34,197,94,.2); }
+
+/* Artwork */
+.pb-card__art {
+  position: relative; width: 100%; aspect-ratio: 1;
+  background: var(--surface2); overflow: hidden; flex-shrink: 0;
+}
+.pb-card__art img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s ease; }
+.pb-card:hover .pb-card__art img { transform: scale(1.05); }
+.pb-card__art-fallback {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 3rem; font-weight: 800; color: rgba(255,255,255,.85);
+}
+.pb-card__check {
+  position: absolute; top: .5rem; right: .5rem;
+  background: var(--success); color: #fff;
+  border-radius: 50%; width: 1.4rem; height: 1.4rem;
+  display: flex; align-items: center; justify-content: center;
+  font-size: .7rem; font-weight: 800; box-shadow: 0 2px 6px rgba(0,0,0,.4);
+}
+
+/* Body */
+.pb-card__body { padding: .9rem; display: flex; flex-direction: column; flex: 1; gap: .3rem; }
+.pb-card__title {
+  margin: 0; font-size: .95rem; font-weight: 700; color: var(--text); line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pb-card__author {
+  margin: 0; font-size: .78rem; color: var(--accent2); font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pb-card__desc {
+  margin: 0; font-size: .78rem; color: var(--muted); line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pb-card__meta { display: flex; align-items: center; gap: .5rem; font-size: .75rem; color: var(--muted); }
+.pb-card__lang {
+  background: var(--surface2); border: 1px solid var(--border);
+  padding: .1rem .4rem; border-radius: 4px; font-size: .7rem; font-weight: 600;
+}
+.pb-card__cats { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .15rem; }
+.pb-card__cat {
+  font-size: .68rem; font-weight: 700;
+  background: rgba(99,102,241,.12); border: 1px solid rgba(99,102,241,.2);
+  padding: .15rem .45rem; border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08);
+}
+
+/* Subscribe button */
+.pb-sub-btn {
+  margin-top: auto; padding-top: .4rem;
+  width: 100%; padding: .45rem;
+  border-radius: 6px; border: 1px solid var(--accent);
+  background: transparent; color: var(--accent);
+  font-weight: 700; font-size: .82rem; cursor: pointer;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.pb-sub-btn:hover:not(.subscribed) { background: var(--accent); color: #fff; }
+.pb-sub-btn.subscribed { background: rgba(34,197,94,.15); border-color: var(--success); color: var(--success); }
+.pb-sub-btn.subscribed:hover { background: rgba(244,63,94,.15); border-color: var(--danger); color: var(--danger); }
+
+/* Play latest episode button */
+.pb-play-btn {
+  margin-top: .4rem;
+  width: 100%; padding: .45rem;
+  border-radius: 6px; border: 1px solid var(--success);
+  background: transparent; color: var(--success);
+  font-weight: 700; font-size: .82rem; cursor: pointer;
+  transition: background .2s, color .2s;
+}
+.pb-play-btn:hover:not(:disabled) { background: var(--success); color: #fff; }
+.pb-play-btn:disabled { opacity: .6; cursor: not-allowed; }
+
+/* â”€â”€ Skeleton shimmer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.pb-card--skel { pointer-events: none; }
+.pb-skel {
+  background: linear-gradient(90deg, var(--surface2) 25%, var(--border) 50%, var(--surface2) 75%);
+  background-size: 200% 100%;
+  animation: pb-shimmer 1.4s infinite;
+  border-radius: 6px;
+}
+@keyframes pb-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.pb-card--skel .pb-card__art { aspect-ratio: 1; }
+.pb-card__body .pb-skel { display: block; height: .75rem; margin-bottom: .5rem; }
+.pb-skel--title  { height: 1rem !important; width: 85%; }
+.pb-skel--sub    { width: 60%; }
+.pb-skel--short  { width: 40%; }
+
+/* â”€â”€ Pagination â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.pb-pagination {
+  display: flex; justify-content: center; align-items: center; gap: 1rem;
+  padding: 1.5rem; margin-bottom: 1rem;
+}
+.pb-page-btn {
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); border-radius: 8px;
+  padding: .5rem 1.1rem; font-weight: 600; font-size: .9rem;
+  cursor: pointer; transition: all .2s;
+}
+.pb-page-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.pb-page-btn:disabled { opacity: .35; cursor: not-allowed; }
+.pb-page-info { color: var(--muted); font-size: .9rem; min-width: 80px; text-align: center; }
+
+/* â”€â”€ Empty state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.pb-empty { text-align: center; padding: 5rem 2rem; color: var(--muted); }
+.pb-empty__icon { font-size: 3rem; margin-bottom: .75rem; }
+.pb-empty p { font-size: 1rem; margin-bottom: 1.5rem; }
+.pb-empty p strong { color: var(--text); }
+.pb-empty__btn {
+  background: #4f46e5; color: #fff; border: none;
+  border-radius: 8px; padding: .65rem 1.5rem;
+  font-weight: 600; cursor: pointer; transition: background .2s;
+}
+.pb-empty__btn:hover { background: var(--accent2); }
+
+/* â”€â”€ Responsive â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+@media (max-width: 640px) {
+  :host { padding: .75rem .5rem 3rem; }
+  .pb-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: .6rem; }
+  .pb-hero { gap: .6rem; }
+  .pb-search-btn { padding: .4rem .75rem; font-size: .8rem; }
+
+  .pb-tags {
+    gap: .4rem .5rem;
+    margin-bottom: .9rem;
+  }
+
+  .pb-tag {
+    padding: .3rem .68rem;
+    font-size: .72rem;
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────    Episodes panel + offline cache
+   ──────────────────────────────────────────────────────────────── */
+.pb-episodes-backdrop {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+  z-index: 59;
+}
+.pb-episodes-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 92vw);
+  background: var(--bg, #0f1117); color: var(--text, #fff);
+  z-index: 60; overflow-y: auto; padding: 1.25rem;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.45);
+}.pb-episodes-empty { color: var(--muted, #b8bec8); padding: 1rem 0; }
+.pb-episodes-list { list-style: none; margin: 0; padding: 0; }
+.pb-episode {
+  display: flex; align-items: center; gap: .75rem;
+  padding: .7rem .5rem; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.pb-episode--playing { background: rgba(99, 102, 241, 0.12); border-radius: 8px; }
+.pb-episode__play {
+  flex: 0 0 auto; width: 2.2rem; height: 2.2rem; border-radius: 50%;
+  background: #4f46e5; color: #fff; border: none; cursor: pointer; font-size: .85rem;
+  display: flex; align-items: center; justify-content: center;
+}
+.pb-episode__play:hover { background: var(--accent2, #6d28d9); }
+.pb-episode__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+.pb-episode__title {
+  font-size: .88rem; line-height: 1.3;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}.pb-episode__date { font-size: .72rem; color: var(--muted, #b8bec8); }
+.pb-episode__video-badge {
+  align-self: flex-start;
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  padding: .05rem .35rem;
+  border-radius: .3rem;
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.28);
+  border: 1px solid rgba(129, 140, 248, 0.45);
+}
+.pb-episode__cache {
+  flex: 0 0 auto; min-width: 2.6rem; background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #fff); border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px; padding: .3rem .5rem; cursor: pointer; font-size: .8rem;
+}
+.pb-episode__cache:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+.pb-episode__cache:disabled { opacity: .55; cursor: default; color: #6ee7b7; }
+
+@media (max-width: 640px) {
+  .pb-episodes-panel { width: 100vw; }
+}
+
+/* Podcast cards are role=button now — give keyboard users the same focus
+   indication mouse users get from the hover lift/border. */
+.pb-card:focus-visible {
+  outline: 3px solid var(--accent, #6366f1);
+  outline-offset: 2px;
+}
+
+/* Raw category hues on the tag pills ( amber/teal/pink …) sit under the
+   4.5:1 AA threshold for .76rem text on the dark surface. Blending toward
+   white keeps each pill's hue identity while restoring contrast. */
+.pb-tag {
+  color: color-mix(in srgb, var(--pill-color, var(--c, var(--accent))) 55%, white 45%) !important;
+}
+
+/* ───────── Page mode: subscriptions-first vs browse (TV/radio parity) ──────── */
+.pb-pagemodes { display: flex; gap: 0.5rem; margin: 0 0 1rem; }
+.pb-pagemode {
+  background: rgba(15, 17, 23, 0.7); border: 1px solid var(--border, #333);
+  color: var(--muted, #aaa); border-radius: 999px;
+  padding: 0.45rem 1rem; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+.pb-pagemode:hover { color: #fff; border-color: #555; }
+.pb-pagemode.active { background: #2e7d32; border-color: #2e7d32; color: #fff; }

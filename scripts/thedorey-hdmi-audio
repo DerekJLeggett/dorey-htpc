@@ -1,0 +1,90 @@
+#!/bin/sh
+# Route this box's audio to the display when one is connected, and to the
+# analog output when it is not.
+#
+# A kiosk box usually sits under a TV whose speakers are the point. The HDA
+# codec only offers `output:hdmi-stereo` while a connector reports a monitor
+# (a valid ELD), and the profile that is active by default is analog — so a
+# TV plugged in after boot stayed silent while the app kept playing into the
+# headphone jack. Run every 15 s by thedorey-hdmi-audio.timer (a USER unit:
+# it has to talk to that user's own PipeWire).
+#
+# Idempotent: it changes nothing when the right output is already selected, so
+# a tick costs one `pactl list cards`. THEDOREY_ELD_ROOT exists so the
+# "nothing connected" branch can be exercised on a box with a TV attached
+# (point it at an empty directory).
+set -u
+
+command -v pactl >/dev/null 2>&1 || exit 0
+pactl info >/dev/null 2>&1 || exit 0   # no audio server in this session
+
+cards=$(pactl list cards 2>/dev/null) || exit 0
+card=$(printf '%s\n' "$cards" | sed -n 's/^[[:space:]]*Name: \(.*\)$/\1/p' | head -n 1)
+[ -n "$card" ] || exit 0
+available=$(printf '%s\n' "$cards" \
+    | sed -n 's/^[[:space:]]*\(output:[^:]*\): .*available: yes.*$/\1/p')
+
+# A monitor is on the wire when its ELD parses: a connector can be
+# "connected" with no audio capability at all (a DVI adapter, a capture box).
+eld_root=${THEDOREY_ELD_ROOT:-/proc/asound}
+hdmi_connected=0
+for eld in "$eld_root"/card*/eld*; do
+    [ -r "$eld" ] || continue
+    if grep -q 'monitor_present.*1' "$eld" 2>/dev/null; then
+        hdmi_connected=1
+        break
+    fi
+done
+
+has() { printf '%s\n' "$available" | grep -qx "$1"; }
+
+profile=""
+if [ "$hdmi_connected" = 1 ]; then
+    want=hdmi
+    # The first HDMI output the card offers OUT of the ones it says work:
+    # hdmi-stereo is port 0, extra1/extra2 the other sockets, and the
+    # `+input:analog-stereo` forms keep the microphone.
+    for candidate in \
+        output:hdmi-stereo+input:analog-stereo \
+        output:hdmi-stereo \
+        output:hdmi-stereo-extra1+input:analog-stereo \
+        output:hdmi-stereo-extra1 \
+        output:hdmi-stereo-extra2+input:analog-stereo \
+        output:hdmi-stereo-extra2 \
+        output:hdmi-surround+input:analog-stereo \
+        output:hdmi-surround
+    do
+        if has "$candidate"; then
+            profile=$candidate
+            break
+        fi
+    done
+else
+    want=analog
+    for candidate in output:analog-stereo+input:analog-stereo output:analog-stereo; do
+        if has "$candidate"; then
+            profile=$candidate
+            break
+        fi
+    done
+fi
+[ -n "$profile" ] || exit 0
+
+current=$(printf '%s\n' "$cards" \
+    | sed -n 's/^[[:space:]]*Active Profile: \(.*\)$/\1/p' | head -n 1)
+if [ "$current" != "$profile" ]; then
+    pactl set-card-profile "$card" "$profile" >/dev/null 2>&1 || exit 0
+    sleep 1   # the sink appears (or disappears) with the profile
+fi
+
+sink=$(pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -m1 "$want" || true)
+[ -n "$sink" ] || exit 0
+if [ "$(pactl get-default-sink 2>/dev/null)" != "$sink" ]; then
+    pactl set-default-sink "$sink" >/dev/null 2>&1 || exit 0
+    # Anything already playing follows the switch instead of going silent on
+    # an output that is no longer routed.
+    for id in $(pactl list short sink-inputs 2>/dev/null | cut -f1); do
+        pactl move-sink-input "$id" "$sink" >/dev/null 2>&1 || true
+    done
+fi
+exit 0

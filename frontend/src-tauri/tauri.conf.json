@@ -1,0 +1,90 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TheDorey",
+  "version": "0.2.1018",
+  "identifier": "com.leggett.thedorey",
+  "build": {
+    "beforeDevCommand": "npm start",
+    "devUrl": "http://localhost:4200",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "TheDorey",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPDATA/**",
+          "$AUDIO/thedorey-recordings/**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "nsis"
+    ],
+    "publisher": "TheDorey contributors (maintainer@example.com)",
+    "createUpdaterArtifacts": true,
+    "linux": {
+      "deb": {
+        "depends": [
+          "libc6 (>= 2.39)",
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libayatana-appindicator3-1",
+          "gstreamer1.0-plugins-base",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-plugins-bad",
+          "gstreamer1.0-libav",
+          "gstreamer1.0-pulseaudio",
+          "espeak-ng",
+          "ffmpeg"
+        ],
+        "recommends": [
+          "ccextractor"
+        ],
+        "section": "video",
+        "priority": "optional",
+        "files": {
+          "/usr/share/doc/the-dorey/copyright": "debian/copyright",
+          "/usr/share/doc/the-dorey/changelog.gz": "debian/changelog.gz",
+          "/usr/share/man/man1/thedorey.1.gz": "debian/thedorey.1.gz"
+        }
+      }
+    },
+    "category": "Entertainment",
+    "shortDescription": "IPTV, radio, podcasts and RSS",
+    "longDescription": "TheDorey client: browse and play IPTV, radio, podcasts and\nRSS feeds from your thedorey stack, with native storage and library\naccess. On Linux desktops with a DVB/ATSC tuner it can also scan\nfrequencies and map stations.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY3RkMwRTVGQzQxNjg3QTQKUldTa2h4YkVYdzc4Wi9weHdTZmlWYWRYLzh0OWkrZmhBclVnMFFHUU9pVFI1ODUxTlpJM1NpTnkK",
+      "endpoints": [
+        "https://thedorey.com/downloads/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

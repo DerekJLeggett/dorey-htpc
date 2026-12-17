@@ -1,0 +1,596 @@
+<div class="yt">
+  <header class="yt__head">
+    <h2>YouTube</h2>
+    <p class="yt__sub">
+      Search YouTube with a Data API key from About, and follow the channels you care about. Following is
+      kept on this box — no Google account is attached to it, and checking a channel's uploads costs no quota.
+    </p>
+  </header>
+
+  <!-- A page with no shell behind it cannot search or keep a follow, so it says
+       which source it is missing instead of drawing dead controls. -->
+  @if (shellless()) {
+    <p class="shellless-note">
+      YouTube is the recording box's own client: the API key, the search and the follows all live on that
+      machine. This page has no app behind it, so open <code>http://&lt;host&gt;:8780/youtube</code> or run the
+      desktop app.
+    </p>
+  }
+
+  <!-- One section, one row: the channels this profile FOLLOWS are the default
+       view (the shape IPTV, radio and podcasts already use), and browsing
+       YouTube's own categories is how a new one is found. -->
+  <div class="yt-tabs" role="tablist" aria-label="YouTube view">
+    <button type="button" role="tab" class="yt-tab" id="yt-tab-following"
+        [class.yt-tab--on]="tab() === 'following'" [attr.aria-selected]="tab() === 'following'"
+        (click)="showTab('following')">Following</button>
+    <button type="button" role="tab" class="yt-tab" id="yt-tab-browse"
+        [class.yt-tab--on]="tab() === 'browse'" [attr.aria-selected]="tab() === 'browse'"
+        (click)="showTab('browse')">Browse &amp; subscribe</button>
+  </div>
+
+  @if (tab() === 'following') {
+    <section class="yt__card" aria-label="Channels you follow">
+      <div class="yt__row yt__row--split">
+        <h3>Channels you follow</h3>
+        <button type="button" class="yt__link-btn" id="yt-check-follows" [disabled]="subsBusy()"
+          (click)="checkFollows()">
+          {{ subsBusy() ? 'Checking…' : 'Check now' }}
+        </button>
+      </div>
+      <p class="yt__hint">
+        Followed for the profile you have selected on this box — nothing is added to a Google account, and the
+        check reads each channel's public uploads feed, which costs no quota.
+      </p>
+      @if (subs(); as rows) {
+        @if (rows.length) {
+          <ul class="yt-channels yt-channels--follows">
+            @for (sub of rows; track sub.channelId) {
+              <li class="yt__follow">
+                <div class="yt-follow-art">
+                  @if (sub.thumbnailUrl) {
+                    <img class="yt__follow-thumb" [proxiedArtwork]="sub.thumbnailUrl" [alt]="sub.title"
+                      (error)="hideThumb($event)" />
+                  } @else {
+                    <span class="yt-follow-initial" aria-hidden="true">{{ sub.title.charAt(0) }}</span>
+                  }
+                </div>
+                <div class="yt-follow-body">
+                  <strong class="yt-follow-name">{{ sub.title }}</strong>
+                  <span class="yt__hint">{{ followText(sub) }}</span>
+                  <span class="yt__badge" [class.yt__badge--new]="sub.newCount > 0">{{ badge(sub) }}</span>
+                  <div class="yt__follow-actions">
+                    <button type="button" class="yt__btn" [disabled]="!sub.latest" (click)="openChannel(sub)">
+                      {{ sub.newCount > 0 ? 'Watch the newest' : 'Play the newest' }}
+                    </button>
+                    <!-- The other half of a channel: EVERY upload, paged from its
+                         own uploads playlist at one quota unit a page. -->
+                    <button type="button" class="yt__btn yt-episodes-open"
+                      [disabled]="episodesBusy() && episodesFor()?.channelId === sub.channelId"
+                      (click)="openEpisodes(sub)">
+                      All videos
+                    </button>
+                    <button type="button" class="yt__btn" [disabled]="followingId() === sub.channelId"
+                      (click)="unfollow(sub)">
+                      {{ followingId() === sub.channelId ? 'Unfollowing…' : 'Unfollow' }}
+                    </button>
+                  </div>
+                </div>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="yt__hint">
+            No channels followed yet — search for one in Browse &amp; subscribe, or paste its link below.
+          </p>
+        }
+      }
+      <div class="yt__row">
+        <label class="yt__field yt__field--wide">
+          <span>Follow a channel</span>
+          <input class="form-control" name="yt-follow-query" type="search" [(ngModel)]="followQuery"
+            placeholder="a channel link, an id (UC…), @handle, or a name" (keydown.enter)="resolveFollow()" />
+        </label>
+        <button type="button" class="yt__btn" id="yt-follow" [disabled]="subsBusy()" (click)="resolveFollow()">
+          {{ subsBusy() ? 'Looking…' : 'Follow' }}
+        </button>
+      </div>
+      @if (followCandidates().length) {
+        <p class="yt__hint">Which channel did you mean?</p>
+        <div class="yt__candidates">
+          @for (candidate of followCandidates(); track candidate.id) {
+            <button type="button" class="yt__btn"
+              (click)="followChannel(candidate.id, candidate.title, candidate.thumbnailUrl)">
+              {{ candidate.title }}
+            </button>
+          }
+        </div>
+      }
+      @if (followNote()) {
+        <p class="yt__note" role="status">{{ followNote() }}</p>
+      }
+      @if (subsNote() && subs()?.length) {
+        <p class="yt__hint">{{ subsNote() }}</p>
+      }
+    </section>
+
+    <!-- One followed channel's FULL episode list, with what this box knows
+         about each episode. The sections are the creator's own chapter
+         timestamps: YouTube's API publishes no transcript, so nothing here
+         invents a minute. -->
+    @if (episodesFor(); as open) {
+      <section class="yt__card yt-episodes" aria-label="Episodes of this channel">
+        <div class="yt__row yt__row--split">
+          <h3>{{ open.title }} — every episode</h3>
+          <div class="yt__row-actions">
+            <button type="button" class="yt__btn" id="yt-batch-episodes"
+              [disabled]="batchBusy() || !episodes().length" (click)="analyseRecentEpisodes()">
+              {{ batchBusy() ? 'Reading…' : 'Read the newest 3 episodes' }}
+            </button>
+            <button type="button" class="yt__link-btn" id="yt-close-episodes" (click)="closeEpisodes()">
+              Close
+            </button>
+          </div>
+        </div>
+        <p class="yt__hint">
+          Paged from the channel's own uploads playlist — one quota unit per page, kept for a day, so
+          pressing this again costs nothing. Analysing an episode costs a local model turn, not quota.
+          Transcribing one reads its own audio on this machine, which needs the external
+          <code>yt-dlp</code> downloader: YouTube publishes captions to the video's owner only.
+        </p>
+        @if (episodesBusy() && !episodes().length) {
+          <p class="yt__hint" role="status">Reading the channel's uploads…</p>
+        }
+        @if (batchNote()) {
+          <p class="yt__hint" role="status">{{ batchNote() }}</p>
+        }
+        @if (episodes().length) {
+          <ul class="yt-ep">
+            @for (row of episodes(); track row.videoId) {
+              <li class="yt-ep__row">
+                <button type="button" class="yt-ep__play" (click)="playEpisode(row)"
+                  [attr.aria-label]="'Play ' + row.title">
+                  @if (row.thumbnailUrl) {
+                    <img [proxiedArtwork]="row.thumbnailUrl" [alt]="row.title" (error)="hideThumb($event)" />
+                  } @else {
+                    <span class="yt-ep__blank" aria-hidden="true">▶</span>
+                  }
+                </button>
+                <div class="yt-ep__body">
+                  <strong class="yt-ep__title">{{ row.title }}</strong>
+                  <span class="yt__hint">{{ published(row.publishedMs) }}</span>
+                  @if (analysisFor(row.videoId); as a) {
+                    <p class="yt-ep__summary">{{ a.summary }}</p>
+                    @if (a.topics.length) {
+                      <div class="yt-ep__topics" aria-label="Topics">
+                        @for (topic of a.topics; track topic) {
+                          <span class="yt-ep__topic">{{ topic }}</span>
+                        }
+                      </div>
+                    }
+                    @if (a.segments.length) {
+                      <ul class="yt-ep__segments" aria-label="Sections">
+                        @for (segment of a.segments; track segment.startMs) {
+                          <li>
+                            <button type="button" class="yt__link-btn"
+                              (click)="playEpisode(row, segment.startMs)"
+                              [attr.aria-label]="'Play from ' + stamp(segment.startMs) + ': ' + segment.title">
+                              <span class="yt-ep__stamp">{{ stamp(segment.startMs) }}</span> {{ segment.title }}
+                            </button>
+                          </li>
+                        }
+                      </ul>
+                    } @else if (a.transcriptSource !== 'audio') {
+                      <p class="yt__hint">
+                        The description carries no chapter timestamps, so there are no sections to jump to —
+                        YouTube publishes captions to the video's owner only, so this box has no transcript.
+                      </p>
+                    }
+                    @if (a.transcriptSource === 'audio') {
+                      <p class="yt__hint yt-ep__spoken">
+                        {{ a.transcriptWords.toLocaleString() }} word(s) of the episode's own audio,
+                        transcribed here — the summary above is about what was SAID.
+                      </p>
+                    }
+                    @if (a.note) {
+                      <p class="yt__hint">{{ a.note }}</p>
+                    }
+                    <button type="button" class="yt__link-btn" [disabled]="analysingId() === row.videoId"
+                      (click)="analyseEpisode(row, true)">
+                      {{ analysingId() === row.videoId ? 'Asking again…' : 'Ask the model again' }}
+                    </button>
+                    <button type="button" class="yt__link-btn yt-ep__transcribe"
+                      [disabled]="transcribingId() === row.videoId" (click)="transcribeEpisode(row)">
+                      {{ transcribingId() === row.videoId
+                        ? 'Transcribing the audio…'
+                        : a.transcriptSource === 'audio'
+                          ? 'Transcribe the audio again'
+                          : 'Transcribe the audio' }}
+                    </button>
+                  } @else {
+                    <button type="button" class="yt__btn yt-ep__analyse"
+                      [disabled]="analysingId() === row.videoId" (click)="analyseEpisode(row)">
+                      {{ analysingId() === row.videoId ? 'Analysing…' : 'Analyse this episode' }}
+                    </button>
+                    <button type="button" class="yt__link-btn yt-ep__transcribe"
+                      [disabled]="transcribingId() === row.videoId" (click)="transcribeEpisode(row)">
+                      {{ transcribingId() === row.videoId
+                        ? 'Transcribing the audio…'
+                        : 'Transcribe the audio, then analyse it' }}
+                    </button>
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+          @if (episodesNext()) {
+            <div class="yt__more">
+              <button type="button" class="yt__btn" id="yt-more-episodes" [disabled]="episodesMoreBusy()"
+                (click)="loadMoreEpisodes()">
+                {{ episodesMoreBusy() ? 'Reading the next page…' : 'Load more episodes' }}
+              </button>
+              <span class="yt__hint">
+                {{ episodes().length }} episode(s) so far — the next page is one more quota unit, kept for a day.
+              </span>
+            </div>
+          }
+        }
+        @if (episodesNote()) {
+          <p class="yt__note" role="status">{{ episodesNote() }}</p>
+        }
+      </section>
+    }
+  }
+
+  @if (tab() === 'browse') {
+    <section class="yt__card" aria-label="Browse YouTube categories">
+      <div class="yt__row yt__row--split">
+        <h3>Browse &amp; subscribe</h3>
+        <button type="button" class="yt__link-btn" id="yt-refresh-categories"
+            [disabled]="categoriesBusy()" (click)="loadCategories()">Refresh categories</button>
+      </div>
+      <p class="yt__hint">
+        YouTube's own video categories. Pressing a pill asks YouTube once for the channels in it
+        (100 of the day's quota) and this box keeps that answer for a day, so the same pill pressed
+        again costs nothing.
+      </p>
+      @if (categoriesNote(); as note) {
+        <p class="yt__hint yt__on" role="status">{{ note }}</p>
+      }
+      @if (categoriesBusy() && !categories().length) {
+        <p class="yt__hint">Reading YouTube's categories…</p>
+      }
+      <div class="yt-pills" role="group" aria-label="Categories">
+        @for (cat of categories(); track cat.id) {
+          <button type="button" class="yt-pill yt-pill--t{{ categoryTone(cat.id) }}"
+              [class.yt-pill--on]="activeCategory() === cat.id"
+              [attr.aria-pressed]="activeCategory() === cat.id" (click)="pickCategory(cat)">
+            {{ cat.title }}
+          </button>
+        }
+      </div>
+      @if (browseBusy()) {
+        <p class="yt__hint" role="status">Asking YouTube for the channels in {{ activeLabel() }}…</p>
+      }
+      @if (browseNote(); as note) {
+        <p class="yt__hint" role="status">{{ note }}</p>
+      }
+      @if (browse(); as feed) {
+        <ul class="yt-channels">
+          @for (ch of feed.channels; track ch.channelId) {
+            <li class="yt-chan">
+              <div class="yt-chan__art">
+                @if (ch.thumbnailUrl) {
+                  <img class="yt-chan__thumb" [proxiedArtwork]="ch.thumbnailUrl"
+                    [alt]="ch.title" (error)="hideThumb($event)" />
+                } @else {
+                  <span class="yt-chan__initial" aria-hidden="true">{{ ch.title.charAt(0) }}</span>
+                }
+              </div>
+              <div class="yt-chan__text">
+                <strong class="yt-chan__name">{{ ch.title }}</strong>
+                @if (ch.videos.length) {
+                  <span class="yt__hint">{{ ch.videos.join(' · ') }}</span>
+                }
+              </div>
+              @if (isFollowed(ch.channelId)) {
+                <span class="yt-chan__on">Following</span>
+              } @else {
+                <button type="button" class="yt__btn" [disabled]="followingId() === ch.channelId"
+                    (click)="followFromBrowse(ch)">
+                  {{ followingId() === ch.channelId ? 'Following…' : 'Follow' }}
+                </button>
+              }
+            </li>
+          }
+        </ul>
+        @if (feed.nextPageToken) {
+          <div class="yt__more">
+            <button type="button" class="yt__btn" id="yt-load-more" [disabled]="browseMoreBusy()"
+                (click)="loadMoreChannels()">
+              {{ browseMoreBusy() ? 'Asking YouTube…' : 'Load more channels' }}
+            </button>
+            <span class="yt__hint">
+              {{ feed.channels.length }} channel(s) so far — the next page is another 100 of the day’s
+              quota, and this box keeps it for a day.
+            </span>
+          </div>
+        }
+      }
+    </section>
+
+    <!-- Search lives HERE, under the browse grid: a search is how a channel is
+         found, and the results are what a Follow is pressed on. -->
+    @if (canSearch()) {
+      <section class="yt__card" aria-label="Search">
+        <div class="yt__row">
+          <label class="yt__field yt__field--wide">
+            <span>Search videos</span>
+            <input class="form-control" name="yt-query" type="search" [(ngModel)]="query"
+              placeholder="a song, a documentary, a channel’s upload" (keydown.enter)="search()" />
+          </label>
+          <button type="button" class="yt__btn yt__btn--primary" id="yt-search" [disabled]="busy()" (click)="search()">
+            {{ busy() ? 'Searching…' : 'Search' }}
+          </button>
+        </div>
+        <!-- What is left, in SEARCHES: the unit a person presses with. -->
+        <p class="yt__hint yt__quota" [class.yt__quota--warn]="quota()?.warn">{{ quotaText() }}</p>
+        <!-- Said where the results appear: a channel missing from an answer is
+             usually the owner's own setting, not a broken search. -->
+        <p class="yt__hint">
+          Results leave out videos their owner has blocked from other sites — those cannot play
+          in this page, so YouTube's own filter hides them.
+        </p>
+        @if (quota()?.note) {
+          <p class="yt__hint yt__quota--warn" role="status">{{ quota()!.note }}</p>
+        }
+      </section>
+    } @else if (status() !== null && !shellless()) {
+      <p class="yt__key-hint" role="status">
+        Search needs a <strong>YouTube Data API key</strong>. Add one in
+        <strong>About → Connection &amp; Storage</strong> — searches here use it with no Google account.
+      </p>
+    }
+
+    @if (videos().length) {
+      <p class="yt__hint">
+        {{ total() }} video(s) match — {{ videos().length }} shown. Play one, or add it to a playlist.
+        <button type="button" class="yt__link-btn" [disabled]="busy()" (click)="refreshResults()">
+          Ask YouTube again
+        </button>
+      </p>
+      @if (note()) {
+        <p class="yt__hint yt__kept">{{ note() }}</p>
+      }
+      <ul class="yt__grid">
+        @for (video of videos(); track video.videoId) {
+          <li class="yt__video">
+            <button type="button" class="yt__thumb" (click)="play(video)" [attr.aria-label]="'Play ' + video.title">
+              @if (video.thumbnailUrl) {
+                <img [proxiedArtwork]="video.thumbnailUrl" [alt]="video.title" (error)="hideThumb($event)" />
+              } @else {
+                <span class="yt__thumb-blank" aria-hidden="true">▶</span>
+              }
+              <span class="yt__play" aria-hidden="true">▶</span>
+            </button>
+            <div class="yt__video-text">
+              <strong class="yt__video-title">{{ video.title }}</strong>
+              <span class="yt__hint">{{ video.channel }}{{ video.publishedAt ? ' · ' + video.publishedAt.slice(0, 10) : '' }}</span>
+              <!-- A follow is a local row too, and a search tile already carries
+                   the channel's id, so this press costs no lookup and no quota. -->
+              @if (video.channelId) {
+                <button type="button" class="yt__link-btn" [disabled]="followingId() === video.channelId"
+                  [attr.aria-label]="'Follow ' + video.channel + ' on this box'"
+                  (click)="followSearchChannel(video)">
+                  {{ isFollowed(video.channelId) ? 'following ✓' : 'follow this channel' }}
+                </button>
+              }
+              <!-- A star is a local fact, so it works with no account at all. -->
+              <button type="button" class="yt__star" [class.yt__star--on]="isSaved(video.videoId)"
+                [attr.aria-pressed]="isSaved(video.videoId)"
+                [attr.aria-label]="'Keep ' + video.title + ' on this box'"
+                (click)="toggleSaved(video)">{{ isSaved(video.videoId) ? '★ kept' : '☆ keep' }}</button>
+              @if (signedIn()) {
+              <div class="yt__add">
+                @if (playlists().length) {
+                  <select class="form-select" [value]="pickFor(video)" (change)="pick(video, $any($event.target).value)"
+                    [attr.aria-label]="'Playlist for ' + video.title">
+                    @for (list of playlists(); track list.id) {
+                      <option [value]="list.id" [selected]="list.id === pickFor(video)">{{ list.title }}</option>
+                    }
+                  </select>
+                }
+                <button type="button" class="yt__btn"
+                  [disabled]="addingId() === video.videoId || busy() || !playlists().length"
+                  (click)="previewAdd(video)">
+                  {{ addingId() === video.videoId ? 'Adding…' : 'Add to playlist' }}
+                </button>
+              </div>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    } @else if (note()) {
+      <p class="yt__hint">{{ note() }}</p>
+    }
+
+    <!-- The local record: the shortest path back to something already found. -->
+    @if (history(); as kept) {
+      @if (kept.searches.length || kept.saved.length || kept.watched.length) {
+        <section class="yt__card" aria-label="Kept on this box">
+          @if (kept.searches.length) {
+            <div class="yt__row yt__row--split">
+              <h3>Recent searches</h3>
+              <button type="button" class="yt__link-btn" id="yt-clear-history" (click)="clearHistory()">
+                Clear history
+              </button>
+            </div>
+            <div class="yt__row yt__chips">
+              @for (entry of kept.searches; track entry.query) {
+                <span class="yt__chip-pair">
+                  <button type="button" class="yt__chip" [disabled]="busy()" (click)="useHistorySearch(entry.query)">
+                    {{ entry.query }}<span class="yt__chip-when">{{ when(entry.atMs) }}</span>
+                  </button>
+                  <!-- One mistyped question used to mean clearing the whole
+                       record; the ✕ forgets this row and nothing else. -->
+                  <button type="button" class="yt__chip-x" [disabled]="busy()"
+                    [attr.aria-label]="'Forget the search ' + entry.query"
+                    (click)="forgetSearch(entry.query)">✕</button>
+                </span>
+              }
+            </div>
+          }
+          @if (kept.saved.length) {
+            <h3>Starred on this box</h3>
+            <ul class="yt__mini">
+              @for (entry of kept.saved; track entry.video.videoId) {
+                <li>
+                  <button type="button" class="yt__link-btn" (click)="play(entry.video)">{{ entry.video.title }}</button>
+                  <span class="yt__hint">· {{ when(entry.atMs) }}</span>
+                  <button type="button" class="yt__link-btn" (click)="toggleSaved(entry.video)"
+                    aria-label="Stop keeping this video">unstar</button>
+                </li>
+              }
+            </ul>
+          }
+          @if (kept.watched.length) {
+            <h3>Recently played</h3>
+            <ul class="yt__mini">
+              @for (entry of kept.watched; track entry.video.videoId) {
+                <li>
+                  <button type="button" class="yt__link-btn" (click)="play(entry.video)">{{ entry.video.title }}</button>
+                  <span class="yt__hint">· {{ when(entry.atMs) }}</span>
+                  <button type="button" class="yt__link-btn" (click)="forgetWatched(entry.video)"
+                    [attr.aria-label]="'Forget that ' + entry.video.title + ' was played'">forget</button>
+                </li>
+              }
+            </ul>
+          }
+          <p class="yt__hint">
+            This list is a file on this machine — no Google account is attached to it, and clearing the history
+            leaves the videos you starred.
+          </p>
+        </section>
+      }
+    }
+
+    <!-- A signed-in box keeps working; the page simply never ASKS for a
+         credential. Playlists live on a Google account, so they appear only
+         when one is already attached. -->
+    @if (signedIn()) {
+      <section class="yt__card" aria-label="YouTube account">
+        <div class="yt__account">
+          @if (channel()?.thumbnailUrl) {
+            <img class="yt__avatar" [proxiedArtwork]="channel()!.thumbnailUrl" [alt]="channel()!.title + ' avatar'"
+              (error)="hideThumb($event)" />
+          }
+          <div class="yt__account-text">
+            <strong>{{ channel()?.title }}</strong>
+            <span class="yt__hint">Signed in on this box. Playlists use this account's own token.</span>
+          </div>
+          <button type="button" class="yt__btn" [disabled]="signingOut()" (click)="signOut()">
+            {{ signingOut() ? 'Signing out…' : 'Sign out' }}
+          </button>
+        </div>
+      </section>
+
+      <section class="yt__card" aria-label="Playlists">
+        <h3>Your playlists</h3>
+        @if (playlists().length) {
+          <ul class="yt__lists">
+            @for (list of playlists(); track list.id) {
+              <li class="yt__list">
+                <strong>{{ list.title }}</strong>
+                <span class="yt__hint">{{ itemCount(list.itemCount) }} · {{ privacyText(list.privacy) }}</span>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="yt__hint">No playlists yet on this channel — name one below and the videos can go into it.</p>
+        }
+        <div class="yt__row">
+          <label class="yt__field yt__field--wide">
+            <span>New playlist</span>
+            <input class="form-control" name="yt-new-playlist" [(ngModel)]="newPlaylist" placeholder="Road trips"
+              (keydown.enter)="createPlaylist()" />
+          </label>
+          <label class="yt__field">
+            <span>Visibility</span>
+            <select class="form-select" name="yt-privacy" [(ngModel)]="privacy">
+              @for (option of privacies; track option) {
+                <option [value]="option">{{ option }}</option>
+              }
+            </select>
+          </label>
+          <button type="button" class="yt__btn" id="yt-create-playlist" (click)="createPlaylist()">Create playlist</button>
+        </div>
+        <p class="yt__hint">A new playlist is private unless you pick otherwise — it is yours until you say so.</p>
+      </section>
+    }
+  }
+
+  <!-- The player is outside the tabs, and it is an OVERLAY: a video opened from
+       Following keeps playing when the view switches, and while it is up the
+       picture is the thing being watched — not a block at the foot of a page
+       you have to scroll to. The backdrop press closes it, Escape/Back closes
+       it, and the page behind stays exactly where it was. -->
+  @if (playing(); as video) {
+    <div class="yt-overlay" role="dialog" aria-modal="true"
+      [attr.aria-label]="'Playing ' + video.title" (click)="onPlayerBackdrop($event)">
+    <section class="yt__player" aria-label="Player">
+      <div class="yt__player-bar">
+        <strong class="yt__player-title">{{ video.title }}</strong>
+        <button #playerClose type="button" class="yt__btn" (click)="closePlayer()"
+          aria-label="Close the player">✕</button>
+      </div>
+      <div class="yt__frame">
+        <iframe [src]="playerUrl()" title="YouTube player" allowfullscreen
+          referrerpolicy="strict-origin-when-cross-origin"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"></iframe>
+      </div>
+    </section>
+    </div>
+  }
+
+  <!-- The dry run's answer: WHICH playlist, what is in it, and that nothing has
+       been written yet. -->
+  @if (plan(); as open) {
+    <section class="yt__card yt__confirm" id="yt-confirm" aria-label="Confirm playlist add">
+      <h3>Add “{{ open.video.title }}”</h3>
+      <p class="yt__hint">{{ planText() }}</p>
+      @if (open.plan.candidates.length) {
+        <div class="yt__row">
+          @for (candidate of open.plan.candidates; track candidate.id) {
+            <button type="button" class="yt__btn yt__btn--primary" (click)="confirmAdd(candidate.id)">
+              {{ candidate.title }} ({{ itemCount(candidate.itemCount) }})
+            </button>
+          }
+          <button type="button" class="yt__btn" (click)="cancelAdd()">Cancel</button>
+        </div>
+      } @else if (open.plan.playlist) {
+        <div class="yt__row">
+          <button type="button" class="yt__btn yt__btn--primary" id="yt-confirm-add" (click)="confirmAdd()">
+            Add to playlist
+          </button>
+          <button type="button" class="yt__btn" (click)="cancelAdd()">Cancel</button>
+        </div>
+        <p class="yt__hint">One playlist item costs 50 quota units.</p>
+      } @else {
+        <div class="yt__row">
+          <button type="button" class="yt__btn" (click)="cancelAdd()">Close</button>
+        </div>
+      }
+    </section>
+  }
+
+  @if (error()) {
+    <p class="yt__error" role="alert">{{ error() }}</p>
+  }
+  @if (playlistNote()) {
+    <p class="yt__note" role="status">{{ playlistNote() }}</p>
+  }
+  @if (note() && !videos().length) {
+    <p class="yt__note" role="status">{{ note() }}</p>
+  }
+</div>

@@ -1,0 +1,32 @@
+# thedorey local web tier.
+#
+# The old unified stack (MariaDB + rss-backend + thedoreyclient behind an
+# Apache ingress) is retired: the central API and the Java client jar are
+# gone. Everything the app needs now ships inside the Angular client or comes
+# from the desktop shell's LAN gateway, so what remains here is a plain static
+# server for the built bundle.
+#
+#   web (Apache :8085)  ← the ONLY published port
+#     └─ /  → Angular dist (frontend/)
+#
+#   docker compose up -d --build
+#   UI: http://localhost/
+name: thedorey
+
+services:
+  web:
+    build: ./frontend
+    image: thedorey-web:latest
+    container_name: thedorey-web
+    restart: unless-stopped
+    volumes:
+      # Desktop .deb staged by scripts/build-desktop-deb.sh, served at
+      # /downloads/thedorey-desktop-amd64.deb (About page link) without
+      # rebuilding the image. Empty until staged — the vhost returns a real
+      # 404 for /downloads instead of the SPA fallback.
+      - ./frontend/public/downloads:/usr/local/apache2/htdocs/downloads:ro
+    ports:
+      - "80:8085"   # the ONLY published port
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

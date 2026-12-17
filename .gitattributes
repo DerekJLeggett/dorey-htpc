@@ -1,0 +1,9 @@
+# Shell scripts and git hooks keep LF on every platform.
+#
+# Git for Windows sets `core.autocrlf=true`, so a checkout of these files landed
+# with CRLF line endings and bash could not parse them (`then\r`, a value with a
+# trailing CR in it). That is why `core.hooksPath` was never set on that box: the
+# hook existed, was executable, and would have failed the moment git ran it.
+*.sh             text eol=lf
+.githooks/*      text eol=lf
+.gitattributes   text eol=lf

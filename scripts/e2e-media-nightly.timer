@@ -1,0 +1,10 @@
+[Unit]
+Description=Run E2E media suite nightly (02:15 local)
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

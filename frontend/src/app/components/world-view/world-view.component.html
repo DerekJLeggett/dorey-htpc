@@ -1,0 +1,462 @@
+<div class="world">
+  <!-- role=application: MapLibre owns the keyboard once focused (arrows pan,
+     + / - zoom), so the map is announced as an interactive region rather than
+     as a picture. The label is what a screen reader says on arrival. -->
+  <div #map class="world-map" role="application" aria-label="Interactive 3D world map"></div>
+
+  <!-- The optional Esri scene, drawn OVER the MapLibre map rather than beside
+     it: MapLibre keeps running underneath, so closing the scene is instant and
+     nothing has to be rebuilt. Hidden until a press (or `?scene=esri`). -->
+  <div #esriHost id="esri-scene" class="world-esri" [hidden]="!esriOpen()"
+    role="application" aria-label="Esri 3D scene"></div>
+
+  <section class="world-panel" aria-label="Map controls">
+    <p class="world-status" role="status" aria-live="polite">{{ status() }}</p>
+    <p class="world-coords">Centre: {{ coordsLabel() }}</p>
+
+    <div class="world-row">
+      <button type="button" class="world-btn" (click)="centreOnMe()">
+        📍 Centre on me
+      </button>
+      <button type="button" class="world-btn" [attr.aria-pressed]="tilted()"
+        (click)="togglePitch()">
+        {{ tilted() ? '🧭 Tilted' : '🧭 Flat' }}
+      </button>
+      <button type="button" class="world-btn" id="world-satellite"
+        [attr.aria-pressed]="satellite()" (click)="toggleSatellite()">
+        {{ satellite() ? '🛰 Satellite on' : '🛰 Satellite off' }}
+      </button>
+      <button type="button" class="world-btn" id="world-satellite-labels"
+        [attr.aria-pressed]="imageryLabels()" [disabled]="!satellite()"
+        (click)="toggleImageryLabels()">
+        {{ imageryLabels() ? '🏷 Labels on' : '🏷 Labels off' }}
+      </button>
+      <button type="button" class="world-btn" [attr.aria-pressed]="terrain()"
+        (click)="toggleTerrain()">
+        {{ terrain() ? '⛰ Terrain on' : '⛰ Terrain off' }}
+      </button>
+      <button type="button" class="world-btn" id="world-sea-night"
+        [attr.aria-pressed]="nightSea()" (click)="toggleSeaNight()"
+        title="Night pass: the sea takes its night palette, and the land, buildings and labels dim under one veil">
+        {{ nightSea() ? '🌙 Sea night' : '☀️ Sea day' }}
+      </button>
+    </div>
+
+    <!-- Typed coordinates are not a fallback nobody needs: a Linux box asks
+       GeoClue, and a headless unit has no provider at all, so this is the only
+       way to say where the person is there. -->
+    <div class="world-row world-row--fields">
+      <label class="world-field">
+        <span>Latitude</span>
+        <input type="number" step="0.0001" min="-90" max="90" inputmode="decimal"
+          [value]="latText()" (input)="latText.set($any($event.target).value)" />
+      </label>
+      <label class="world-field">
+        <span>Longitude</span>
+        <input type="number" step="0.0001" min="-180" max="180" inputmode="decimal"
+          [value]="lonText()" (input)="lonText.set($any($event.target).value)" />
+      </label>
+      <button type="button" class="world-btn world-btn--go" (click)="goToInput()">
+        Go
+      </button>
+    </div>
+
+    <!-- Closed by default: the map is the page, and a TV remote has to be able
+       to reach everything below it with one press. -->
+    <details class="world-more">
+      <summary>Data overlays</summary>
+
+      <label class="world-field world-field--wide">
+        <span>GeoJSON address (points, lines or areas)</span>
+        <input type="url" placeholder="https://example.com/places.geojson"
+          [value]="overlayUrl()" (input)="overlayUrl.set($any($event.target).value)" />
+      </label>
+      <div class="world-row">
+        <button type="button" class="world-btn" [disabled]="!ready()"
+          (click)="loadOverlayInput()">Load overlay</button>
+        <button type="button" class="world-btn" [disabled]="!ready()"
+          (click)="loadSample()">Three sample points</button>
+      </div>
+
+      <!-- Overture ships Parquet, not tiles, so a browser cannot fetch it
+         directly: a .pmtiles file built from it (docs/WORLD-VIEW.md has the
+         one command) is what this field reads. -->
+      <label class="world-field world-field--wide">
+        <span>Overture PMTiles address (buildings, extruded)</span>
+        <input type="url" placeholder="https://example.com/buildings.pmtiles"
+          [value]="pmtilesText()" (input)="pmtilesText.set($any($event.target).value)" />
+      </label>
+      <div class="world-row">
+        <button type="button" class="world-btn" [disabled]="!ready()"
+          (click)="addOvertureInput()">Add Overture buildings</button>
+      </div>
+
+      <p class="world-note">{{ overlayNote() }}</p>
+      <p class="world-note">
+        Basemap: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>
+        <em>liberty</em> (OpenStreetMap) — it carries the extruded buildings at
+        road-level zoom. Terrain: AWS Open Data Terrain Tiles (USGS/NASA).
+        Neither needs a key or an account. Satellite imagery: Esri World Imagery
+        (Maxar, Earthstar Geographics) — a photograph of the ground, so the
+        buildings stay 3D extrusions on top of it rather than photographs
+        themselves. `🏷 Labels` adds Esri's own transparent boundaries-and-places
+        raster over the photograph — the familiar hybrid view — and is disabled
+        while the imagery is off. A link may carry
+        <code>?data=&lt;geojson url&gt;</code> or
+        <code>?pmtiles=&lt;tiles url&gt;</code> to open straight into a view.
+      </p>
+    </details>
+
+    <!-- Aircraft: the RTL-SDR hears 1090 MHz, and an external decoder
+       (readsb / dump1090) turns that into aircraft.json. The panel therefore
+       names which half is missing instead of drawing an empty sky, and the
+       dongle is claimed for as long as the tracker runs. -->
+    <details class="world-more">
+      <summary>✈ Aircraft (ADS-B)</summary>
+      <p class="world-note" id="adsb-note" role="status" aria-live="polite">{{ adsbNote() }}</p>
+      <!-- A decoder can only be as healthy as the cable. The panel is where a
+         person asks "why is the sky empty?", so the shell's own USB sentence
+         is drawn here when the stick is off the bus — with the drop counts it
+         keeps, because "no dongle" and "a port that keeps refusing" are
+         different fixes. A stick that is present says nothing here. -->
+      @if (adsbUsbNote(); as usbNote) {
+        <p class="world-note" id="adsb-usb-note" role="status">{{ usbNote }}</p>
+      }
+      <div class="world-row">
+        <button type="button" class="world-btn" id="adsb-toggle"
+          [disabled]="adsbBusy()" [attr.aria-pressed]="aircraftOn()"
+          (click)="toggleAircraft()">
+          {{ aircraftOn() ? '✈ Stop tracking' : '✈ Start tracking' }}
+        </button>
+        <button type="button" class="world-btn" id="adsb-centre"
+          [disabled]="!aircraft().length" (click)="centreOnAircraft()">
+          🎯 Centre on one
+        </button>
+      </div>
+      @if (aircraftOn()) {
+        <p class="world-note" id="adsb-summary">{{ adsbSummary() }}</p>
+      }
+
+      <!-- Narrowing the sky is how a busy frequency becomes readable. Both
+         controls render while the tracker is off (disabled), so the panel
+         says what it is for before the SDR is claimed. -->
+      <div class="world-row world-row--fields">
+        <label class="world-field world-field--wide">
+          <span>Filter by callsign or ICAO address</span>
+          <input id="adsb-filter" type="search" placeholder="UAL123 or a1b2c3"
+            autocomplete="off" spellcheck="false" [disabled]="!aircraftOn()"
+            [value]="aircraftQuery()"
+            (input)="aircraftQuery.set($any($event.target).value)" />
+        </label>
+        <label class="world-field">
+          <span>Altitude</span>
+          <select id="adsb-altitude" [disabled]="!aircraftOn()"
+            [value]="aircraftAltFilter()"
+            (change)="aircraftAltFilter.set($any($event.target).value)">
+            <option value="any">Any</option>
+            <option value="flying">Flying only</option>
+            <option value="5000">Above 5,000 ft</option>
+            <option value="10000">Above 10,000 ft</option>
+            <option value="25000">Above 25,000 ft</option>
+          </select>
+        </label>
+      </div>
+      @if (adsbFilterNote()) {
+        <p class="world-note" id="adsb-filter-note">{{ adsbFilterNote() }}</p>
+      }
+
+      <!-- A followed aircraft is re-centred on every poll, so a flight is
+         watched rather than sampled. [value] on a select lands before @for has
+         built its options, so the chosen row marks itself as well. -->
+      <div class="world-row">
+        <label class="world-field world-field--wide">
+          <span>Follow one aircraft</span>
+          <select id="adsb-follow" [disabled]="!aircraftOn()"
+            [value]="followHex() ?? ''"
+            (change)="setFollow($any($event.target).value)">
+            <option value="">Not following</option>
+            @for (craft of visibleAircraft(); track craft.hex) {
+              <option [value]="craft.hex" [selected]="craft.hex === followHex()">
+                {{ aircraftOptionLabel(craft) }}
+              </option>
+            }
+          </select>
+        </label>
+        <button type="button" class="world-btn" id="adsb-unfollow"
+          [disabled]="!followHex()" (click)="stopFollowing()">
+          Stop following
+        </button>
+      </div>
+
+      <p class="world-note">
+        The same RTL-SDR the tuner uses hears aircraft at 1090 MHz; the shell
+        starts <code>readsb</code> (or <code>dump1090-fa</code> /
+        <code>dump1090</code>) when one is installed. A dot is coloured by
+        altitude — grey on the ground — and a press names the aircraft. A trail
+        is that aircraft's last ~3 minutes of positions. The tuner cannot tune
+        while this runs.
+      </p>
+    </details>
+
+    <!-- The optional second engine. MapLibre is the page's map and needs no
+       key; ArcGIS's SceneView is its own stack, its own basemaps and its own
+       credential, so it is a choice and never the default. -->
+    <details class="world-more" id="esri-panel">
+      <summary>Esri 3D scene (optional)</summary>
+      <p class="world-note" role="status" aria-live="polite" id="esri-note">{{ esriLine() }}</p>
+      <div class="world-row">
+        <button type="button" class="world-btn" id="esri-toggle"
+          [disabled]="esriBusy()" [attr.aria-pressed]="esriOpen()"
+          (click)="toggleEsriScene()">
+          {{ esriOpen() ? '🗺 Back to MapLibre' : '🛰 Open the Esri scene' }}
+        </button>
+      </div>
+      <p class="world-note">
+        ArcGIS's own 3D scene: <code>osm-3d</code> basemap and the world
+        elevation service, instead of OpenStreetMap vector tiles and AWS terrain.
+        The two engines cannot be mixed, so this is a mode — MapLibre keeps
+        running underneath and returns instantly. Esri's terms ask for an ArcGIS
+        Location Platform account (pay-as-you-go) or an ArcGIS Online /
+        Enterprise organisation for an app that ships a scene, which is why it
+        stays off unless a key is saved in About → Connection &amp; Storage. A
+        scene draws a real GPU; on a software renderer it is slower than the
+        map it replaces.
+      </p>
+    </details>
+
+    <!-- Arizona DOT's own feeds: cameras (a still per view) and RWIS road
+       weather. Both need a developer key, which stays on this box; the page
+       only learns whether one is configured. -->
+    <!-- `?az511=1` opens this panel on arrival: /remote links here with it, so
+       a phone's press lands on the traffic controls, not a closed summary. -->
+    <details class="world-more" [open]="trafficOpen()"
+      (toggle)="trafficOpen.set($any($event.target).open)">
+      <summary>AZ 511 traffic &amp; weather</summary>
+      <p class="world-note" role="status" aria-live="polite">{{ trafficNote() }}</p>
+
+      <label class="world-field world-field--wide">
+        <span>AZ 511 developer key (kept on this box)</span>
+        <input type="password" autocomplete="off" spellcheck="false"
+          placeholder="paste the key from az511.gov/developers/doc"
+          [value]="trafficKey()"
+          (input)="trafficKey.set($any($event.target).value)" />
+      </label>
+      <div class="world-row">
+        <button type="button" class="world-btn" [disabled]="trafficBusy()"
+          (click)="saveTrafficKey()">Save key</button>
+        <button type="button" class="world-btn"
+          [disabled]="!ready() || trafficBusy() || !keyConfigured()"
+          [attr.aria-pressed]="camsOn()" (click)="toggleCameras()">
+          {{ camsOn() ? '📷 Cameras on' : '📷 Cameras' }}
+        </button>
+        <button type="button" class="world-btn"
+          [disabled]="!ready() || trafficBusy() || !keyConfigured()"
+          [attr.aria-pressed]="weatherOn()" (click)="toggleWeather()">
+          {{ weatherOn() ? '🌡 Road weather on' : '🌡 Road weather' }}
+        </button>
+        <button type="button" class="world-btn"
+          [disabled]="trafficBusy() || !keyConfigured()"
+          (click)="refreshTraffic()">Refresh</button>
+      </div>
+      <!-- The stills are on the MAP, so this says how many are drawn and why
+         none are (a state zoom groups 644 cameras into a dozen counts). -->
+      @if (camsOn() && photoNote()) {
+        <p class="world-note" id="az511-photo-note" role="status">{{ photoNote() }}</p>
+      }
+
+      <!-- An alert names counties, not a point, so it is a sentence here rather
+         than a marker on the road. High importance leads the list. -->
+      @if (alertRows().length) {
+        <div class="world-alerts" id="az511-alert-list" role="status">
+          <strong>
+            ⚠ {{ alertRows().length }} AZ 511 alert{{ alertRows().length === 1 ? '' : 's' }} in force
+          </strong>
+          @for (row of alertRows(); track row.id) {
+            <p class="world-alert" [class.world-alert--high]="row.high">
+              {{ row.headline }}
+              @if (row.where || row.until) {
+                <span class="world-alert__meta">
+                  @if (row.where) {
+                    · {{ row.where }}
+                  }
+                  @if (row.until) {
+                    · {{ row.until }}
+                  }
+                </span>
+              }
+            </p>
+          }
+        </div>
+      }
+
+      <!-- The route check: this list is what is near the map's own centre, so
+         panning or typing a coordinate answers "what will I pass?" without
+         hunting dots at a zoom where they group. -->
+      <div class="world-row">
+        <label class="world-field">
+          <span>Within</span>
+          <select id="az511-near-radius" [value]="nearRadius()"
+            (change)="nearRadius.set($any($event.target).value)">
+            <option value="10">10 mi</option>
+            <option value="25">25 mi</option>
+            <option value="50">50 mi</option>
+            <option value="100">100 mi</option>
+          </select>
+        </label>
+        <button type="button" class="world-btn" id="az511-near-find"
+          [disabled]="!ready() || trafficBusy() || !keyConfigured()"
+          (click)="findNearbyCameras()">Cameras near here</button>
+      </div>
+      @if (nearNote()) {
+        <p class="world-note" role="status" id="az511-near-note">{{ nearNote() }}</p>
+      }
+      @if (nearList().length) {
+        <ul class="world-near">
+          @for (row of nearList(); track row.camera.id) {
+            <li>
+              <button type="button" class="world-near__btn" (click)="openNearby(row)"
+                [attr.title]="'Centre on ' + row.camera.name">
+                <span class="world-near__name">{{ row.camera.name }}</span>
+                <span class="world-near__meta">{{ row.camera.roadway || 'AZ' }} ·
+                  {{ milesText(row.miles) }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      }
+
+      <!-- The same check along a LINE: the start is the map's centre, so a
+         typed end point plus a corridor width answers "what will I pass?". -->
+      <div class="world-row world-row--fields">
+        <label class="world-field">
+          <span>To latitude</span>
+          <input id="az511-route-lat" type="text" inputmode="decimal"
+            placeholder="32.2226" [value]="routeToLat()"
+            (input)="routeToLat.set($any($event.target).value)" />
+        </label>
+        <label class="world-field">
+          <span>To longitude</span>
+          <input id="az511-route-lon" type="text" inputmode="decimal"
+            placeholder="-110.9747" [value]="routeToLon()"
+            (input)="routeToLon.set($any($event.target).value)" />
+        </label>
+      </div>
+      <div class="world-row">
+        <label class="world-field">
+          <span>Corridor</span>
+          <select id="az511-route-width" [value]="routeWidth()"
+            (change)="routeWidth.set($any($event.target).value)">
+            <option value="1">1 mi</option>
+            <option value="2">2 mi</option>
+            <option value="5">5 mi</option>
+            <option value="10">10 mi</option>
+          </select>
+        </label>
+        <!-- Following roads is a SECOND request (OSRM's public demo server), so
+           it is a deliberate choice rather than the default: a phone on a slow
+           link may only want the chord. The note beside a check says which one
+           it drew, so a fallback can never read as the route. -->
+        <button type="button" class="world-btn" id="az511-route-roads"
+          [attr.aria-pressed]="followRoads()" (click)="toggleRoads()">
+          {{ followRoads() ? '🛣 Follow roads' : '📏 Straight line' }}
+        </button>
+        <button type="button" class="world-btn" id="az511-route-find"
+          [disabled]="!ready() || trafficBusy() || routeBusy() || !keyConfigured()"
+          (click)="findRouteCameras()">
+          {{ routeBusy() ? 'Finding the route…' : 'Cameras along a route' }}
+        </button>
+      </div>
+      @if (routeNote()) {
+        <p class="world-note" role="status" id="az511-route-note">{{ routeNote() }}</p>
+      }
+      @if (routeList().length) {
+        <ul class="world-near" id="az511-route-list">
+          @for (row of routeList(); track row.camera.id) {
+            <li>
+              <button type="button" class="world-near__btn" (click)="openRoute(row)"
+                [attr.data-along]="row.milesAlong.toFixed(1)"
+                [attr.title]="'Centre on ' + row.camera.name">
+                <span class="world-near__name">{{ row.camera.name }}</span>
+                <span class="world-near__meta">{{ row.camera.roadway || 'AZ' }} ·
+                  {{ milesText(row.milesAlong) }} along · {{ milesText(row.milesOff) }} off</span>
+              </button>
+            </li>
+          }
+        </ul>
+      }
+
+      <!-- A checked route is worth keeping: name it once, and the next check of
+         the same trip (from wherever the map is) is one press. -->
+      <div class="world-row world-row--fields">
+        <label class="world-field world-field--wide">
+          <span>{{ editingTrip() ? 'Name this trip (rename it here)' : 'Name this trip (it starts where the map is now)' }}</span>
+          <input id="az511-route-name" type="text" placeholder="Phoenix to Tucson"
+            [value]="tripName()"
+            (input)="tripName.set($any($event.target).value)" />
+        </label>
+        <!-- Disabled until the BOX's list has been read: a save replaces the
+             stored document, and writing before the read would drop the trips
+             that were already there. -->
+        <button type="button" class="world-btn" id="az511-route-save"
+          [disabled]="!tripsLoaded()"
+          [attr.title]="tripsLoaded() ? null : 'Reading the saved trips from this box…'"
+          (click)="saveRouteTrip()">{{ editingTrip() ? 'Update trip' : 'Save trip' }}</button>
+      </div>
+      <!-- Editing is a MODE with its own exit, and re-pointing the end is a
+           press on the map's centre rather than two typed coordinates. -->
+      @if (editingTrip(); as editing) {
+        <p class="world-note" id="az511-trip-edit-note">
+          Editing “{{ editing }}” — change the name, the end point or the corridor.
+          <button type="button" class="world-btn" id="az511-trip-map-end"
+            (click)="useMapCentreAsEnd()">📍 End at the map's centre</button>
+          <button type="button" class="world-btn" id="az511-trip-cancel"
+            (click)="cancelTripEdit()">Cancel</button>
+        </p>
+      }
+      @if (trips().length) {
+        <ul class="world-near" id="az511-trip-list">
+          @for (trip of trips(); track trip.name) {
+            <li class="world-trip">
+              <button type="button" class="world-trip__btn" (click)="checkTrip(trip)"
+                [attr.title]="'Check the route to ' + trip.name">
+                <span class="world-near__name">{{ trip.name }}</span>
+                <span class="world-near__meta">{{ tripStartText(trip) }} ·
+                  {{ trip.roads ? 'roads' : 'straight' }} ·
+                  {{ milesText(trip.miles) }} corridor</span>
+                <!-- The last check's own answer, which is what the dashboard
+                   chip quotes too: a distance derived from the corridor width
+                   would be a guess about a drive nobody measured. -->
+                @if (trip.lastMiles !== undefined) {
+                  <span class="world-near__meta world-trip__result">last check:
+                    {{ trip.lastMiles }} mi ·
+                    {{ trip.lastCameras }} camera{{ trip.lastCameras === 1 ? '' : 's' }}</span>
+                }
+              </button>
+              <button type="button" class="world-trip__edit" (click)="editTrip(trip)"
+                [attr.aria-label]="'Edit ' + trip.name"
+                [attr.title]="'Rename or re-point ' + trip.name">✎</button>
+              <button type="button" class="world-trip__x" (click)="forgetTrip(trip)"
+                [attr.aria-label]="'Forget ' + trip.name"
+                [attr.title]="'Forget ' + trip.name">✕</button>
+            </li>
+          }
+        </ul>
+      }
+
+      @if (trafficCount(); as count) {
+        <p class="world-note">{{ count }}</p>
+      }
+      <p class="world-note">
+        Cameras and road-weather stations: Arizona DOT via
+        <a href="https://www.az511.gov/developers/doc" target="_blank" rel="noopener">az511.com</a>.
+        Once the map is zoomed in past 11, each camera in view shows its MOST
+        RECENT still pinned at its own position — a press on a still opens the
+        road, the readings and the picture in one popup. A camera press still
+        opens its picture; a weather press shows air and surface temperature,
+        wind and the level of grip; a group of cameras carries a count and zooms
+        in when pressed. The API allows ten calls a minute, so both answers are
+        cached for five minutes.
+      </p>
+    </details>
+  </section>
+</div>

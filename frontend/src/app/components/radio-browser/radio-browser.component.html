@@ -1,0 +1,439 @@
+﻿<div class="rb-container">
+
+  <!-- ── Top bar: search + controls ── -->
+  <div class="rb-topbar">
+    @if (channelMode() === 'stations') {
+    <div class="rb-search-wrap">
+      <span class="rb-search-icon">🔍</span>
+      <input class="rb-search" type="search" placeholder="Search stations, genres, countries…"
+        [value]="searchQuery()" (input)="onSearchInput($event)" />
+      @if (searchQuery()) {
+        <button class="rb-search-clear" (click)="clearSearch()" aria-label="Clear search">✕</button>
+      }
+    </div>
+    }
+    <div class="rb-controls">
+      <a routerLink="/radio/recordings" class="rb-mode-btn" title="Your recorded songs and playlists">Recorded Songs</a>
+      <a [routerLink]="['/about']" [queryParams]="{ tab: 'tuners' }" class="rb-mode-btn" title="Tuner Admin — scanning and station mappings">Tuner Admin</a>
+      @if (localRecording.enabled() && localRecording.isSupported) {
+        <button class="rb-mode-btn" [class.active]="localRecording.isRecording()"
+          (click)="toggleLocalRecording()" [disabled]="!nowPlayingStation()"
+          [title]="localRecording.isRecording()
+            ? 'Stop recording (' + localRecording.elapsedSeconds() + 's)'
+            : 'Record the current station into this browser'">
+          {{ localRecording.isRecording() ? '⏺ Recording ' + localRecording.elapsedSeconds() + 's' : '⏺ Record' }}
+        </button>
+      }
+      @if (nativeMedia.available) {
+        <button class="rb-mode-btn" [class.active]="sttRunning()"
+          (click)="toggleStreamStt()" [disabled]="!nowPlayingStation()"
+          [title]="sttRunning()
+            ? 'Stop speech-to-text for this station'
+            : 'Speech-to-text of this station (whisper watches its own headless stream copy — the playback is untouched)'">
+          {{ sttRunning() ? 'ST ●' : 'ST' }}
+        </button>
+      }
+      <button class="rb-mode-btn" [class.active]="channelMode() === 'lineup'"
+        (click)="setChannelMode('lineup')" title="My Lineup — your subscriptions">★ My Lineup</button>
+      <button class="rb-mode-btn" [class.active]="channelMode() === 'stations'"
+        (click)="setChannelMode('stations')" title="Browse the Radio-Browser directory and subscribe">🔎 Browse &amp; Subscribe</button>
+      @if (nativeMedia.available) {
+        <button class="rb-mode-btn" [class.active]="channelMode() === 'ota'"
+          (click)="setChannelMode('ota')" title="Over-the-air stations from your tuner scan">📡 OTA</button>
+      }
+    @if (channelMode() === 'stations') {
+      <button class="rb-ctrl-btn" [class.active]="showFavoritesOnly()"
+        (click)="showFavoritesOnly.set(!showFavoritesOnly())" title="Subscribed only">★</button>
+      <button class="rb-ctrl-btn" [class.active]="viewMode() === 'grid'"
+        (click)="viewMode.set('grid')" title="Grid view">⊞</button>
+      <button class="rb-ctrl-btn" [class.active]="viewMode() === 'list'"
+        (click)="viewMode.set('list')" title="List view">☰</button>
+      <button class="rb-ctrl-btn" (click)="uiState.openFiltersPanel()" title="Filters">⚙</button>
+    }
+    </div>
+  </div>
+
+  @if (channelMode() === 'stations') {
+  <!-- ── Category pills ── -->
+  <div class="rb-category-bar">
+    <div class="rb-category-group rb-category-group--all">
+      <button class="rb-pill" [class.active]="selectedTag() === ''" [style.--pill-color]="tagColor(0)"
+        (click)="onTagFilterChange('')">
+        <span class="rb-pill__icon" aria-hidden="true">🎧</span>
+        <span>All</span>
+      </button>
+    </div>
+
+    @for (group of tagGroups(); track group.name) {
+      <div class="rb-category-group">
+        <button class="rb-category-group__header" type="button" (click)="toggleGroup(group.name)" aria-expanded="{{ isGroupExpanded(group.name) }}">
+          <span class="rb-category-group__label">{{ group.name }}</span>
+          <span class="rb-category-group__toggle">{{ isGroupExpanded(group.name) ? '−' : '+' }}</span>
+        </button>
+        @if (isGroupExpanded(group.name)) {
+          <div class="rb-category-group__row">
+            @for (tag of group.tags; track tag) {
+              <button class="rb-pill" [class.active]="selectedTag() === tag" (click)="onTagFilterChange(tag)"
+                [style.--pill-color]="tagColor(tag)">
+                <span class="rb-pill__icon" aria-hidden="true">{{ tagIcon(tag) }}</span>
+                <span>{{ displayTagName(tag) }}</span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  }
+
+  @if (channelMode() === 'lineup') {
+  <!-- ── My Lineup ── -->
+  <section class="rb-lineup" aria-label="My Lineup">
+    <div class="rb-lineup__hint">
+      Your lineup — the OTA and internet-radio stations you subscribed to with ★.
+      Pick more from the 📡 OTA and 🔎 Browse &amp; Subscribe tabs.
+    </div>
+    @if (nativeMedia.available) {
+      <app-ota-radio [lineupMode]="true" [tiles]="true" style="display:block;"></app-ota-radio>
+    } @else {
+      <div class="rb-lineup__empty">OTA radio needs the desktop app (tuner hardware).</div>
+    }
+    @if (internetFavorites().length === 0) {
+      <div class="rb-lineup__empty">
+        No internet subscriptions yet — subscribe in the 🔎 Browse &amp; Subscribe tab.
+      </div>
+    }
+    <div class="rb-lineup__grid">
+      @for (st of internetFavorites(); track st.stationUuid) {
+        <article class="rb-card" [class.rb-card--playing]="nowPlayingStation()?.stationUuid === st.stationUuid">
+          <div class="rb-card-art" [style.background]="stationGradient(st)" (click)="playStation(st)"
+            role="button" tabindex="0" [attr.aria-label]="'Play ' + st.name"
+            (keydown.enter)="playStation(st)"
+            (keydown.space)="playStation(st); $event.preventDefault()">
+            @if (st.favicon) {
+              <img class="rb-card-img" [proxiedArtwork]="st.favicon" [alt]="st.name + ' logo'" loading="lazy" (error)="hideFavicon($event)" />
+            } @else {
+              <span class="rb-card-initial">{{ st.name.charAt(0).toUpperCase() }}</span>
+            }
+            <span class="rb-fav-badge">★</span>
+          </div>
+          <div class="rb-card-body">
+            <div class="rb-card-header">
+              <h3 class="rb-card-name" [title]="st.name">{{ st.name }}</h3>
+              @if (st.country || st.language) {
+                <p class="rb-card-subtitle">
+                  @if (st.country) { <span>{{ st.country }}</span> }
+                  @if (st.country && st.language) { <span>•</span> }
+                  @if (st.language) { <span>{{ st.language }}</span> }
+                </p>
+              }
+            </div>
+            <div class="rb-card-meta">
+              @if (st.codec) { <span class="rb-meta-chip">{{ st.codec }}</span> }
+              @if (st.icyBitrate || st.bitrate) { <span class="rb-meta-chip">{{ st.icyBitrate || st.bitrate }} kbps</span> }
+            </div>
+            <div class="rb-card-actions">
+              <button class="rb-btn-play" (click)="playStation(st)">
+                {{ nowPlayingStation()?.stationUuid === st.stationUuid ? '◼ Stop' : '▶ Play' }}
+              </button>
+              <button class="rb-btn-fav active"
+                [attr.aria-label]="'Unsubscribe from ' + st.name"
+                title="Unsubscribe" (click)="toggleFavorite(st)">★</button>
+            </div>
+          </div>
+        </article>
+      }
+    </div>
+  </section>
+  }
+
+  @if (channelMode() === 'ota') {
+  <!-- ── OTA stations (scanned) ── -->
+  <section class="rb-lineup" aria-label="Over-the-air stations">
+    @if (nativeMedia.available) {
+      <app-ota-radio [browse]="true" [tiles]="true" style="display:block;"></app-ota-radio>
+    } @else {
+      <div class="rb-lineup__empty">OTA radio needs the desktop app (tuner hardware).</div>
+    }
+  </section>
+  }
+
+  <!-- ── Filters drawer ── -->
+  @if (uiState.showFiltersPanel()) {
+    <div class="rb-filters-backdrop" (click)="uiState.closeFiltersPanel()"></div>
+    <div class="rb-filters-drawer" role="dialog" aria-label="Filters">
+      <div class="rb-drawer-header">
+        <h2>Filters</h2>
+        <button class="rb-drawer-close" (click)="uiState.closeFiltersPanel()" aria-label="Close">✕</button>
+      </div>
+
+      <div class="rb-drawer-section">
+        <label class="rb-drawer-checkbox-row">
+          <input type="checkbox" [checked]="showFavoritesOnly()" (change)="onShowFavoritesOnlyChange($event)" />
+          Show favorites only
+        </label>
+      </div>
+
+      <div class="rb-drawer-section">
+        <label class="rb-drawer-label" for="drawer-language">Language</label>
+        <select id="drawer-language" class="rb-drawer-select" [value]="selectedLanguage"
+          (change)="onLanguageSelectChange($event)">
+          <option value="">All Languages</option>
+          @for (lang of availableLanguages(); track lang) {
+            <option [value]="lang">{{ lang }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="rb-drawer-section">
+        <label class="rb-drawer-label" for="drawer-codec">Audio Format</label>
+        <select id="drawer-codec" class="rb-drawer-select" [value]="selectedCodec()"
+          (change)="onCodecChange($event)">
+          <option value="">All Formats</option>
+          @for (codec of availableCodecs(); track codec) {
+            <option [value]="codec">{{ codec }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="rb-drawer-section">
+        <label class="rb-drawer-label" for="drawer-bitrate">Min Bitrate (kbps)</label>
+        <input id="drawer-bitrate" type="number" min="0" class="rb-drawer-input"
+          [value]="minBitrate()" (input)="onMinBitrateChange($event)" />
+      </div>
+
+      <div class="rb-drawer-section">
+        <label class="rb-drawer-label" for="drawer-votes">Min Votes</label>
+        <input id="drawer-votes" type="number" min="0" class="rb-drawer-input"
+          [value]="minVotes()" (input)="onMinVotesChange($event)" />
+      </div>
+
+      <div class="rb-drawer-actions">
+        <button class="rb-drawer-btn primary" (click)="uiState.closeFiltersPanel()">Done</button>
+        <button class="rb-drawer-btn ghost" (click)="resetFilters()">Reset</button>
+      </div>
+    </div>
+  }
+
+  @if (channelMode() === 'stations') {
+  <!-- ── Results bar ── -->
+  <div class="rb-results-bar">
+    <span>{{ stations().length }} station{{ stations().length === 1 ? '' : 's' }}</span>
+    @if (hasActiveFilters()) {
+      <button class="rb-clear-filters"
+        (click)="clearSearch(); onTagFilterChange(''); resetFilters()">
+        Clear filters
+      </button>
+    }
+  </div>
+
+  <!-- ── Loading skeletons ── -->
+  @if (loading()) {
+    <div class="rb-grid">
+      @for (s of skeletons; track s) {
+        <div class="rb-skeleton">
+          <div class="rb-skeleton-art"></div>
+          <div class="rb-skeleton-lines">
+            <div class="rb-skeleton-line wide"></div>
+            <div class="rb-skeleton-line short"></div>
+            <div class="rb-skeleton-line medium"></div>
+          </div>
+        </div>
+      }
+    </div>
+
+  <!-- ── Empty state ── -->
+  } @else if (stations().length === 0) {
+    <div class="rb-empty">
+      <div class="rb-empty-icon">📻</div>
+      <p>No stations found.</p>
+      <button class="rb-btn-reset"
+        (click)="clearSearch(); onTagFilterChange(''); showFavoritesOnly.set(false)">
+        Clear filters
+      </button>
+    </div>
+
+  <!-- ── Grid view ── -->
+  } @else if (viewMode() === 'grid') {
+    <div class="rb-grid">
+      @for (station of pagedStations(); track station.stationUuid) {
+        <article class="rb-card"
+          [class.rb-card--playing]="nowPlayingStation()?.stationUuid === station.stationUuid">
+          <div class="rb-card-art" [style.background]="stationGradient(station)"
+            (click)="playStation(station)">
+            @if (station.favicon) {
+              <img class="rb-card-img" [proxiedArtwork]="station.favicon" [alt]="station.name + ' logo'"
+                loading="lazy" (error)="hideFavicon($event)" />
+            } @else {
+              <span class="rb-card-initial">{{ station.name.charAt(0).toUpperCase() }}</span>
+            }
+            @if (nowPlayingStation()?.stationUuid === station.stationUuid) {
+              <div class="rb-playing-badge">▶ Playing</div>
+            }
+            @if (isFavorited(station.stationUuid)) {
+              <span class="rb-fav-badge">★</span>
+            }
+          </div>
+          <div class="rb-card-body">
+            <div class="rb-card-header">
+              <h3 class="rb-card-name" [title]="station.icyName && station.icyName !== station.name
+                ? station.name + ' — the stream itself reports its name as “' + station.icyName + '”'
+                : station.name">{{ station.name }}</h3>
+              @if (station.country || station.language) {
+                <p class="rb-card-subtitle">
+                  @if (station.country) { <span>{{ station.country }}</span> }
+                  @if (station.country && station.language) { <span>•</span> }
+                  @if (station.language) { <span>{{ station.language }}</span> }
+                </p>
+              }
+            </div>
+
+            <div class="rb-card-meta">
+              @if (station.codec) { <span class="rb-meta-chip">{{ station.codec }}</span> }
+              @if (station.icyBitrate || station.bitrate) { <span class="rb-meta-chip"
+                [title]="station.icyBitrate ? 'Actual bitrate reported by the stream itself' : 'Bitrate reported by the directory'">{{ station.icyBitrate || station.bitrate }} kbps</span> }
+              @if (station.icyGenre) { <span class="rb-meta-chip" title="Genre reported by the stream itself">{{ station.icyGenre.length > 24 ? station.icyGenre.slice(0, 24) + '…' : station.icyGenre }}</span> }
+              @if (station.icyServer) { <span class="rb-meta-chip" [title]="'Stream server: ' + station.icyServer">{{ station.icyServer.length > 16 ? station.icyServer.slice(0, 16) + '…' : station.icyServer }}</span> }
+              @if (station.votes) { <span class="rb-meta-chip">{{ station.votes }} votes</span> }
+            </div>
+
+            @if (stationTags(station).length > 0) {
+              <div class="rb-card-tags">
+                @for (tag of stationTags(station); track tag) {
+                  <span class="rb-tag" [style.--tag-color]="tagColor(tag)">
+                    <span class="rb-tag__icon" aria-hidden="true">{{ tagIcon(tag) }}</span>
+                    <span>{{ displayTagName(tag) }}</span>
+                  </span>
+                }
+              </div>
+            }
+
+            @if (nowPlayingStation()?.stationUuid === station.stationUuid && nowPlayingSong()) {
+              <div class="rb-card-song">🎵 {{ nowPlayingSong() }}</div>
+            }
+
+            <div class="rb-card-actions">
+              <button class="rb-btn-play" (click)="playStation(station)">
+                {{ nowPlayingStation()?.stationUuid === station.stationUuid ? '◼ Stop' : '▶ Play' }}
+              </button>
+              @if (localRecording.enabled() && nowPlayingStation()?.stationUuid === station.stationUuid
+                   && localRecording.isSupported) {
+                <button class="rb-btn-fav" [class.active]="localRecording.isRecording()"
+                  (click)="toggleLocalRecording()"
+                  [attr.aria-label]="localRecording.isRecording() ? 'Stop local recording' : 'Record locally'"
+                  [title]="localRecording.isRecording()
+                    ? 'Stop recording (' + localRecording.elapsedSeconds() + 's)'
+                    : 'Record locally (stored in this browser)'">
+                  {{ localRecording.isRecording() ? '⏺' : '⭕' }}
+                </button>
+              }
+              <button class="rb-btn-fav" [class.active]="isFavorited(station.stationUuid)"
+                (click)="toggleFavorite(station, $event)"
+                [attr.aria-label]="(isFavorited(station.stationUuid) ? 'Unsubscribe from ' : 'Subscribe to ') + station.name"
+                [title]="isFavorited(station.stationUuid) ? 'Unsubscribe' : 'Subscribe (stored on this device)'">
+                {{ isFavorited(station.stationUuid) ? '★' : '☆' }}
+              </button>
+              @if (station.homepage) {
+                <button class="rb-btn-link" (click)="openHomepage(station.homepage, $event)"
+                  title="Visit homepage" aria-label="Homepage">🌐</button>
+              }
+            </div>
+          </div>
+        </article>
+      }
+    </div>
+
+  <!-- ── List view ── -->
+  } @else {
+    <div class="rb-list">
+      @for (station of pagedStations(); track station.stationUuid) {
+        <article class="rb-list-row"
+          [class.rb-list-row--playing]="nowPlayingStation()?.stationUuid === station.stationUuid">
+          <div class="rb-list-art" [style.background]="stationGradient(station)">
+            @if (station.favicon) {
+              <img class="rb-list-img" [proxiedArtwork]="station.favicon" [alt]="station.name"
+                loading="lazy" (error)="hideFavicon($event)" />
+            } @else {
+              <span class="rb-list-initial">{{ station.name.charAt(0).toUpperCase() }}</span>
+            }
+          </div>
+          <div class="rb-list-info">
+            <div class="rb-list-name" [title]="station.icyName && station.icyName !== station.name
+              ? station.name + ' — the stream itself reports its name as “' + station.icyName + '”'
+              : station.name">{{ station.name }}</div>
+            <div class="rb-list-meta">
+              @if (station.country) { <span class="rb-meta-chip">{{ station.country }}</span> }
+              @if (station.codec) { <span class="rb-meta-chip">{{ station.codec }}</span> }
+              @if (station.icyBitrate || station.bitrate) { <span class="rb-meta-chip"
+                [title]="station.icyBitrate ? 'Actual bitrate reported by the stream itself' : 'Bitrate reported by the directory'">{{ station.icyBitrate || station.bitrate }}kbps</span> }
+              @if (station.icyGenre) { <span class="rb-meta-chip" title="Genre reported by the stream itself">{{ station.icyGenre.length > 20 ? station.icyGenre.slice(0, 20) + '…' : station.icyGenre }}</span> }
+            </div>
+          </div>
+          @if (nowPlayingStation()?.stationUuid === station.stationUuid && nowPlayingSong()) {
+            <div class="rb-list-song">🎵 {{ nowPlayingSong() }}</div>
+          }
+          <div class="rb-list-actions">
+            <button class="rb-btn-play" (click)="playStation(station)">
+              {{ nowPlayingStation()?.stationUuid === station.stationUuid ? '◼' : '▶' }}
+            </button>
+            <button class="rb-btn-fav" [class.active]="isFavorited(station.stationUuid)"
+              (click)="toggleFavorite(station, $event)"
+              [attr.aria-label]="(isFavorited(station.stationUuid) ? 'Unsubscribe from ' : 'Subscribe to ') + station.name"
+              [title]="isFavorited(station.stationUuid) ? 'Unsubscribe' : 'Subscribe (stored on this device)'">
+              {{ isFavorited(station.stationUuid) ? '★' : '☆' }}
+            </button>
+            @if (station.homepage) {
+              <button class="rb-btn-link" (click)="openHomepage(station.homepage, $event)">🌐</button>
+            }
+          </div>
+        </article>
+      }
+    </div>
+  }
+  }
+
+  <!-- ── Now Playing bar — the ONE player for both sources ──
+       Internet streams and the OTA tuner both claim RadioPlayerService;
+       RadioNowPlayingComponent renders whichever holds it: the enlarged bar
+       carries the enriched song panel (catalog album art, artist photo +
+       bio) and the voice-to-text transcript. The internet <audio> element
+       lives below, in this page's own template. -->
+  <app-radio-now-playing></app-radio-now-playing>
+
+  <!-- The internet playback element.
+       NOT projected into the bar's [np-audio-host] slot, and NOT inside any
+       @if/@for. Two reasons, both bench-verified:
+       (1) Content projection out of a NESTED control-flow block never reaches
+           a slot created in the same render: the node was created but stayed
+           out of the document, so the station played silently. The bar carries
+           its own transport (⏪ ⏸ ⏩, Stop, volume, mute), so no native
+           controls are needed in the slot.
+       (2) The old single-level gate keyed on nowPlayingUrl(): when the radio-ts
+           buffer joined, that went null and the element the listener was
+           hearing was DESTROYED — and webviews pause media removed from the
+           document (WebView2 probe: paused=true the instant el.remove() ran),
+           so the station stopped a couple of seconds in.
+       Its source is therefore set imperatively and the node is replaced for
+       every MediaSource attach (see swapAudioElement); its events are wired
+       imperatively too (wireAudioEvents) because a clone carries no listeners. -->
+  <audio #audioPlayer style="display: none;"></audio>
+
+  <!-- ── Pager ── -->
+  @if (channelMode() === 'stations' && !loading() && stations().length > 0) {
+    <div class="rb-pager">
+      <button class="rb-pager__btn" [disabled]="page() === 0 || loadingMore()"
+        (click)="previousPage()">← Prev</button>
+      <span class="rb-pager__info">{{ page() + 1 }} / {{ pageCount() }}{{ canLoadMoreServer() && page() + 1 >= pageCount() ? '+' : '' }}</span>
+      <button class="rb-pager__btn"
+        [disabled]="(page() + 1 >= pageCount() && !canLoadMoreServer()) || loadingMore()"
+        (click)="nextPage()">Next →</button>
+    </div>
+  }
+
+  <!-- ── Toast ── -->
+  @if (toast()) {
+    <div class="rb-toast" role="status">{{ toast() }}</div>
+  }
+
+</div>

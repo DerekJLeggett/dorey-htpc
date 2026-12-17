@@ -1,0 +1,903 @@
+:host {
+  display: block;
+}
+
+.car-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+.car-head h2 {
+  margin: 0 0 0.25rem;
+}
+
+.car-sub {
+  margin: 0;
+  opacity: 0.75;
+  max-width: 60ch;
+}
+
+.car-key {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 8px;
+}
+
+.car-key p {
+  margin: 0 0 0.5rem;
+}
+
+.car-key__row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.car-key__row input {
+  flex: 1 1 20rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.car-key--set {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.car-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.6rem 0.75rem;
+  align-items: end;
+  margin: 1rem 0;
+}
+
+.car-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+.car-form input,
+.car-form select {
+  padding: 0.4rem 0.5rem;
+  font-size: 0.95rem;
+  /* A select's intrinsic width is its widest option, and a long make name
+     would push the grid column past the page. The column decides instead. */
+  min-width: 0;
+  max-width: 100%;
+}
+
+.car-search {
+  padding: 0.55rem 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  align-self: end;
+}
+
+.car-search:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.car-error {
+  color: #b3261e;
+  margin: 0.5rem 0;
+}
+
+.car-line {
+  margin: 0.75rem 0 0.25rem;
+}
+
+.car-line span {
+  opacity: 0.7;
+}
+
+.car-note {
+  margin: 0 0 0.75rem;
+  opacity: 0.8;
+}
+
+/* A checkbox is a row, not a stacked field. */
+.car-form label.car-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.car-card__history {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+.car-card__history--warn {
+  color: #b3261e;
+  opacity: 1;
+}
+
+.car-card__specs {
+  margin: 0 0 0.4rem;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.car-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.85rem;
+}
+
+.car-card {
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.car-card img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+  background: rgba(128, 128, 128, 0.15);
+}
+
+.car-card__body {
+  padding: 0.6rem 0.75rem 0.75rem;
+}
+
+.car-card__body h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.car-card__price {
+  margin: 0 0 0.2rem;
+  font-weight: 700;
+}
+
+.car-card__price span {
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.car-card__where {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  opacity: 0.8;
+}
+
+.car-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.car-saved {
+  margin: 1rem 0;
+}
+
+.car-saved h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.car-saved ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.car-saved__row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.5rem;
+  border-radius: 6px;
+}
+
+.car-saved__row--open {
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.car-saved__open {
+  font-weight: 600;
+  text-align: left;
+}
+
+.car-saved__meta {
+  opacity: 0.7;
+  font-size: 0.85rem;
+}
+
+.car-save {
+  margin-left: 0.6rem;
+}
+
+.car-empty {
+  padding: 2rem 0;
+  max-width: 55ch;
+}
+
+/* A watch: the form plus a clock. */
+.car-watch-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0.5rem 0 1rem;
+}
+
+.car-watch-actions .car-note {
+  margin: 0;
+  flex: 1 1 22rem;
+}
+
+.car-watches {
+  margin: 1rem 0;
+}
+
+.car-watches h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.car-watches > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.car-watch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 8px;
+}
+
+.car-watch--open {
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.car-watch__open {
+  font-weight: 600;
+  text-align: left;
+}
+
+.car-watch__meta {
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+.car-watch__by {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+.car-watch__actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.car-watch .car-list {
+  flex-basis: 100%;
+}
+
+.car-card__seen {
+  margin: 0 0 0.4rem;
+  font-size: 0.8rem;
+  opacity: 0.65;
+}
+
+/* A car a pass stopped finding: still shown, visibly no longer on the market. */
+.car-card--gone {
+  opacity: 0.55;
+}
+
+/* The watch's stored cars are a TABLE, not cards: a watch exists to compare
+   five trucks on price, miles and history, and that is a column. */
+/* The fact sorter sits above the table it reorders, on the same line as the
+   count that says how many cars it separates. */
+.watch-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.6rem 0 0.4rem;
+  font-size: 0.85rem;
+}
+
+.watch-facts__pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.watch-facts__pick select {
+  max-width: 16rem;
+}
+
+.watch-facts__count {
+  opacity: 0.75;
+}
+
+/* The FILTER above the table. The fact control SORTS (matching cars first,
+   nothing hidden); this one NARROWS, because a person shopping a specific
+   equipment list wants only the cars that carry all of it. Every option here is
+   one a loaded car really has, with the count it would leave behind. */
+.watch-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0.2rem 0 0.5rem;
+}
+
+.watch-options {
+  flex: 1 1 22rem;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.watch-options > summary {
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.watch-options__hint,
+.watch-options__count {
+  opacity: 0.7;
+}
+
+.watch-options__chosen {
+  color: #6ee7a8;
+  font-weight: 600;
+}
+
+.watch-options__panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.1rem 0.8rem;
+  max-height: 15rem;
+  overflow: auto;
+  padding: 0.35rem 0.6rem 0.6rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.watch-options__row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.watch-options__row span:first-of-type {
+  flex: 1;
+}
+
+.watch-options__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.watch-options__empty {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  color: #f0c674;
+}
+
+/* A star is a decision about the CAR, kept by the shell, so the pass that
+   rewrites the listing row cannot lose it. */
+.watch-table__star {
+  background: none;
+  border: 0;
+  padding: 0 0.2rem;
+  font-size: 1rem;
+  line-height: 1;
+  color: #8b93a1;
+  cursor: pointer;
+}
+
+.watch-table__star--on {
+  color: #f5c451;
+}
+
+.watch-favourites {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  padding: 0 0.6rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.watch-favourites--on {
+  border-color: #f5c451;
+  color: #f5c451;
+}
+
+.watch-favourites:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The star is its own COLUMN, because the header sorts by it: a shortlist of
+   one car out of ninety is a question asked of the whole table. */
+.watch-table__star-col {
+  width: 2.4rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.watch-table__sort--star {
+  font-size: 0.95rem;
+}
+
+/* The shortlist ACROSS watches, above them: a starred car belongs to no watch
+   in particular, so it cannot live inside one row of the list. */
+.car-starred {
+  margin: 1.2rem 0 0.4rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgba(245, 196, 81, 0.35);
+  border-radius: 10px;
+  background: rgba(245, 196, 81, 0.06);
+}
+
+.car-starred h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.95rem;
+}
+
+.car-starred ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.car-starred__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+  font-size: 0.85rem;
+}
+
+.car-starred__meta {
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Its own class rather than the table's star: a spec that counts the table's
+   starred rows must not be answered by the shortlist above them. */
+.car-starred__star {
+  background: none;
+  border: 0;
+  padding: 0 0.2rem;
+  font-size: 1rem;
+  line-height: 1;
+  color: #f5c451;
+  cursor: pointer;
+}
+
+/* A car that states the chosen fact: a rail on the row, so the group reads as
+   a group without a second list. */
+.watch-table__row--fact > td:first-child {
+  box-shadow: inset 3px 0 0 var(--car-accent, #6ea8fe);
+}
+
+.watch-table__wrap {
+  flex-basis: 100%;
+  overflow-x: auto;
+  margin-top: 0.5rem;
+}
+
+.watch-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+/* The header stays put while the rows scroll: a table this wide is read with
+   one column in mind, and losing the labels at row twenty is how a column stops
+   meaning anything. */
+.watch-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: rgba(12, 16, 22, 0.97);
+}
+
+/* Alternating rows, because a wide row is followed by its neighbours by eye. */
+.watch-table tbody tr:nth-child(even) {
+  background: rgba(148, 163, 184, 0.05);
+}
+
+/* The car's own cell: a picture, its name and its date, and nothing else —
+   every sentence that used to stack here is a COLUMN now. */
+.watch-table__car {
+  min-width: 240px;
+}
+
+/* The first line of a cell is the answer; the rest is what qualifies it. */
+.watch-table__sub--lead {
+  opacity: 0.95;
+  font-size: 0.82rem;
+}
+
+/* Search the whole record of every car, not the criteria the watch was made
+   with. Wide enough to read a phrase, and it sits beside the option filter so
+   the two ways of narrowing read as one control row. */
+.watch-search {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+
+.watch-search input {
+  min-width: 240px;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.08);
+  color: inherit;
+  font: inherit;
+}
+
+.watch-table th,
+.watch-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+}
+
+.watch-table th {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+/* A derived fact as a column: narrow enough that four of them still read as a
+   table, and a blank cell says the evidence has not been read yet. */
+.watch-table__fact {
+  max-width: 190px;
+  font-size: 0.82rem;
+  line-height: 1.3;
+}
+
+.watch-table__num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The drop target is VISIBLE while the files are over it: a drop that misses
+   files nothing and says nothing, which reads as a dead page. */
+.car-drop {
+  padding: 0.45rem 0.6rem;
+  border: 1px dashed rgba(148, 163, 184, 0.55);
+  border-radius: 8px;
+  text-align: center;
+}
+.car-drop--over {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.14);
+  color: inherit;
+}
+.car-drop--busy {
+  opacity: 0.7;
+}
+.car-drop__skip {
+  opacity: 0.85;
+}
+
+/* One claim checked against the seller's pictures. */
+.watch-detail__checks {
+  margin: 0 0 0.5rem;
+  padding-left: 1.1rem;
+  font-size: 0.88rem;
+}
+.watch-detail__checks li {
+  margin-bottom: 0.2rem;
+}
+.car-fact__confirm {
+  font-style: italic;
+}
+.car-check__tally {
+  margin-top: 0.1rem;
+}
+.car-check__tally--bad {
+  color: #f87171;
+}
+
+.watch-table__links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.watch-table__sub {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.65;
+}
+
+.watch-table__warn {
+  color: #b3261e;
+}
+
+/* A listing the market no longer has is REMOVED from the table, not dimmed:
+   there is nothing to decide about a car nobody can buy. */
+
+/* One car's whole profile, opened under its row: every fact the free decode
+   gave, and the local model's read of it. The pills are the two CLOSED scales,
+   toned from the slide the shell folded the model's prose onto. */
+.watch-table__detail > td {
+  background: rgba(148, 163, 184, 0.08);
+  padding: 0.75rem 1rem 1rem;
+  text-align: left;
+}
+.watch-detail__title {
+  margin: 0 0 0.35rem;
+  font-weight: 600;
+}
+.watch-detail__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.2rem 1rem;
+  margin: 0 0 0.5rem;
+  padding-left: 1rem;
+}
+.watch-detail__facts li {
+  font-size: 0.85rem;
+}
+.watch-detail__note {
+  margin: 0.25rem 0;
+  color: #94a3b8;
+  font-size: 0.85rem;
+}
+.watch-detail__read {
+  margin-top: 0.6rem;
+  border-left: 3px solid #3b82f6;
+  padding-left: 0.75rem;
+}
+.watch-detail__read h4 {
+  margin: 0.5rem 0 0.2rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+.watch-detail__read ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.88rem;
+}
+.car-verdict {
+  display: inline-block;
+  margin-right: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  background: rgba(148, 163, 184, 0.18);
+}
+.car-verdict--good {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}
+.car-verdict--warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+.car-verdict--bad {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+.watch-table__pick {
+  margin-right: 0.4rem;
+  vertical-align: middle;
+}
+.watch-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.6rem 0 0.4rem;
+}
+.watch-compare__result {
+  margin-bottom: 0.8rem;
+}
+.watch-detail__photo img {
+  display: block;
+  max-width: min(420px, 100%);
+  height: auto;
+  border-radius: 0.5rem;
+  margin: 0.4rem 0;
+}
+
+/* A header is a CONTROL. Reset to inherit the header's own type so eight
+   buttons do not become eight widgets, and keep the arrow's slot always
+   occupied so a press does not shift the column under the pointer. */
+.watch-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.watch-table__sort:hover,
+.watch-table__sort:focus-visible {
+  text-decoration: underline;
+}
+.watch-table__arrow {
+  display: inline-block;
+  min-width: 0.6em;
+  font-size: 0.75em;
+  color: #8b93a1;
+}
+
+/* The report a car's own panel holds, named on the row: "have I got the CARFAX"
+   is a question about the whole table, and opening ninety-eight panels to
+   answer it is not a way to ask. A car with no report reads dimmer, which is
+   the state to notice. */
+.watch-table__report {
+  align-self: flex-start;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 0.72rem;
+  color: #b6c2d2;
+}
+.watch-table__report--none {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+/* The seller's picture, small enough that a column of them still reads as a
+   table: a "is this the car?" glance, not a lightbox. The full-size copy is in
+   the car's own detail panel. */
+.watch-table__thumb {
+  width: 56px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 4px;
+  margin-right: 0.5rem;
+  vertical-align: top;
+}
+
+/* A cell with no picture still holds the column, and says which kind of
+   nothing it is: a listing that never carried one, or one this machine has not
+   kept. A blank cell reads as a broken image. */
+.watch-table__thumb--pending {
+  display: inline-block;
+  background: rgba(148, 163, 184, 0.22);
+  animation: watch-thumb-wait 1.2s ease-in-out infinite alternate;
+}
+@keyframes watch-thumb-wait {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+.watch-table__thumb--none {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  background: rgba(148, 163, 184, 0.12);
+  color: #8b93a1;
+  font-size: 9px;
+  line-height: 1.05;
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .watch-table__thumb--pending { animation: none; }
+}
+
+/* ---- The documents a person brings (CARFAX report, window sticker) ---- */
+
+/* A report is long, which is why the text scrolls INSIDE the row: expanding a
+   detail row must not push the comparison table off the screen. */
+.watch-docs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.5rem;
+}
+
+.watch-docs__row {
+  border-left: 2px solid var(--border, #2a3342);
+  padding-left: 0.55rem;
+}
+
+.watch-docs__text {
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 4px;
+  padding: 0.5rem;
+  margin: 0.25rem 0 0;
+}
+
+/* The picker is a label so a remote can reach it: an <input type=file> is
+   unclickable at 10 feet on its own. */
+.car-docs__pick label {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.car-docs__import input[type='text'] {
+  min-width: 18rem;
+  margin-right: 0.4rem;
+}
+
+
+/* Why a car survived the attribute search: the words asked, and the lines of
+   the car's own record that carry each one. A press has to be able to answer
+   “why is this row here”, or the search is a table that keeps cars for no
+   visible reason. */
+.watch-why {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #7dd3fc;
+  background: rgba(125, 211, 252, 0.06);
+}
+
+.watch-why__words {
+  list-style: none;
+  margin: 0.35rem 0;
+  padding: 0;
+}
+
+.watch-why__words li {
+  margin: 0.15rem 0;
+  color: #cbd5e1;
+}

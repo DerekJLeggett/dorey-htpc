@@ -1,0 +1,636 @@
+<div style="background:#111;box-shadow:none;border-radius:0;min-height:100vh;width:100vw;overflow:hidden;">
+  <!-- Local in-browser recordings (WebCodecs, feature-flagged; hidden when unsupported) -->
+  <div style="max-width:1100px;margin:0 auto 0;padding:0 1rem;">
+    <app-local-iptv-recordings />
+    <!-- Desktop native recordings list: shows on the unified media page
+         (compact), where it is the only native listing. On the standalone
+         Recordings page (full) it would duplicate the show/episode tile
+         grid below, which reads the same SQLite library with posters.
+         Crashed-session reconcile lives in refreshNative() so the tiles
+         keep healing the index without this list mounted. -->
+    @if (variant !== 'full') {
+      <app-desktop-recordings />
+    }
+  </div>
+  <!-- Video Player Modal -->
+  @if (playbackUrl()) {
+  <div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onVideoKeydown($event)"
+    style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
+    <div class="video-player-modal"
+      style="width:100vw;height:100vh;margin:0;background:#000;border-radius:0;box-shadow:none;padding:0;position:relative;display:flex;align-items:center;justify-content:center;box-sizing:border-box;">
+      <!-- No `crossorigin` on purpose: a capture is served from the shell's
+           own loopback gateway (see NativeBridgeService.mediaFileUrl) because
+           WebKitGTK refuses custom-scheme media, and a CORS-mode load of it
+           would need an Access-Control-Allow-Origin the shell's opaque
+           `tauri://localhost` origin cannot negotiate. Nothing meters this
+           element with Web Audio, so a plain same-machine media load is the
+           right one; LAN playback is same-origin anyway. -->
+      <video #videoPlayer class="iptv-video-player" [src]="playbackUrl()" playsinline autoplay
+        [attr.aria-label]="currentRecording() ? 'Playing ' + (currentRecording()?.showTitle || currentRecording()?.channelName || 'recording') : 'Playing recording'"
+        [attr.aria-describedby]="'recordings-remote-help'"
+        [attr.disablePictureInPicture]="true"
+        (loadedmetadata)="restorePlaybackPosition()"
+        (timeupdate)="rememberPlaybackPosition()"
+        (ended)="clearPlaybackPosition()"
+        (pause)="onVideoPause()"
+        (play)="onVideoPlay()"
+        (keydown)="onVideoKeydown($event)"
+        tabindex="0"
+        style="width:100vw;height:100vh;max-width:100vw;max-height:100vh;object-fit:contain;background:#000;border-radius:0;box-shadow:none;">
+        Your browser does not support the video tag.
+      </video>
+      <!-- The capture carries its transcript (.vtt beside the file), so the
+           spoken text is readable while it plays. -->
+      @if (activePlaybackCue(); as cue) {
+      <div class="playback-caption" aria-live="polite"
+        style="position:absolute;left:50%;bottom:7.5rem;transform:translateX(-50%);max-width:86%;padding:.4rem .75rem;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:1.15rem;line-height:1.35;text-align:center;pointer-events:none;white-space:pre-line;">
+        {{ cue.text }}
+      </div>
+      }
+      <!-- One transport overlay for every player in the app: click = pause/play,
+           Left/Right 1-3 presses = 2x/6x/16x scan. It owns the timeline, so the
+           old seek overlay is gone rather than duplicated. -->
+      <app-video-controls [video]="videoEl()" label="Recording playback controls"
+        (close)="stopPlayback()"></app-video-controls>
+    </div>
+  </div>
+  }
+  <div id="recordings-remote-help" style="position:absolute;left:-9999px;">
+    Use left and right on the remote to rewind or fast forward. Press play or pause to toggle playback. Press escape, back, or stop to close the player.
+  </div>
+  <!-- Grid + player are the standalone page ('full'); 'compact' (the unified
+       media page) stops after the embedded panels above, which already list
+       the same recordings. -->
+  @if (variant === 'full') {
+  <p class="recordings-page-title" style="font-size:1.4rem;font-weight:700;color:#fff;text-align:center;margin:.5rem 0;">Now Playing</p>
+  <!-- The captures an update interrupted, as one chip above the grid: a deploy
+       stops the unit, the app resumes the airing at startup, and the row that
+       resulted begins mid-programme with nothing else on it saying why. The
+       press narrows the library (the URL carries it), so a reload or a pasted
+       link opens the same view. -->
+  @if (resumedCount(); as interrupted) {
+    <div class="resumed-filter">
+      <button
+        type="button"
+        class="resumed-filter__btn"
+        (click)="toggleResumedFilter()"
+        [attr.aria-pressed]="onlyResumed()"
+        [attr.title]="onlyResumed()
+          ? 'Show the whole library again'
+          : 'Show only the captures an update interrupted'"
+      >
+        ✂ {{ interrupted }} capture{{ interrupted === 1 ? '' : 's' }} interrupted by an update
+        · {{ onlyResumed() ? 'showing those' : 'show those' }}
+      </button>
+    </div>
+  }
+  <!-- Filter the library by what a capture IS — film / series / sport, its
+       genre and the guide's content rating — and choose whether the grid lists
+       every RECORDING or the shows they belong to. Every option is counted from
+       the rows themselves, so a chip cannot promise a capture the page cannot
+       reach, and a filter nothing carries is not offered at all. -->
+  <div class="lib-filters" role="group" aria-label="Filter recordings">
+    <label class="lib-filters__field">
+      <span>Type</span>
+      <select [value]="kindFilter()" (change)="setKindFilter($any($event.target).value)"
+        aria-label="Filter recordings by type">
+        <option value="all">All ({{ recordings().length }})</option>
+        @for (option of filterOptions().kinds; track option.value) {
+          <option [value]="option.value">{{ option.value }} ({{ option.count }})</option>
+        }
+      </select>
+    </label>
+    <label class="lib-filters__field">
+      <span>Genre</span>
+      <select [value]="genreFilter()" (change)="setGenreFilter($any($event.target).value)"
+        aria-label="Filter recordings by genre">
+        <option value="all">All genres</option>
+        @for (option of filterOptions().genres; track option.value) {
+          <option [value]="option.value">{{ option.value }} ({{ option.count }})</option>
+        }
+      </select>
+    </label>
+    @if (filterOptions().ratings.length) {
+      <label class="lib-filters__field">
+        <span>Rating</span>
+        <select [value]="ratingFilter()" (change)="setRatingFilter($any($event.target).value)"
+          aria-label="Filter recordings by rating">
+          <option value="all">All ratings</option>
+          @for (option of filterOptions().ratings; track option.value) {
+            <option [value]="option.value">{{ option.value }} ({{ option.count }})</option>
+          }
+        </select>
+      </label>
+    }
+    <button type="button" class="lib-filters__clear" (click)="clearFilters()"
+      [disabled]="!filtersActive()"
+      [attr.title]="filtersActive()
+        ? 'Show the whole library again'
+        : 'No filter is narrowing the library'">
+      Clear filters
+    </button>
+    <button type="button" class="lib-filters__view" (click)="toggleView()"
+      [attr.aria-pressed]="viewMode() === 'captures'"
+      [attr.title]="viewMode() === 'captures'
+        ? 'Group the library by show'
+        : 'List every recording as its own tile'">
+      {{ viewMode() === 'captures' ? 'Group by show' : 'Every recording' }}
+    </button>
+    @if (filtersActive()) {
+      <span class="lib-filters__count">
+        {{ filteredRecordings().length }} of {{ recordings().length }} recordings
+      </span>
+    }
+  </div>
+  <!-- Radio transcript search (whisper .txt sidecars, shell-side scan) -->
+  <div class="transcript-search-panel">
+    <label for="transcript-search-input" class="transcript-search-label">Search radio transcripts</label>
+    <input id="transcript-search-input" type="search" class="transcript-search-input"
+      [value]="transcriptSearch()" (input)="onTranscriptSearch($any($event.target).value)"
+      placeholder="e.g. traffic, weather, guests…" aria-label="Search radio transcripts" />
+    @if (transcriptSearch().trim() && transcriptHits().length === 0) {
+      <div class="episode-transcript episode-transcript--empty" style="margin-top:.6rem;">No transcript matches for “{{ transcriptSearch() }}”.</div>
+    }
+    @for (hit of transcriptHits(); track hit.filePath + hit.ts) {
+      <button type="button" class="transcript-hit" (click)="playTranscriptHit(hit)"
+        [attr.title]="'Play ' + (hit.fileName || 'recording')">
+        <span class="transcript-hit-ts">{{ hit.ts || '—' }}</span>
+        <span class="transcript-hit-name">{{ hit.fileName }}</span>
+        <span class="transcript-hit-text">{{ hit.text }}</span>
+      </button>
+    }
+  </div>
+  <!-- Semantic transcript search: local embeddings match meaning, not spelling.
+       Desktop-only: embeddings run against the host's Ollama, and the LAN
+       gateway has no invoke route for this command. -->
+  @if (aiAvailable) {
+  <div class="transcript-search-panel">
+    <label for="semantic-search-input" class="transcript-search-label">Search by meaning (local AI)</label>
+    <input id="semantic-search-input" type="search" class="transcript-search-input"
+      [value]="semanticQuery()" (input)="onSemanticSearch($any($event.target).value)"
+      placeholder="e.g. the mayor talking about housing" aria-label="Search recordings by meaning" />
+    @if (semanticLoading()) {
+      <div class="episode-transcript episode-transcript--empty" style="margin-top:.6rem;">
+        Searching transcripts by meaning…
+      </div>
+    } @else if (semanticError(); as err) {
+      <div class="episode-transcript episode-transcript--empty" style="margin-top:.6rem;">{{ err }}</div>
+    } @else if (semanticQuery().trim() && semanticHits().length === 0) {
+      <div class="episode-transcript episode-transcript--empty" style="margin-top:.6rem;">
+        Nothing in the transcripts is close to “{{ semanticQuery() }}”.
+      </div>
+    }
+    @for (hit of semanticHits(); track hit.filePath) {
+      <button type="button" class="transcript-hit" (click)="playSemanticHit(hit)"
+        [attr.title]="'Play ' + (hit.fileName || 'recording')">
+        <span class="transcript-hit-ts">{{ hit.ts || '—' }}</span>
+        <span class="transcript-hit-name">{{ hit.fileName }}</span>
+        <span class="transcript-hit-text">{{ hit.text }}</span>
+        <span class="transcript-hit-ts">{{ (hit.score * 100).toFixed(0) }}%</span>
+      </button>
+    }
+  </div>
+  }
+  <!-- One show tile, drawn by the whole library and by the deploy-grouped view:
+       a real button for the D-pad (without tabindex/role a TV remote could not
+       reach the tiles at all — they are clickable divs). -->
+  <ng-template #showTile let-group>
+    <div class="show-tile" (click)="selectShow(group.title)" tabindex="0" role="button"
+      [attr.aria-label]="'Open ' + group.title + ', ' + group.recordings.length + ' episode' + (group.recordings.length === 1 ? '' : 's')"
+      (keydown.enter)="selectShow(group.title)" (keydown.space)="selectShow(group.title)">
+      @if (showPoster(group); as poster) {
+        <img class="show-poster" [proxiedArtwork]="poster" [alt]="group.title" loading="lazy" />
+      } @else if (showPosterFrame(group); as frame) {
+        <img class="show-poster" [src]="frame" [alt]="group.title + ' thumbnail'" loading="lazy" />
+      }
+      <div class="show-title">{{ group.title }}</div>
+      <div class="show-episodes-count">{{ group.recordings.length }} episode{{ group.recordings.length === 1 ? '' : 's' }}</div>
+      <!-- What the show IS, from the same guide metadata the capture grid
+           reads — and only where its episodes agree (see showPills). -->
+      @if (showPills(group); as pills) {
+        @if (pills.kind || pills.genres.length || pills.rating) {
+          <div class="show-pills">
+            @if (pills.kind) {
+              <span class="show-pill show-pill--kind">{{ pills.kind }}</span>
+            }
+            @for (genre of pills.genres; track genre) {
+              <span class="show-pill">{{ genre }}</span>
+            }
+            @if (pills.rating) {
+              <span class="show-pill show-pill--rating">{{ pills.rating }}</span>
+            }
+          </div>
+        }
+      }
+      <!-- "Which of my shows did that update damage?" is asked from the grid,
+           and the per-episode marker only exists once the show is opened. The
+           press opens the show NARROWED to the interrupted episodes. -->
+      @if (showResumedCount(group); as cut) {
+        <button
+          type="button"
+          class="show-resumed"
+          aria-label="Resumed after an update"
+          [attr.title]="showResumedNote(group)"
+          (click)="openShowResumed(group, $event)"
+        >
+          ✂ {{ cut }} begun mid-programme
+        </button>
+      }
+    </div>
+  </ng-template>
+  @if (loading()) {
+    <div style="color:#ccc;padding:1rem;text-align:center;">Loading recordings...</div>
+  } @else if (error()) {
+    <div style="color:#e53935;padding:1rem;text-align:center;">{{ error() }}</div>
+  } @else if (visibleGroups().length === 0) {
+    <!-- An empty LIBRARY and an empty FILTER are different answers: one needs
+         captures, the other needs the filters cleared. -->
+    <div style="color:#ccc;padding:1rem;text-align:center;">
+      {{ filtersActive() ? 'Nothing in the library matches these filters.' : 'No recordings available.' }}
+      @if (shellless) {
+        <span class="shellless-note">The library is the recording box's own files — a page with no app
+          behind it has none to list.</span>
+      }
+    </div>
+  } @else {
+    @if (!selectedShow()) {
+      <!-- One tile per RECORDING, on request: the page opens grouped by show
+           (see viewMode) and this is the flat list of files. -->
+      @if (viewMode() === 'captures') {
+        <div class="capture-grid">
+          @for (rec of captureTiles(); track rowKey(rec)) {
+            <article class="capture-tile">
+              <button type="button" class="capture-tile__face" (click)="startPlayback(rec)"
+                [attr.aria-label]="'Play ' + captureTitle(rec)">
+                @if (detailFor(rec)?.images?.[0]; as detailImage) {
+                  <img class="capture-tile__poster" [src]="detailImage" alt="" loading="lazy" />
+                } @else if (rec.iconUrl) {
+                  <img class="capture-tile__poster" [proxiedArtwork]="rec.iconUrl" alt="" loading="lazy" />
+                } @else if (showArtFor(rec); as showArt) {
+                  <img class="capture-tile__poster" [proxiedArtwork]="showArt"
+                    [alt]="captureTitle(rec)" loading="lazy" />
+                } @else if (thumbnailUrlFor(rec); as thumbUrl) {
+                  <img class="capture-tile__poster" [src]="thumbUrl"
+                    [alt]="thumbnailFor(rec)?.caption || 'Representative frame of this recording'" loading="lazy" />
+                } @else if (posterFrameFor(rec); as posterFrame) {
+                  <img class="capture-tile__poster" [src]="posterFrame"
+                    [alt]="captureTitle(rec) + ' frame'" loading="lazy" />
+                } @else if (stationLogoFor(rec.channelName); as channelLogo) {
+                  <img class="capture-tile__poster" [proxiedArtwork]="channelLogo"
+                    [alt]="rec.channelName + ' logo'" loading="lazy" />
+                } @else {
+                  <span class="capture-tile__noposter">▶</span>
+                }
+                <span class="capture-tile__play" aria-hidden="true">▶</span>
+              </button>
+              <div class="capture-tile__body">
+                <div class="capture-tile__title" [attr.title]="captureTitle(rec)">{{ captureTitle(rec) }}</div>
+                @if (episodeLabelFor(rec); as episodeLabel) {
+                  <div class="capture-tile__episode" [attr.title]="episodeLabel">{{ episodeLabel }}</div>
+                }
+                <div class="capture-tile__meta">{{ captureMeta(rec) }}</div>
+                <div class="capture-tile__pills">
+                  <span class="capture-tile__pill">{{ kindOf(rec) }}</span>
+                  @for (genre of genresOf(rec); track genre) {
+                    <span class="capture-tile__pill">{{ genre }}</span>
+                  }
+                  @if (ratingOf(rec); as rating) {
+                    <span class="capture-tile__pill capture-tile__pill--rating">{{ rating }}</span>
+                  }
+                </div>
+                @if (resumedNote(rec); as resumedWhy) {
+                  <button type="button" class="episode-resumed"
+                    aria-label="Resumed after an update" [attr.title]="resumedWhy"
+                    (click)="openDeployRecord()">✂ Resumed after an update</button>
+                }
+                @if (captureNotice(rec); as notice) {
+                  <div [style.color]="notice.tone === 'error' ? '#e53935' : '#ffb74d'"
+                    [attr.title]="notice.title ?? notice.text">{{ notice.text }}</div>
+                }
+              </div>
+            </article>
+          }
+        </div>
+      } @else if (onlyResumed() && resumedDeployGroups().length) {
+      <!-- Narrowed: one section per DEPLOY that cut something, newest first.
+           A week of deploys leaves twenty marked rows across a handful of
+           shows, and a flat grid answers "which of these did last night's
+           update take?" by making the reader open each tile. -->
+        @for (section of resumedDeployGroups(); track section.version) {
+          <section class="resumed-deploy" [attr.aria-label]="section.label">
+            <h3 class="resumed-deploy-head">{{ section.label }}</h3>
+            <div class="recordings-grid">
+              @for (group of section.groups; track group.title) {
+                <ng-container [ngTemplateOutlet]="showTile" [ngTemplateOutletContext]="{ $implicit: group }" />
+              }
+            </div>
+          </section>
+        }
+      } @else {
+        <div class="recordings-grid">
+          @for (group of visibleGroups(); track group.title) {
+            <ng-container [ngTemplateOutlet]="showTile" [ngTemplateOutletContext]="{ $implicit: group }" />
+          }
+        </div>
+      }
+    }
+    <div *ngIf="selectedShow()" class="episodes-list">
+      <button class="back-to-shows" (click)="clearSelectedShow()">← Back to shows</button>
+      <h3>{{ selectedShow() }}</h3>
+      <div class="episodes-grid">
+        @for (rec of visibleGroups().find(g => g.title === selectedShow())?.recordings ?? []; track rowKey(rec)) {
+          <div class="episode-tile">
+            <!-- Chain on the IMAGE, not on the detail object: a row with SD
+                 metadata but no artwork used to match the outer @if and fall
+                 out of the chain, so it showed no image even when a capture
+                 frame existed. -->
+            @if (detailFor(rec)?.images?.[0]; as detailImage) {
+              <img class="episode-image" [src]="detailImage" alt="" loading="lazy" />
+            } @else if (rec.iconUrl) {
+              <img class="episode-image" [proxiedArtwork]="rec.iconUrl" alt="" loading="lazy" />
+            } @else if (showArtFor(rec); as showArt) {
+              <img class="episode-image" [proxiedArtwork]="showArt"
+                [alt]="rec.showTitle || 'Show artwork'" loading="lazy" />
+            } @else if (thumbnailUrlFor(rec); as thumbUrl) {
+              <img class="episode-image" [src]="thumbUrl"
+                [alt]="thumbnailFor(rec)?.caption || 'Representative frame of this recording'" loading="lazy" />
+            } @else if (posterFrameFor(rec); as posterFrame) {
+              <img class="episode-image" [src]="posterFrame"
+                [alt]="rec.showTitle || 'Frame from this recording'" loading="lazy" />
+            } @else if (stationLogoFor(rec.channelName); as channelLogo) {
+              <img class="episode-image" [proxiedArtwork]="channelLogo" [alt]="rec.channelName + ' logo'" loading="lazy" />
+            }
+            @if (episodeLabelFor(rec); as episodeLabel) {
+              <div class="episode-title">{{ episodeLabel }}</div>
+            }
+            @if (resumedNote(rec); as resumedWhy) {
+              <!-- The press opens the shell's own deploy record: the row says a
+                   capture began mid-programme, and About is where the deploy
+                   and the rest of what it cut is written down. -->
+              <button type="button" class="episode-resumed"
+                aria-label="Resumed after an update" [attr.title]="resumedWhy"
+                (click)="openDeployRecord()">✂ Resumed after an update</button>
+            }
+            <div class="episode-meta">
+              @if (rec.startTime && rec.endTime) {
+                <div>{{ formatDate(rec.startTime) }} &ndash; {{ formatDate(rec.endTime) }}</div>
+              } @else if (getRecordingTimestamp(rec)) {
+                <div>Recorded: {{ getRecordingTimestamp(rec) }}</div>
+              } @else if (rec.lastModified) {
+                <div>Recorded: {{ formatDate(rec.lastModified) }}</div>
+              }
+              <div *ngIf="rec.size">Size: {{ formatFileSize(rec.size) }}</div>
+              @if (captureNotice(rec); as notice) {
+                <div [style.color]="notice.tone === 'error' ? '#e53935' : '#ffb74d'"
+                  [attr.title]="notice.title ?? notice.text">{{ notice.text }}</div>
+              }
+            </div>
+            <!-- Two things per episode: watch it, or open it. Everything else
+                 (cast, AI, transcript, housekeeping buttons) lives behind the
+                 drawer — a series with 20 episodes used to be a wall of
+                 buttons and prose. -->
+            <div class="episode-actions">
+              <button (click)="startPlayback(rec)">Play</button>
+              <button type="button" (click)="toggleEpisodeDetails(rec)"
+                [attr.aria-expanded]="episodeDetailsOpenFor(rec)"
+                title="Summary, cast, AI analysis, transcript and the remaining actions">
+                {{ episodeDetailsOpenFor(rec) ? '▴ Hide details' : '▾ Details' }}
+              </button>
+            </div>
+            @if (episodeDetailsOpenFor(rec)) {
+            @if (rec.description || airingFor(rec)?.description || detailFor(rec)?.description || null; as episodeDescription) {
+              <p class="episode-description">{{ episodeDescription }}</p>
+            }
+            @if (detailFor(rec); as detail) {
+              @if (detail.genres.length) {
+                <div class="episode-genres">{{ detail.genres.join(' · ') }}</div>
+              }
+              @if (detail.cast.length) {
+                <div class="episode-cast">
+                  @for (m of detail.cast.slice(0, 8); track m.name) {
+                    <div class="cast-member" [attr.title]="m.role || ''">
+                      @if (m.headshot) {
+                        <img [src]="m.headshot" alt="" loading="lazy" />
+                      }
+                      <span>{{ m.name }}</span>
+                    </div>
+                  }
+                </div>
+              }
+            } @else if (rec.cast?.length) {
+              <div class="episode-genres">Starring {{ rec.cast.slice(0, 6).join(', ') }}</div>
+            }
+            @if (aiFacets(rec).length) {
+              <div class="episode-genres" aria-label="AI metadata tags">
+                @for (facet of aiFacets(rec); track facet) { <span>#{{ facet }}&nbsp;</span> }
+              </div>
+            }
+            <div class="episode-actions episode-actions--secondary">
+              @if (rec.native && aiAvailable && !isFailedCapture(rec)) {
+                <button (click)="toggleSimilar(rec)" [disabled]="similarLoading() !== null"
+                  title="Find captures in your library that cover similar topics (local embeddings)">
+                  {{ similarLoading() === transcriptKey(rec) ? 'Finding…' : (similarFor(rec) !== undefined ? 'Hide similar' : 'More like this') }}
+                </button>
+              }
+              @if (rec.native) {
+                @if (diagnosisFor(rec) !== undefined) {
+                  <button (click)="clearDiagnosis(rec)" title="Hide the AI diagnosis">Hide diagnosis</button>
+                } @else {
+                  <button (click)="diagnoseRecording(rec)" [disabled]="diagnoseLoading() !== null"
+                    title="Explain why this capture failed — local AI reads its ffmpeg log">
+                    {{ diagnoseLoading() === transcriptKey(rec) ? 'Diagnosing…' : 'Diagnose failure' }}
+                  </button>
+                }
+              }
+              <button (click)="toggleProtect(rec)" [attr.aria-pressed]="isRecProtected(rec)">{{ isRecProtected(rec) ? 'Protected' : 'Protect' }}</button>
+              <button (click)="downloadRecording(rec)">Download</button>
+            </div>
+            <!-- The one action in this drawer that cannot be undone, on a row
+                 of its own: it used to share a row with Protect and Download,
+                 in the same blue with the same green hover. -->
+            <div class="episode-danger">
+              <button (click)="deleteRecording(rec)">Delete</button>
+              <span class="episode-danger__why">
+                removes this capture's file from the box — its guide entry and
+                schedule row are not touched
+              </span>
+            </div>
+            @if (summaryFor(rec); as s) {
+              <pre class="episode-transcript" style="white-space: pre-wrap" aria-label="AI summary">🤖 {{ s }}</pre>
+            }
+            @if (analysisFor(rec); as a) {
+              <pre class="episode-transcript" style="white-space: pre-wrap" aria-label="AI recording analysis">🧠 {{ a }}</pre>
+            }
+            @if (aiMetaFor(rec); as meta) {
+              <div class="episode-transcript" aria-label="AI recording tags">
+                <strong>🏷️ AI tags</strong>
+                @if (meta.people.length) { <div>People: {{ meta.people.join(', ') }}</div> }
+                @if (meta.places.length) { <div>Places: {{ meta.places.join(', ') }}</div> }
+                @if (meta.organizations.length) { <div>Organizations: {{ meta.organizations.join(', ') }}</div> }
+                @if (meta.ads.length) {
+                  <div>Ads: @for (ad of meta.ads; track $index) { {{ ad.at ? '[' + ad.at + '] ' : '' }}{{ ad.note }}@if (!$last) { · } }</div>
+                }
+                @if (meta.music.length) {
+                  <div>Music: @for (m of meta.music; track $index) { {{ m.at ? '[' + m.at + '] ' : '' }}{{ m.note }}@if (!$last) { · } }</div>
+                }
+                <div style="opacity:.65;font-size:.85em;">
+                  {{ meta.model || 'local AI' }} · generated automatically, saved beside the recording
+                </div>
+              </div>
+            }
+            @if (thumbnailFor(rec); as thumb) {
+              @if (thumb.caption) {
+                <div class="episode-description">📷 {{ thumb.caption }}</div>
+              }
+            }
+            @if (similarFor(rec); as hits) {
+              <div class="episode-transcript" aria-label="More like this">
+                <strong>🔎 More like this</strong>
+                @if (!hits.length) {
+                  <div>Nothing else in the library is close yet — tag more captures first.</div>
+                }
+                @for (hit of hits; track hit.filePath) {
+                  <div>
+                    <button (click)="playSimilar(hit)" [title]="'Similarity ' + (hit.score * 100).toFixed(0) + '%'">{{ hit.title }}</button>
+                    <span style="opacity:.65;font-size:.85em;">
+                      {{ (hit.score * 100).toFixed(0) }}%@if (hit.facets.length) { · #{{ hit.facets.join(' #') }}}
+                    </span>
+                  </div>
+                }
+              </div>
+            } @else if (similarErrorFor(rec); as err) {
+              <div class="episode-transcript episode-transcript--empty">{{ err }}</div>
+            }
+            @if (diagnosisFor(rec); as d) {
+              <div class="episode-transcript" aria-label="AI failure diagnosis">
+                <strong>🤖 Failure diagnosis</strong>
+                <pre style="white-space: pre-wrap; margin:0.35rem 0 0">{{ d.diagnosis }}</pre>
+                @if (d.logExcerpt) {
+                  <details style="margin-top:0.4rem">
+                    <summary>Capture log ({{ d.logSource ?? 'log' }})</summary>
+                    <pre style="white-space: pre-wrap">{{ d.logExcerpt }}</pre>
+                  </details>
+                }
+              </div>
+            } @else if (autoDiagnosisFor(rec); as auto) {
+              <div class="episode-transcript" aria-label="Automatic AI failure diagnosis">
+                <strong>🤖 Failure diagnosis (automatic)</strong>
+                <pre style="white-space: pre-wrap; margin:0.35rem 0 0">{{ auto.diagnosis }}</pre>
+                @if (auto.logExcerpt) {
+                  <details style="margin-top:0.4rem">
+                    <summary>Capture log ({{ auto.logSource ?? 'log' }})</summary>
+                    <pre style="white-space: pre-wrap">{{ auto.logExcerpt }}</pre>
+                  </details>
+                }
+                <div style="opacity:.65;font-size:.85em;">
+                  {{ auto.model || 'local AI' }} · saved beside the recording
+                </div>
+              </div>
+            } @else if (diagnoseErrorFor(rec); as err) {
+              <div class="episode-transcript episode-transcript--empty">{{ err }}</div>
+            }
+            @if (hasCaptureMedia(rec)) {
+              @if (transcriptKnown(rec)) {
+                <div class="transcript-panel">
+                  <button type="button" class="transcript-toggle"
+                    [attr.aria-expanded]="transcriptOpenFor(rec)"
+                    (click)="toggleTranscript(rec)"
+                    title="Show or hide this capture's transcript. It is written automatically — from the programme's own captions when it has them, otherwise by whisper.">
+                    <span class="transcript-caret">{{ transcriptOpenFor(rec) ? '▾' : '▸' }}</span>
+                    Transcript
+                    <span class="transcript-source"
+                      [class.transcript-source--captions]="transcriptSourceFor(rec) === 'captions'"
+                      [attr.title]="transcriptSourceFor(rec) === 'captions'
+                        ? 'These are the programme\'s own closed captions in ' + (transcriptLanguageFor(rec) || 'the channel\'s language') + ' — no model guessed at the words'
+                        : 'Machine transcription (whisper) of the audio track'">
+                      {{ transcriptBadge(rec) }}
+                    </span>
+                  </button>
+                  @if (transcriptOpenFor(rec)) {
+                    @if (transcriptLoading() === transcriptKey(rec) && transcriptFor(rec) === undefined) {
+                      <div class="episode-transcript episode-transcript--empty">Loading transcript…</div>
+                    } @else if (transcriptFor(rec)) {
+                      <pre class="episode-transcript">{{ transcriptFor(rec) }}</pre>
+                    } @else if (transcriptFor(rec) === '') {
+                      <div class="episode-transcript episode-transcript--empty">
+                        The transcript file is empty.
+                      </div>
+                    }
+                  }
+                </div>
+              } @else if (shellAvailable) {
+                <div class="episode-transcript episode-transcript--empty">
+                  The transcript, AI summary, analysis, tags and thumbnail are generated automatically
+                  and appear here when they are ready.
+                </div>
+              }
+            }
+            }
+          </div>
+        }
+      </div>
+    </div>
+  }
+  <!-- What the app thinks you would record. The airings come from the
+       library's own taste ranked against the stored guide, so a show that
+       keeps getting watched can turn up without a hand-scheduled airing.
+       Off by default; `auto` books the strongest few itself. The shell owns
+       the guide, the library index and the tuners, so this is display + a
+       press, never a browser-side booking. -->
+  @if (isNativeShell) {
+    @if (autoRecord(); as queue) {
+  <!-- Collapsed by default: the library leads with what can be watched, and a
+       plan for later is a press away. The summary is the whole header row, so
+       a remote opens it with OK and every control inside is unchanged. -->
+  <details class="auto-record-panel">
+    <summary class="auto-record-summary">
+      <strong>Suggested for you</strong>
+      @if (autoRecordSuggestions().length) {
+        <span class="auto-record-summary__count">{{ autoRecordSuggestions().length }}</span>
+      }
+      <span class="auto-record-summary__hint">what this library watches, ranked against the guide</span>
+    </summary>
+    <div class="auto-record-head">
+      <label class="auto-record-mode">
+        <select [value]="queue.mode" (change)="setAutoRecordMode($any($event.target).value)"
+          [disabled]="autoRecordBusy()" aria-label="Automatic recording mode">
+          <option value="off">Off</option>
+          <option value="suggest">Suggest only</option>
+          <option value="auto">Record automatically</option>
+        </select>
+      </label>
+      <button type="button" (click)="runAutoRecord()" [disabled]="autoRecordBusy()">
+        {{ autoRecordBusy() ? 'Reading the guide…' : 'Suggest now' }}
+      </button>
+      @if (queue.model; as model) {
+      <span class="auto-record-model">ranked by {{ model }}</span>
+      }
+    </div>
+    @if (autoRecordNotice(); as notice) {
+    <p class="auto-record-note">{{ notice }}</p>
+    } @else {
+    <p class="auto-record-note">{{ queue.note }}</p>
+    }
+    @if (autoRecordSuggestions().length > 0) {
+    <ul class="auto-record-list">
+      @for (s of autoRecordSuggestions(); track s.key) {
+      <li class="auto-record-row">
+        <span class="auto-record-show">{{ s.title }}</span>
+        <span class="auto-record-channel">{{ s.channel }}</span>
+        <span class="auto-record-when">{{ s.start | date:'short' }}</span>
+        <span class="auto-record-basis">{{ suggestionBasisLabel(s.basis) }}</span>
+        <span class="auto-record-reason">{{ s.reason }}</span>
+        <button type="button" (click)="acceptSuggestion(s)" [disabled]="autoRecordBusy()"
+          [attr.aria-label]="'Record ' + s.title">Record</button>
+        <button type="button" (click)="dismissSuggestion(s)" [disabled]="autoRecordBusy()"
+          [attr.aria-label]="'Stop suggesting ' + s.title">Not interested</button>
+      </li>
+      }
+    </ul>
+    }
+  </details>
+    }
+  }
+  }
+</div>
+

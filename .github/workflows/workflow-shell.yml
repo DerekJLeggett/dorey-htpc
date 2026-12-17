@@ -1,0 +1,44 @@
+# Every `run:` block in every workflow, parsed before a runner ever reaches it.
+#
+# The deploy workflow's shell is only parsed by GitHub on the runner, in a job
+# that has already built a .deb for 20 minutes — a missing `fi` in the smoke
+# checks is a 26-minute red run that had to be debugged live. This workflow is
+# one job, no `npm ci`, a couple of seconds: `check-workflow-shell.mjs` reads
+# the YAML itself and hands each block to `bash -n`.
+#
+# It triggers on the workflow files rather than on the app: a change to
+# deploy-frontend.yml is exactly when its shell can break, and nothing else in
+# frontend-checks.yml would look at it.
+
+name: Workflow shell
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - "frontend/scripts/check-workflow-shell.mjs"
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "frontend/scripts/check-workflow-shell.mjs"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-shell-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bash:
+    name: Every run block parses as bash
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Parse every workflow's run blocks
+        run: node frontend/scripts/check-workflow-shell.mjs

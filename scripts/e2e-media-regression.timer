@@ -1,0 +1,10 @@
+[Unit]
+Description=Run E2E media regression weekly (Sunday 06:00 local)
+
+[Timer]
+OnCalendar=Sun *-*-* 06:00:00
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

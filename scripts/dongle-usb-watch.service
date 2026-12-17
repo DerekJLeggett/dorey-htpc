@@ -1,0 +1,25 @@
+# One tick of the RTL-SDR USB-link recorder (scripts/dongle-usb-watch.sh).
+#
+# The ledger is the only record that survives a reseat or a reboot: it counts
+# how often the stick dropped, how often the kernel refused to bring it back
+# ("Cannot enable. Maybe the USB cable is bad?") and when. About's SDR USB link
+# row and the aircraft panel read the same file, so a box with no session
+# running still has the history.
+#
+# Install into /etc/systemd/user/ (system-wide, any user) and enable the TIMER,
+# not this unit: the timer is what runs it every few minutes.
+#
+#   sudo install -m 755 scripts/dongle-usb-watch.sh /usr/local/bin/
+#   sudo install -m 644 scripts/dongle-usb-watch.service scripts/dongle-usb-watch.timer /etc/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now dongle-usb-watch.timer
+#
+# Enable LINGER for the owning user (`sudo loginctl enable-linger <user>`) or a
+# user timer stops when that user's last session ends — which is exactly the
+# state a headless box is in after a reboot.
+
+[Unit]
+Description=Record new RTL-SDR USB link events (drop / enumerate) in the ledger
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dongle-usb-watch.sh --record

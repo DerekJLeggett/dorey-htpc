@@ -1,0 +1,201 @@
+<div class="mcp-tools" aria-label="MCP tools">
+  <div class="mcp-heading">
+    <h3>MCP tools</h3>
+    <span class="status-pill status-checking">local only</span>
+  </div>
+  <p class="section-help">
+    Ollama is not an MCP client — this app hosts local stdio MCP servers and
+    hands their tools to the model. A server contributes <strong>no tools</strong>
+    until you allow them, and its process runs only while a question is being
+    answered (each question starts the server fresh). Only add servers you
+    trust: they run as your user, and allowed tools can run unattended — grant
+    the narrowest set. Environment values are stored in the app's config file
+    in plain text.
+  </p>
+
+  <p class="section-help">
+    A recording that went wrong explains itself through these tools: a capture
+    comes back with <strong>cause</strong> — this app's own sentence for it (a
+    partial of its airing, the app exiting mid-capture, a provider that stopped
+    advancing the playlist, a refused audio codec) — and with whether it was
+    stopped from outside. So "why was that recording short?" is answered by the
+    app's rules before any model is asked.
+  </p>
+
+  @if (!isDesktop) {
+    <p class="section-help">MCP servers are available in the desktop app.</p>
+  } @else {
+    @if (loading()) {
+      <p class="section-help">Reading MCP config…</p>
+    } @else if (error(); as err) {
+      <p class="storage-error">{{ err }}</p>
+    }
+
+    @for (server of servers(); track server.id) {
+      <div class="mcp-server">
+        <div class="mcp-server-head">
+          <strong>{{ server.name }}</strong>
+          <code class="mcp-id">{{ server.id }}</code>
+          @if (server.enabled) {
+            <span class="status-pill status-ok">Enabled</span>
+          } @else {
+            <span class="status-pill">Disabled</span>
+          }
+        </div>
+        <div class="mcp-cmd"><code>{{ server.command }}{{ server.args.length ? ' ' + server.args.join(' ') : '' }}</code></div>
+        <div class="mcp-allowed">
+          Tools:
+          @if (server.allowedTools.length) {
+            {{ server.allowedTools.join(', ') }}
+          } @else {
+            <em>none — this server contributes nothing</em>
+          }
+        </div>
+        @if (server.id === builtinId && builtinMissingTools().length) {
+          <div class="mcp-stale">
+            This build ships {{ builtinMissingTools().length }} tool(s) the allowlist
+            does not grant yet: <code>{{ builtinMissingTools().join(', ') }}</code>
+            <button class="btn btn-secondary" type="button" (click)="installBuiltin()" [disabled]="busy() !== null">
+              Update allowlist
+            </button>
+          </div>
+        }
+        <div class="mcp-actions">
+          <button class="btn btn-secondary" type="button" (click)="toggleEnabled(server)" [disabled]="busy() !== null">
+            {{ server.enabled ? 'Disable' : 'Enable' }}
+          </button>
+          <button class="btn btn-secondary" type="button" (click)="startEdit(server)" [disabled]="busy() !== null">Edit</button>
+          <button class="btn btn-secondary" type="button" (click)="remove(server)" [disabled]="busy() !== null">Remove</button>
+        </div>
+      </div>
+    } @empty {
+      <p class="section-help">No MCP servers configured yet.</p>
+    }
+
+    @if (!draft()) {
+      <div class="mcp-actions">
+        <button class="btn btn-secondary" type="button" (click)="startAdd()" [disabled]="busy() !== null">Add MCP server</button>
+        <!-- No install, no runtime: the guide + library tools are this app. -->
+        <button class="btn btn-secondary" type="button" (click)="installBuiltin()" [disabled]="busy() !== null">
+          {{ busy() === 'builtin' ? 'Adding…' : hasBuiltin() ? "Refresh TheDorey's own tools" : "Use TheDorey's own tools" }}
+        </button>
+      </div>
+    } @else {
+      <div class="mcp-editor">
+        <h4>{{ editingId() ? 'Edit server' : 'Add server' }}</h4>
+        <label class="mcp-field">
+          <span>Display name</span>
+          <input type="text" [value]="draft()?.name ?? ''" placeholder="EPG tools"
+            (input)="patchDraft('name', $any($event.target).value)" />
+        </label>
+        <label class="mcp-field">
+          <span>Server id <em>(optional, prefixes tool names)</em></span>
+          <input type="text" [value]="draft()?.id ?? ''" placeholder="epg"
+            (input)="patchDraft('id', $any($event.target).value)" />
+        </label>
+        <label class="mcp-field">
+          <span>Command</span>
+          <input type="text" [value]="draft()?.command ?? ''" placeholder="npx"
+            (input)="patchDraft('command', $any($event.target).value)" />
+        </label>
+        <label class="mcp-field">
+          <span>Arguments <em>(one per line, passed literally — no shell)</em></span>
+          <textarea rows="3" [value]="draft()?.argsText ?? ''"
+            placeholder="-y&#10;@modelcontextprotocol/server-everything"
+            (input)="patchDraft('argsText', $any($event.target).value)"></textarea>
+        </label>
+        <label class="mcp-field">
+          <span>Environment <em>(KEY=VALUE per line; never logged)</em></span>
+          <textarea rows="2" [value]="draft()?.envText ?? ''"
+            (input)="patchDraft('envText', $any($event.target).value)"></textarea>
+        </label>
+
+        <div class="mcp-allowed-tools">
+          <div class="mcp-allow-head">
+            <span>Allowed tools</span>
+            <label class="mcp-inline">
+              <input type="checkbox" [checked]="allowAll()" (change)="setAllowAll($any($event.target).checked)" />
+              Allow all (*)
+            </label>
+          </div>
+          <input type="text" [value]="draft()?.allowedText ?? ''" [disabled]="allowAll()"
+            placeholder="lookup, list_recordings"
+            (input)="patchDraft('allowedText', $any($event.target).value)" />
+          <button class="btn btn-secondary" type="button" (click)="discover()" [disabled]="discovering()">
+            {{ discovering() ? 'Starting server…' : 'Discover tools' }}
+          </button>
+          @if (discovered().length) {
+            <div class="mcp-tool-list">
+              @for (tool of discovered(); track tool.name) {
+                <label class="mcp-tool-row">
+                  <input type="checkbox" [checked]="toolChecked(tool.name)" [disabled]="allowAll()"
+                    (change)="toggleTool(tool.name, $any($event.target).checked)" />
+                  <code>{{ tool.name }}</code>
+                  <span class="mcp-tool-desc">{{ tool.description || 'no description' }}</span>
+                  @if (tool.readOnly) { <span class="status-pill status-ok">read-only</span> }
+                </label>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="mcp-actions">
+          <button class="btn" type="button" (click)="save()" [disabled]="busy() !== null">Save</button>
+          <button class="btn btn-secondary" type="button" (click)="cancelEdit()" [disabled]="busy() !== null">Cancel</button>
+        </div>
+      </div>
+    }
+
+    @if (notice(); as message) {
+      <p class="section-help mcp-notice">{{ message }}</p>
+    }
+
+    <div class="mcp-ask">
+      <label class="mcp-field" for="mcp-question">
+        <span>Ask with MCP tools</span>
+        <input id="mcp-question" type="text" [value]="question()"
+          placeholder="What is on PBS tonight? Which recordings mention the library?"
+          (input)="question.set($any($event.target).value)"
+          (keydown.enter)="ask()" />
+      </label>
+      <button class="btn" type="button" (click)="ask()" [disabled]="asking() || !question().trim()">
+        {{ asking() ? 'Thinking…' : 'Ask' }}
+      </button>
+      @if (asking()) {
+        <p class="section-help">The model may call several tools; each step appears below when done.</p>
+      }
+      @if (askError(); as err) {
+        <p class="storage-error">{{ err }}</p>
+      }
+      @if (result(); as r) {
+        <div class="mcp-answer">
+          <strong>Answer</strong>
+          <pre>{{ r.answer }}</pre>
+          <div class="mcp-answer-meta">
+            {{ r.servers.length ? 'Tools from: ' + r.servers.join(', ') : 'No servers used' }}
+            @if (r.stopReason === 'step-limit') { · stopped at the step limit }
+            @if (r.steps.length) { · {{ r.steps.length }} tool call{{ r.steps.length === 1 ? '' : 's' }} }
+          </div>
+          @for (step of r.steps; track $index) {
+            <details class="mcp-step" [class.mcp-step--failed]="!step.ok">
+              <summary>
+                @if (step.ok) { ✓ } @else { ✕ }
+                <code>{{ step.tool }}</code>
+                <span class="mcp-step-args">{{ step.args }}</span>
+              </summary>
+              <pre>{{ step.result }}</pre>
+            </details>
+          }
+          @if (r.serverErrors.length) {
+            <div class="mcp-server-errors">
+              <strong>Skipped servers</strong>
+              @for (err of r.serverErrors; track $index) {
+                <div>{{ err }}</div>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>

@@ -1,0 +1,300 @@
+<!-- The ONE now-playing bar — both internet streams and the OTA tuner
+     render through RadioPlayerService; whichever source claims it shows
+     here: station name, album art, song/artist link shelf, equalizer on
+     the active audio element, and per-source controls. The internet
+     <audio> element is projected into the [np-audio-host] slot. Enriched:
+     the collapsible detail panel shows catalog album art + artist photo/
+     bio (ArtistInfoService), and the voice-to-text panel renders the
+     whisper ST cues fed into RadioPlayerService. -->
+@if (player.nowPlaying(); as np) {
+  <div class="rb-now-playing" role="dialog" aria-label="Now playing controls"
+    [class.rb-now-playing--open]="detailOpen()" (keydown)="onBarKeydown($event)">
+    <div class="rb-sheet-handle" aria-hidden="true"></div>
+
+    <div class="rb-np-left">
+      @if (displayArt(); as art) {
+        <img class="rb-np-logo" [proxiedArtwork]="art"
+          [alt]="np.name" (error)="hideArt($event)"
+          (contextmenu)="onArtContextMenu($event)"
+          (click)="np.source === 'ota' ? toggleDetail() : undefined"
+          [class.rb-np-logo--click]="np.source === 'ota'" title="Album art" />
+      } @else {
+        <div class="rb-np-logo-fallback">{{ np.name.charAt(0).toUpperCase() }}</div>
+      }
+      <div class="rb-np-info" (click)="onBarSurfaceClick($event)"
+        title="Click to play or pause — Left/Right to rewind or fast-forward">
+        <div class="rb-np-name">{{ np.name }}</div>
+        <div class="rb-np-song rb-np-song--muted">{{ np.subtitle }}</div>
+        @if (effectiveSong() || effectiveArtist()) {
+          <div class="rb-np-song">
+            🎵 {{ effectiveSong() }}@if (effectiveSong() && effectiveArtist()) { — }{{ effectiveArtist() }}
+            @if (identified(); as ident) {
+              <span class="rb-np-song__via" title="The station doesn't label this song — matched from the captions' lyrics (live speech-to-text)">· via captions</span>
+            }
+          </div>
+          <button class="rb-np-shelf-btn" type="button" (click)="toggleDetail()"
+            [attr.aria-expanded]="detailOpen()"
+            title="Album art, artist photo and bio for what's playing now">
+            @if (detailOpen()) { Hide info } @else { About this song © }
+          </button>
+        } @else {
+          <button class="rb-np-shelf-btn" type="button" (click)="toggleDetail()"
+            [attr.aria-expanded]="detailOpen()"
+            title="Station info panel">Info</button>
+        }
+      </div>
+    </div>
+
+    <div class="rb-np-center">
+      <div class="rb-np-controls">
+        <!-- Timeshift row (BOTH sources — the OTA tuner's element rides the
+             rolling on-disk HLS from the start; internet does after its
+             radio-ts buffer joins; the direct path still pauses, ±10 s
+             then just works within what's already downloaded). -->
+        @if (tsElement(); as tsel) {
+          <button class="rb-np-btn ghost" type="button" (click)="skipTs(-10)"
+            title="Rewind 10 s">⏪</button>
+          <button class="rb-np-btn {{ pausedView() ? 'primary' : 'ghost' }}" type="button"
+            (click)="togglePauseTs()"
+            [attr.aria-label]="pausedView() ? 'Play' : 'Pause'">
+            {{ pausedView() ? '▶ Play' : '⏸ Pause' }}
+          </button>
+          <button class="rb-np-btn ghost" type="button" (click)="skipTs(10)"
+            title="Forward 10 s">⏩</button>
+          @if (player.timeShifted()) {
+            <button class="rb-np-btn primary rb-np-live" type="button" (click)="goLive()"
+              [title]="'Jump back to live' + (behindSec() > 0 ? ' — about ' + behindSec() + ' s behind' : '')">● LIVE ⤒</button>
+          }
+        }
+        @if (np.source === 'internet') {
+          <button class="rb-np-btn danger" type="button" (click)="np.controls.stop()">Stop</button>
+        } @else {
+          <button class="rb-np-btn danger" type="button" (click)="np.controls.stop()">Stop</button>
+          @if (np.controls.record; as rec) {
+            <button class="rb-np-btn ghost" type="button" [class.active]="np.recording"
+              (click)="rec()"
+              [attr.title]="np.recording
+                ? 'Stop the capture (the file is named for the song)'
+                : 'Record this station — the file is named for the current song'">
+              {{ np.recording ? '⏹ Stop rec' : '⏺ Record' }}
+            </button>
+          }
+          @if (np.hd; as hd) {
+            <span class="rb-np-hd-row" role="group" aria-label="HD subchannel">
+              @for (p of [0, 1, 2, 3]; track p) {
+                <button type="button" class="rb-np-btn ghost" [class.active]="hd.program === p"
+                  (click)="np.controls.selectHd!(p)">HD{{ p + 1 }}</button>
+              }
+            </span>
+          }
+        }
+        <!-- Voice-to-text start/stop: internet streams opt in here (the
+             OTA tuner's whisper daemon runs with the session already). The
+             alias MUST be invoked — `(click)="toggleStt"` only read the
+             reference, so the bar's ST button silently did nothing and
+             whisper never started for a streaming station. -->
+        @if (np.controls.toggleStt; as toggleStt) {
+          <button class="rb-np-btn ghost" type="button" (click)="toggleStt()"
+            [class.active]="player.sttActive()"
+            [attr.aria-pressed]="player.sttActive()"
+            [attr.title]="player.sttActive()
+              ? 'Stop speech-to-text (voice-to-text of what is being said)'
+              : 'Speech-to-text: transcribe what is being said (whisper, machine-made)'">ST</button>
+        }
+      </div>
+      <ng-content select="[np-audio-host]"></ng-content>
+      <!-- Equalizer: WebAudio MediaElementSource on a cross-origin
+           element (direct internet streams carry no CORS) outputs TAINTED
+           silence — that killed playback ~1–2 s after start. The timeshift
+           FIXES this: once the internet element rides the radio-ts buffer
+           (hls.js/MSE, same-origin data) the graph is untainted — and the
+           visualizer returns. OTA is always MSE → always wired. -->
+      @if (np.source === 'internet' && player.tsActive() && player.internetAudioElement(); as el) {
+        <app-equalizer [audioElement]="el"></app-equalizer>
+      } @else if (np.source === 'ota' && player.otaAudioElement(); as otaEl) {
+        <!-- Fresh equalizer mount per element: the OTA recovery path swaps
+             the node, and each swap remounts the EQ on the live element. -->
+        <app-equalizer [audioElement]="otaEl"></app-equalizer>
+      }
+    </div>
+
+    <div class="rb-np-right">
+      <button class="rb-btn-link rb-np-mute" type="button" (click)="toggleMuted()"
+        [attr.aria-pressed]="player.muted()" [attr.aria-label]="player.muted() ? 'Unmute' : 'Mute'"
+        [title]="player.muted() ? 'Unmute' : 'Mute'">{{ player.muted() ? '🔇' : '🔊' }}</button>
+      <span class="rb-vol-label">VOL</span>
+      <input class="rb-vol-slider" type="range" min="0" max="1" step="0.01"
+        [value]="player.volume()" (input)="onVolumeChange($event)" aria-label="Volume" />
+      @if (np.source === 'internet' && np.homepage) {
+        <a class="rb-btn-link rb-np-link" [href]="np.homepage" target="_blank" rel="noopener noreferrer"
+          aria-label="Open station homepage" (click)="$event.stopPropagation()">🌐</a>
+      }
+    </div>
+
+    <!-- ── Enriched detail panel (About-this-song): catalog album art,
+         artist photo + bio (Wikipedia), the link-out shelf, transcript. -->
+    @if (detailOpen()) {
+      <div class="rb-np-detail">
+        @if (artistInfoState().info; as info) {
+          @if (info.songArtwork || info.artistImage) {
+            <div class="rb-np-detail-art">
+              @if (info.songArtwork) {
+                <img class="rb-np-detail-art__song" [proxiedArtwork]="info.songArtwork"
+                  alt="Album artwork" (error)="hideArt($event)" />
+              }
+              @if (info.artistImage) {
+                <img class="rb-np-detail-art__artist" [proxiedArtwork]="info.artistImage"
+                  alt="{{ np.artist || np.name }} — artist photo" (error)="hideArt($event)" />
+              }
+            </div>
+          }
+          @if (info.bio) {
+            <div class="rb-np-detail-bio">
+              @if (np.artist) {
+                <div class="rb-np-detail-bio__name">{{ np.artist }}</div>
+              }
+              <p class="rb-np-detail-bio__text">{{ info.bio }}</p>
+            </div>
+          } @else if (artistInfoState().loading) {
+            <div class="rb-np-detail-bio rb-np-detail-bio--empty">
+              Looking up artist info… (catalog + encyclopedia, keyless, no cookies)
+            </div>
+          }
+        } @else if (artistInfoState().loading) {
+          <div class="rb-np-detail-bio rb-np-detail-bio--empty">
+            Looking up artist info… (catalog + encyclopedia, keyless, no cookies)
+          </div>
+        } @else if (hasDetailContent()) {
+          <div class="rb-np-detail-bio rb-np-detail-bio--empty">
+            No album art or artist page found for this song — the search links below
+            cover what the catalogs don't.
+          </div>
+        }
+        <div class="rb-np-shelf rb-np-detail-links">
+          @if (shelfArtistUrl()) {
+            <a class="rb-ctrl-btn rb-np-shelf-link" [href]="shelfArtistUrl()" target="_blank" rel="noopener noreferrer"
+              title="Artist biography, recordings and bands (web search)"><span>Band / artist bio ↗</span></a>
+          }
+          @if (shelfSongUrl()) {
+            <a class="rb-ctrl-btn rb-np-shelf-link" [href]="shelfSongUrl()" target="_blank" rel="noopener noreferrer"
+              title="Song release info and reviews (web search)"><span>Song reviews ↗</span></a>
+          }
+          @if (artistInfoState().info?.musicbrainzUrl; as mb) {
+            <a class="rb-ctrl-btn rb-np-shelf-link" [href]="mb" target="_blank" rel="noopener noreferrer"
+              title="MusicBrainz: the artist's recordings, releases and credits"><span>MusicBrainz ↗</span></a>
+          }
+          @if (np.homepage) {
+            <a class="rb-ctrl-btn rb-np-shelf-link" [href]="np.homepage" target="_blank" rel="noopener noreferrer"
+              title="Station homepage"><span>🌐 {{ np.name }}</span></a>
+          }
+        </div>
+
+        <!-- Station card: who/what is broadcasting, from the encyclopedia.
+             Separate from the song shelf so it still answers something
+             through an ad break or an untagged track. -->
+        @if (stationInfoState().info; as st) {
+          <section class="rb-np-station" aria-label="About this station">
+            <div class="rb-np-station__head">
+              <span class="rb-np-station__title">{{ st.title }}</span>
+              @if (st.description) {
+                <span class="rb-np-station__desc">{{ st.description }}</span>
+              }
+            </div>
+            @if (st.extract) {
+              <p class="rb-np-station__text">{{ st.extract }}</p>
+            }
+            <div class="rb-np-station__links">
+              @if (st.officialSite) {
+                <a class="rb-np-station__link" [href]="st.officialSite" target="_blank"
+                  rel="noopener noreferrer" title="The station's own website">Station website ↗</a>
+              }
+              @if (st.url) {
+                <a class="rb-np-station__link" [href]="st.url" target="_blank"
+                  rel="noopener noreferrer" title="Wikipedia article (CC BY-SA)">Wikipedia ↗</a>
+              }
+            </div>
+          </section>
+        }
+      </div>
+    }
+
+    <!-- ── Voice-to-text (live transcript) — independent of the detail
+         panel so captions stay visible while listening; feed follows
+         whichever source holds the player. Hidden (not stopped) lines
+         collapse to a one-line strip that can be re-opened. -->
+    @if (player.sttActive() && player.sttOn()) {
+      <div class="rb-np-stt" role="log" aria-live="polite" aria-label="Voice-to-text transcript">
+        <span class="rb-np-stt__live">● LIVE</span>
+        <div class="rb-np-stt__cues" #sttCuesBox>
+          @if (sttStrip().length > 0) {
+            @for (cue of sttStrip(); track cue.start) {
+              <p class="rb-np-stt__cue">
+                <span class="rb-np-stt__ts">{{ cue.start }}</span>{{ cue.text }}
+              </p>
+            }
+            @if (musicLikely()) {
+              <p class="rb-np-stt__cue rb-np-stt__cue--empty">♪ No on-mic speech in a while — likely playing music; lyric identification resumes on the next vocal line</p>
+            }
+          } @else {
+            <p class="rb-np-stt__cue rb-np-stt__cue--empty">Warming up the whisper model — the first captions land a minute or two in…</p>
+          }
+        </div>
+        @if (aiAvailable) {
+          <button type="button" class="rb-np-stt__toggle" (click)="runAiTask('summary')"
+            [disabled]="aiBusy() || sttStrip().length === 0"
+            title="Summarize the transcript with local AI (Ollama)">{{ aiBusy() ? 'Thinking…' : 'AI summary' }}</button>
+        }
+        <button type="button" class="rb-np-stt__toggle" (click)="toggleTranscript()"
+          [attr.aria-pressed]="player.sttOn()"
+          title="Hide the voice-to-text lines (listening continues)">Hide</button>
+      </div>
+      @if (aiAvailable) {
+        <div class="rb-np-stt__ai" role="group" aria-label="Local AI tools">
+          <button type="button" class="rb-np-stt__toggle" (click)="runAiTask('classify')"
+            [disabled]="aiBusy() || sttStrip().length === 0"
+            title="What kind of segment is this (news, ad, traffic, music…)?">What's on?</button>
+          <button type="button" class="rb-np-stt__toggle" (click)="runAiTask('keypoints')"
+            [disabled]="aiBusy() || sttStrip().length === 0"
+            title="Bullet the names, numbers and places mentioned">Key points</button>
+          <select class="rb-np-stt__select" aria-label="Translate to" [value]="aiLanguage()"
+            (change)="setAiLanguage($event)">
+            @for (lang of ['Spanish', 'English', 'French', 'German', 'Portuguese']; track lang) {
+              <option [value]="lang">{{ lang }}</option>
+            }
+          </select>
+          <button type="button" class="rb-np-stt__toggle" (click)="runAiTask('translate')"
+            [disabled]="aiBusy() || sttStrip().length === 0"
+            title="Translate the recent transcript">Translate</button>
+          <input class="rb-np-stt__ask" type="text" placeholder="Ask about this broadcast…"
+            aria-label="Ask about this broadcast" [value]="aiQuestion()" (input)="setAiQuestion($event)"
+            (keydown.enter)="runAiTask('ask')" />
+          <button type="button" class="rb-np-stt__toggle" (click)="runAiTask('ask')"
+            [disabled]="aiBusy() || sttStrip().length === 0 || !aiQuestion().trim()">Ask</button>
+        </div>
+      }
+      @if (aiResult(); as r) {
+        <p class="rb-np-stt__cue" role="status" [attr.aria-label]="r.label" style="white-space: pre-line">🤖 <strong>{{ r.label }}:</strong> {{ r.text }}</p>
+      } @else if (aiError(); as err) {
+        <p class="rb-np-stt__cue rb-np-stt__cue--empty" role="status">{{ err }}</p>
+      }
+    } @else if (player.sttActive()) {
+      <div class="rb-np-stt rb-np-stt--min">
+        <button type="button" class="rb-np-stt__toggle" (click)="toggleTranscript()"
+          title="Show the voice-to-text transcript again">ST ⤒ show transcript</button>
+      </div>
+    }
+
+    <!-- In-app context menu on the art (right-click): replaces the webview's
+         native image menu for OTA sources so "Set as station logo" is
+         reachable. Fixed-viewport coords from the pointer position. -->
+    @if (logoMenu(); as m) {
+      <div class="rb-np-art-menu" role="menu" aria-label="Artwork options"
+        [style.left.px]="m.x" [style.top.px]="m.y"
+        (contextmenu)="$event.preventDefault(); $event.stopPropagation()"
+        (click)="$event.stopPropagation()">
+        <button type="button" role="menuitem" class="rb-np-art-menu__item"
+          (click)="applySetLogo()">Set as station logo</button>
+      </div>
+    }
+  </div>
+}

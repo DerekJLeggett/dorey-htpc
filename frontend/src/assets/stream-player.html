@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Live Stream</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; }
+    video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+    #message { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff; font-family: system-ui, sans-serif; text-align: center; padding: 1em; }
+  </style>
+</head>
+<body>
+  <video id="video" controls autoplay playsinline></video>
+  <div id="message"></div>
+  <script src="/assets/hls.min.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const streamUrl = params.get('url');
+    const video = document.getElementById('video');
+    const message = document.getElementById('message');
+
+    function showError(text) {
+      message.textContent = text;
+    }
+
+    // Clear any "press play" / error message once the user (or browser) actually starts playback.
+    video.addEventListener('playing', () => showError(''));
+
+    if (!streamUrl) {
+      showError('No stream URL provided.');
+    } else {
+      document.title = params.get('title') || 'Live Stream';
+      const isM3u8 = /\.m3u8(\?|$)/i.test(streamUrl);
+
+      if (isM3u8 && window.Hls && window.Hls.isSupported()) {
+        const hls = new window.Hls();
+        hls.loadSource(streamUrl);
+        hls.attachMedia(video);
+        hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+          video.play().catch(() => showError('Playback was blocked by the browser. Press play to start.'));
+        });
+        hls.on(window.Hls.Events.ERROR, (_event, data) => {
+          if (data.fatal) {
+            showError('Unable to play this stream: ' + (data.details || 'unknown error'));
+          }
+        });
+      } else if (isM3u8 && video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = streamUrl;
+        video.play().catch(() => showError('Playback was blocked by the browser. Press play to start.'));
+      } else {
+        video.src = streamUrl;
+        video.play().catch(() => showError('Playback was blocked by the browser. Press play to start.'));
+      }
+    }
+  </script>
+</body>
+</html>

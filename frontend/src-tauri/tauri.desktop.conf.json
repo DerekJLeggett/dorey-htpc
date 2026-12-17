@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeDevCommand": "npm run start:tauri",
+    "devUrl": "http://localhost:4200",
+    "beforeBuildCommand": "npm run build:tauri",
+    "frontendDist": "../dist"
+  },
+  "bundle": {
+    "targets": ["deb"],
+    "createUpdaterArtifacts": true,
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/systemd/user/thedorey.service": "systemd/thedorey.service",
+          "/usr/lib/systemd/user/thedorey-headless.service": "systemd/thedorey-headless.service",
+          "/usr/bin/thedorey-server": "target/release/thedorey-server"
+        }
+      }
+    }
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "TheDorey",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600
+      }
+    ]
+  }
+}

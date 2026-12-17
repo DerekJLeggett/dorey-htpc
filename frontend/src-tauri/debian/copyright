@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: TheDorey
+Source: https://thedorey.com
+
+Files: *
+Copyright: 2026 Derek Leggett
+License: MIT
+ See /usr/share/common-licenses or https://opensource.org/license/mit for the full text.

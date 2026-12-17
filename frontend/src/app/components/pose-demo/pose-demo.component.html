@@ -1,0 +1,110 @@
+<div class="pose-page" [class.hud-hidden]="!hudVisible()" (mousemove)="onUserActivity()" (touchstart)="onUserActivity()">
+  <h1 class="hud-overlay">Pose Detection Demo - Webcam C270</h1>
+
+  <div class="status-bar hud-overlay">
+    <div class="stat">State: <span>{{ state() }}</span></div>
+    <div class="stat">FPS: <span>{{ fps() }}</span></div>
+    <div class="stat">Pose: <span>{{ pose() }}</span></div>
+    <div class="stat">Landmarks: <span>{{ landmarkCount() }}</span></div>
+    <div class="stat">Confidence: <span>{{ confidence() }}</span></div>
+  </div>
+
+  <div class="canvas-wrapper">
+    <video #webcam autoplay playsinline></video>
+    <canvas #overlay></canvas>
+    <div class="pose-label hud-overlay">{{ poseLabel() }}</div>
+  </div>
+
+
+  <div class="controls hud-overlay">
+    <button type="button" (click)="toggleTable()">
+      {{ tableVisible() ? 'Hide Landmark Table' : 'Show Landmark Table' }}
+    </button>
+    <button type="button" (click)="toggleMirror()">
+      Mirror: {{ mirror() ? 'ON' : 'OFF' }}
+    </button>
+    <button type="button" (click)="toggleSkeleton()">
+      Skeleton: {{ skeleton() ? 'ON' : 'OFF' }}
+    </button>
+    <button type="button" (click)="toggleGestureNav()">
+      Gesture navigation: {{ gestureNav.enabled() ? 'ON' : 'OFF' }}
+    </button>
+    <span class="stat">Gestures: <span>{{ gestureNav.status() }}</span></span>
+    <button type="button" (click)="clearLog()">Clear Log</button>
+    <button type="button" (click)="toggleCoachMode()">
+      Coach Mode: {{ coachMode().enabled ? 'ON' : 'OFF' }}
+    </button>
+    <ng-container *ngIf="coachMode().enabled">
+      <div class="coach-mode-picker">
+        @for (discipline of coachDisciplines; track discipline) {
+          <button
+            type="button"
+            class="mode-chip"
+            [class.active]="coachMode().discipline === discipline"
+            [attr.aria-pressed]="coachMode().discipline === discipline"
+            (click)="setCoachDiscipline(discipline)">
+            {{ discipline }}
+          </button>
+        }
+      </div>
+      <div class="coach-activity-picker">
+        @for (activity of activitiesForDiscipline(coachMode().discipline); track activity.id) {
+          <button
+            type="button"
+            class="reference-chip"
+            [class.active]="selectedReferenceActivityId() === activity.id"
+            [attr.aria-pressed]="selectedReferenceActivityId() === activity.id"
+            (click)="loadReferenceActivity(activity.id)">
+            {{ activity.title }}
+          </button>
+        }
+      </div>
+      <button type="button" (click)="saveCurrentAsReference()">Save Current as Reference</button>
+      <button type="button" (click)="clearReferencePose()" [disabled]="!coachMode().referencePose">Clear Reference</button>
+    </ng-container>
+  </div>
+  <div *ngIf="coachMode().enabled" class="coach-status hud-overlay">
+    <span class="coach-discipline">Mode: {{ coachMode().discipline }}</span>
+    <span class="coach-reference">Reference: {{ selectedReferenceTitle() }}</span>
+    <span *ngIf="coachMode().sequenceStepLabel" class="coach-reference">
+      Sequence: Step {{ coachMode().sequenceStepIndex }}/{{ coachMode().sequenceStepCount }} - {{ coachMode().sequenceStepLabel }}
+    </span>
+    <span *ngIf="referenceLibraryLoading()" class="coach-reference">Loading reference...</span>
+    <span *ngIf="coachMode().matchPercent !== null">Match: {{ coachMode().matchPercent | number:'1.0-1' }}%</span>
+    <span class="coach-feedback">{{ coachMode().feedback }}</span>
+    <span *ngIf="!coachMode().referencePose" class="coach-feedback warn">No reference pose loaded.</span>
+  </div>
+
+  @if (tableVisible()) {
+    <table class="landmark-table hud-overlay">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Name</th>
+          <th>x</th>
+          <th>y</th>
+          <th>z</th>
+          <th>vis</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of tableRows(); track row.index) {
+          <tr>
+            <td>{{ row.index }}</td>
+            <td>{{ row.name }}</td>
+            <td>{{ row.x }}</td>
+            <td>{{ row.y }}</td>
+            <td>{{ row.z }}</td>
+            <td>{{ row.vis }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+
+  <div class="log hud-overlay">
+    @for (entry of logs(); track $index) {
+      <div class="log-entry">{{ entry }}</div>
+    }
+  </div>
+</div>

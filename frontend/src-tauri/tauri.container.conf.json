@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["deb"],
+    "createUpdaterArtifacts": false
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "TheDorey",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600,
+        "url": "http://web:8085/"
+      }
+    ]
+  }
+}

@@ -1,0 +1,331 @@
+<section class="container py-3 entities-page">
+  <h1 class="h4">
+    🧭 Entities
+    @if (profileName(); as profile) {
+      <span class="badge bg-secondary ms-2 align-middle entity-profile"
+        title="Every number on this page is the active profile's index. Switching profile in the header shows that profile's index instead.">
+        {{ profile }}
+      </span>
+    }
+  </h1>
+  <p class="text-muted small">
+    People, places and things named in your podcasts and articles, extracted by the local model and
+    grouped by what they are — a Honda Passport is a <em>thing</em>, filed under <em>Automobile</em>.
+    Conclusions are the model's inference, not established fact.
+  </p>
+
+  @if (!selected()) {
+    <input
+      class="form-control mb-3"
+      type="search"
+      placeholder="Search entities"
+      aria-label="Search entities"
+      [value]="query()"
+      (input)="search($any($event.target).value)"
+    />
+    <!-- The quote gap, said out loud. Mentions analysed before the prompt asked
+         a `mentioned` entity for a sentence have none, and the shell fills them
+         in one source at a time; without this line an entity showing a source
+         synopsis instead of a quote looks broken. -->
+    @if (!loading() && unquotedMentions() > 0) {
+      <p class="small text-muted entity-quote-gap">
+        {{ unquotedMentions() }} of {{ totalMentions() }} mentions have no quote yet — those
+        sources were analysed before the index asked for one. The shell is filling them in
+        in the background, a few sources at a time.
+        @if (quoteQueue(); as queue) {
+          <span class="entity-quote-queue">{{ queue }}</span>
+        }
+      </p>
+    }
+    <!-- A failed analysis is PARKED, not lost, and it adds nothing to the index
+         until its retry — so a stalled analyser and an empty week look alike. -->
+    @if (analysisFailure(); as failure) {
+      <p class="small text-muted entity-analysis-gap">{{ failure }}</p>
+    }
+    <!-- How much has never been READ, priced at the measured rate: a queue with
+         no rate is the stall in the other direction, and "N waiting" alone
+         cannot tell an hour of work from a week of it. -->
+    @if (analysisBacklogLine(); as backlog) {
+      <p class="small text-muted entity-analysis-backlog">{{ backlog }}</p>
+    }
+    <!-- Another device holding the GPU is why a healthy-looking queue never
+         moves; the shell reports it, so the page does not have to guess. -->
+    @if (sharedHostNote(); as note) {
+      <p class="small text-muted entity-shared-host">{{ note }}</p>
+    }
+    @if (loading()) {
+      <p>Loading…</p>
+    } @else if (entities().length === 0) {
+      <!-- The index is the box's own: with no app behind the page, nothing has
+           ever been read, which is not the same as "nothing analysed yet". -->
+      @if (shellless) {
+        <p class="text-muted shellless-note">
+          The index is built by the box's local model from its own articles and transcripts, so a
+          page with no app behind it has nothing to show.
+        </p>
+      } @else {
+        <p class="text-muted">
+          No entities yet. They appear once subscribed articles and transcribed podcast episodes have been analysed.
+        </p>
+      }
+    } @else {
+      @for (group of categoryGroups(); track group.label + group.kind) {
+        <h2 class="h6 mt-3 entities-category">
+          {{ group.label }}
+          <span class="badge bg-secondary ms-1">{{ group.kind }}</span>
+        </h2>
+        <ul class="list-group">
+          @for (e of group.rows; track e.key) {
+            <li class="list-group-item">
+              <button type="button" class="btn btn-link p-0 text-start" (click)="open(e)">{{ e.name }}</button>
+              <span class="text-muted small ms-2">{{ e.sources }} source(s) · {{ e.mentions }} mention(s)</span>
+              @if (e.unquoted) {
+                <span class="badge bg-light text-dark border ms-1 entity-needs-quote"
+                  title="This entity's mentions in those sources carry no sentence — the article or episode was analysed before the index asked for one.">
+                  {{ e.unquoted }} need a quote
+                </span>
+              }
+            </li>
+          }
+        </ul>
+      }
+    }
+
+    @if (outlets().length || outletCoverage()) {
+      <h2 class="h6 mt-4">Outlet profiles</h2>
+      <p class="text-muted small">
+        Model inference over each outlet's recent coverage, not an authoritative rating. Low confidence means few sources.
+      </p>
+      <!-- Why this list is short is part of the answer: only an outlet with
+           enough analysed pieces of its own gets a row, and a handful of rows
+           beside a big library otherwise reads as "only a few sources were
+           processed". -->
+      @if (outletCoverage(); as coverage) {
+        <p class="text-muted small outlet-coverage">{{ coverage }}</p>
+      }
+      <!-- The rated rows are only the outlets past the threshold and the full
+           list is a disclosure, so which feeds the index actually lives on had
+           no shape anywhere: one feed carrying 214 of 234 sources read as a
+           single sentence. -->
+      @if (outletChart().length) {
+        <div class="outlet-chart mt-3 mb-2">
+          <h3 class="h6">Where this index's material comes from</h3>
+          <ul class="list-unstyled mb-0">
+            @for (row of outletChart(); track row.outlet) {
+              <li class="outlet-chart__row mb-1">
+                <!-- The whole bar is the control: a 9px track is not something
+                     to aim at, and what a count is made of is the question a
+                     short list of outlets leaves open. -->
+                <button type="button" class="outlet-chart__pick"
+                  [class.outlet-chart__pick--open]="outletPicked() === row.outlet"
+                  [attr.aria-expanded]="outletPicked() === row.outlet"
+                  [title]="row.outlet + ' — ' + row.analysed + ' piece(s) read; open them'"
+                  (click)="openOutlet(row.outlet)">
+                  <span class="outlet-chart__name small">{{ row.outlet }}</span>
+                  <span class="outlet-chart__track">
+                    <span class="outlet-chart__fill" [style.width.%]="row.percent"
+                      [class.outlet-chart__fill--unrated]="!row.profiled"></span>
+                  </span>
+                  <span class="outlet-chart__value small text-muted">{{ row.analysed }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+          <p class="text-muted small mt-2 mb-0">
+            The {{ outletChart().length }} busiest of {{ outletReads().length }} outlets read, by
+            pieces analysed. A grey bar is an outlet the shell does not profile yet. Press a bar to
+            see the pieces behind it.
+          </p>
+          @if (outletPicked(); as picked) {
+            <div class="outlet-sources mt-3">
+              <div class="outlet-sources__head">
+                <h4 class="h6 mb-0">{{ picked }} — what it contributed</h4>
+                <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeOutlet()">
+                  Close
+                </button>
+              </div>
+              @if (outletOpening()) {
+                <p class="small text-muted mb-0">Reading this outlet's pieces…</p>
+              } @else if (!outletSources().length) {
+                <p class="small text-muted mb-0">
+                  This profile has no analysed piece of this outlet left — the bar counts its finished
+                  analyses, and they can be pruned by the index's retention.
+                </p>
+              } @else {
+                <ul class="list-unstyled mb-0">
+                  @for (s of outletSources(); track s.sourceKind + s.sourceId) {
+                    <li class="outlet-sources__row">
+                      <span class="badge bg-light text-dark border" [title]="mediaTitle(s.sourceKind)">
+                        {{ mediaLabel(s.sourceKind) }}
+                      </span>
+                      <span class="outlet-sources__title" [title]="s.title">{{ s.title || s.sourceId }}</span>
+                      <span class="small text-muted">
+                        {{ when(s.publishedMs) }} ·
+                        {{ s.entities }} {{ s.entities === 1 ? 'entity' : 'entities' }}
+                      </span>
+                    </li>
+                  }
+                </ul>
+                @if (outletPickedCount() > outletSources().length) {
+                  <p class="small text-muted mt-2 mb-0">
+                    The newest {{ outletSources().length }} of {{ outletPickedCount() }} pieces this outlet
+                    contributed.
+                  </p>
+                }
+              }
+            </div>
+          }
+        </div>
+      }
+      <ul class="list-group outlet-profiles">
+        @for (o of outlets(); track o.outlet) {
+          <li class="list-group-item">
+            <strong>{{ o.outlet }}</strong>
+            <span class="badge bg-secondary ms-2">lean: {{ o.lean }}</span>
+            <span class="badge bg-secondary ms-1">sensationalism: {{ o.sensationalism }}</span>
+            <span class="badge bg-secondary ms-1">sourcing: {{ o.sourcing }}</span>
+            <span class="badge ms-1" [class.badge-warn]="o.confidence === 'low'" [class.bg-success]="o.confidence !== 'low'">
+              {{ o.confidence }} confidence · rated on {{ o.sampleSize }} of its pieces
+            </span>
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-2" [disabled]="rating() === o.outlet" (click)="rateOutlet(o.outlet)">
+              {{ rating() === o.outlet ? 'Rating…' : 'Rate now' }}
+            </button>
+            <p class="small mb-1 mt-1">{{ o.rationale }}</p>
+            @if (o.evidence.length) {
+              <ul class="small text-muted mb-0">
+                @for (e of o.evidence; track e) {
+                  <li>{{ e }}</li>
+                }
+              </ul>
+            }
+          </li>
+        }
+      </ul>
+      <!-- The rated rows above are only the outlets that cleared the threshold.
+           This is every outlet the index has read, with its count, so a short
+           list reads as the rule it is rather than as the size of the job. -->
+      @if (outletReads().length) {
+        <details class="outlet-reads mt-3">
+          <summary class="small">
+            Every outlet read ({{ outletReads().length }})
+          </summary>
+          <ul class="list-unstyled small text-muted mt-2 mb-0">
+            @for (o of outletReads(); track o.outlet) {
+              <li class="outlet-read d-flex flex-wrap gap-1">
+                <span class="outlet-read__name">{{ o.outlet }}</span>
+                <span>— {{ o.analysed }} {{ o.analysed === 1 ? 'piece' : 'pieces' }} read</span>
+                @if (o.profiled) {
+                  <span class="badge bg-secondary">profiled</span>
+                } @else {
+                  <span class="badge bg-light text-dark border">
+                    needs {{ outletMinSamples }} for a profile
+                  </span>
+                }
+              </li>
+            }
+          </ul>
+        </details>
+      }
+    }
+  } @else {
+    <button type="button" class="btn btn-sm btn-outline-secondary mb-3" (click)="close()">← All entities</button>
+    <h2 class="h5">
+      {{ selected()!.name }}
+      <span class="badge bg-secondary">{{ selected()!.kind }}</span>
+      @if (selected()!.category) {
+        <span class="badge bg-primary ms-1">{{ selected()!.category }}</span>
+      }
+    </h2>
+    <!-- Which media types this dossier was built from. The shell analyses two
+         (subscribed RSS feeds and transcribed podcast episodes), and each can
+         be switched off on its own in About, so a dossier has to say which
+         side it came from rather than leaving "source" to mean either. -->
+    @if (sourceBreakdown()) {
+      <p class="small text-muted mb-2 entity-sources">{{ sourceBreakdown() }}</p>
+    }
+
+    <div class="input-group input-group-sm mb-2 entity-category-picker">
+      <label class="input-group-text" for="entity-category">Category</label>
+      <select
+        id="entity-category"
+        class="form-select"
+        [disabled]="categorySaving()"
+        (change)="setCategory($any($event.target).value)"
+      >
+        <option value="" [selected]="selected()!.category === null">Automatic — ask the model</option>
+        <option value="-" [selected]="selected()!.category === ''">— no category —</option>
+        @for (c of categoryChoices(); track c.label) {
+          <option [value]="c.label" [selected]="c.label === selected()!.category">{{ c.label }}</option>
+        }
+      </select>
+    </div>
+    @if (categoryError()) {
+      <p class="small text-danger mb-2">{{ categoryError() }}</p>
+    }
+
+    @if (aliases().length) {
+      <div class="small mb-2">
+        Also known as:
+        @for (a of aliases(); track a) {
+          <span class="badge bg-light text-dark border me-1">
+            {{ a }}
+            <button type="button" class="btn btn-sm p-0 ms-1" [attr.aria-label]="'Unmerge ' + a" (click)="unmerge(a)">✕</button>
+          </span>
+        }
+      </div>
+    }
+    @if (mergeChoices().length) {
+      <div class="input-group input-group-sm mb-3">
+        <select class="form-select" aria-label="Merge into" [value]="mergeTarget()" (change)="mergeTarget.set($any($event.target).value)">
+          <option value="">Same as… (merge this entity into another)</option>
+          @for (e of mergeChoices(); track e.key) {
+            <option [value]="e.key">{{ e.name }} ({{ e.kind }})</option>
+          }
+        </select>
+        <button type="button" class="btn btn-outline-secondary" [disabled]="!mergeTarget()" (click)="merge()">Merge</button>
+      </div>
+    }
+
+    @for (group of groups(); track group.title) {
+      @if (group.rows.length) {
+        <h3 class="h6 mt-3">{{ group.title }}</h3>
+        @for (m of group.rows; track $index) {
+          <article class="card mb-2">
+            <div class="card-body py-2">
+              @if (m.quote) {
+                <blockquote class="mb-1">“{{ m.quote }}”</blockquote>
+              }
+              <div class="small text-muted">
+                <span class="badge bg-light text-dark border entity-source-kind me-1"
+                  [title]="mediaTitle(m.sourceKind)">
+                  {{ mediaLabel(m.sourceKind) }}
+                </span>
+                @if (m.byWhom) { by {{ m.byWhom }} · }
+                @if (m.stance) { stance: {{ m.stance }} · }
+                {{ m.sourceTitle }}
+                @if (m.outlet) { ({{ m.outlet }}) }
+                {{ when(m.publishedMs) }}
+              </div>
+              @if (analysisFor(m); as a) {
+                <details class="mt-1">
+                  <summary>Synopsis of this source</summary>
+                  <p class="mb-1">{{ a.synopsis }}</p>
+                  @if (a.conclusions.length) {
+                    <div class="small">Inferred:</div>
+                    <ul class="small mb-1">
+                      @for (c of a.conclusions; track $index) { <li>{{ c }}</li> }
+                    </ul>
+                  }
+                  <div class="small text-muted">
+                    @if (a.intent) { intent: {{ a.intent }} · }
+                    @if (a.tone) { tone: {{ a.tone }} }
+                  </div>
+                </details>
+              }
+            </div>
+          </article>
+        }
+      }
+    }
+  }
+</section>

@@ -1,0 +1,159 @@
+<div class="rr-page">
+  <section class="rr-hero">
+    <div>
+      <p class="rr-eyebrow">Radio Library</p>
+      <h1>Recorded Songs and Playlists</h1>
+      <p class="rr-lead">Scan your radio recordings folder, browse by artist and genre, and assemble reusable playlists from recorded tracks.</p>
+    </div>
+    <div class="rr-hero-actions">
+      <a class="rr-btn rr-btn-secondary" routerLink="/radio">Back to Radio</a>
+      <button class="rr-btn rr-btn-primary" type="button" (click)="refreshAll()">Refresh Library</button>
+    </div>
+  </section>
+
+  @if (localRecording.enabled() && localRecording.isSupported) {
+    <section class="rr-local-section" style="margin: 0 0 1.5rem; padding: 1rem; border: 1px solid rgba(128,128,128,0.3); border-radius: 12px;">
+      <app-local-recordings-list />
+      <p class="rr-lead" style="font-size: 0.85em; margin-top: 0.5rem; opacity: 0.7;">
+        Local recordings live in this browser (OPFS) and were captured with the record button in the Radio tab.
+      </p>
+    </section>
+  }
+
+  @if (error()) {
+    <div class="rr-alert rr-alert-error">{{ error() }}</div>
+  }
+
+  <section class="rr-toolbar">
+    <div class="rr-search-wrap">
+      <input class="rr-search" type="search" placeholder="Search artist, title, genre..."
+        [value]="searchQuery()" (input)="searchQuery.set($any($event.target).value || '')">
+    </div>
+    <div class="rr-filter-grid">
+      <select class="rr-select" aria-label="Filter tracks by artist" [value]="selectedArtist()" (change)="selectedArtist.set($any($event.target).value || '')">
+        <option value="">All Artists</option>
+        @for (artist of artists(); track artist) {
+          <option [value]="artist">{{ artist }}</option>
+        }
+      </select>
+      <select class="rr-select" aria-label="Filter tracks by genre" [value]="selectedGenre()" (change)="selectedGenre.set($any($event.target).value || '')">
+        <option value="">All Genres</option>
+        @for (genre of genres(); track genre) {
+          <option [value]="genre">{{ genre }}</option>
+        }
+      </select>
+      <button class="rr-btn rr-btn-secondary" type="button" (click)="clearFilters()">Clear Filters</button>
+    </div>
+  </section>
+
+  <section class="rr-layout">
+    <div class="rr-column rr-library">
+      <div class="rr-section-header">
+        <h2>Tracks</h2>
+        <span>{{ filteredTracks().length }} item{{ filteredTracks().length === 1 ? '' : 's' }}</span>
+      </div>
+
+      @if (loading()) {
+        <div class="rr-empty">Scanning recordings folder...</div>
+      } @else if (filteredTracks().length === 0) {
+        <div class="rr-empty">No recorded tracks found.</div>
+      } @else {
+      <div class="rr-track-list">
+        @for (track of filteredTracks(); track track?.id) {
+          <article class="rr-track-card" [class.is-active]="activeTrackId() === track?.id">
+            <label class="rr-track-check">
+              <input type="checkbox" [checked]="isTrackSelected(track?.id)" (change)="toggleTrackSelection(track?.id)">
+            </label>
+            <div class="rr-track-main">
+              <button class="rr-track-title" type="button" (click)="playTrack(track)">
+                <strong>{{ track?.title || track?.fileName }}</strong>
+                <span>{{ track?.artist || 'Unknown Artist' }}</span>
+              </button>
+              <div class="rr-track-meta">
+                <span>{{ track?.genre || 'Unknown' }}</span>
+                <span>{{ formatDuration(track) }}</span>
+              </div>
+            </div>
+          </article>
+        }
+      </div>
+      }
+    </div>
+
+    <aside class="rr-column rr-sidebar">
+      <section class="rr-panel">
+        <div class="rr-section-header">
+          <h2>{{ activePlaylistId() ? 'Edit Playlist' : 'Create Playlist' }}</h2>
+          <span>{{ selectedTracks().length }} selected</span>
+        </div>
+
+        <label class="rr-label" for="playlist-name">Playlist name</label>
+        <input id="playlist-name" class="rr-input" type="text" [value]="playlistName()"
+          (input)="playlistName.set($any($event.target).value || '')" placeholder="Morning Mix">
+
+        <label class="rr-label" for="playlist-description">Description</label>
+        <textarea id="playlist-description" class="rr-textarea" rows="3" [value]="playlistDescription()"
+          (input)="playlistDescription.set($any($event.target).value || '')" placeholder="Optional notes"></textarea>
+
+        <div class="rr-selected-summary">
+          <span>{{ selectedTracks().length }} track{{ selectedTracks().length === 1 ? '' : 's' }}</span>
+          <span>{{ totalDurationLabel() }}</span>
+        </div>
+
+        <button class="rr-btn rr-btn-primary" type="button" (click)="savePlaylist()" [disabled]="savingPlaylist()">
+          @if (savingPlaylist()) {
+            <span>Saving...</span>
+          } @else {
+            <span>{{ activePlaylistId() ? 'Update Playlist' : 'Save Playlist' }}</span>
+          }
+        </button>
+      </section>
+
+      <section class="rr-panel">
+        <div class="rr-section-header">
+          <h2>Playlists</h2>
+          <span>{{ playlists().length }}</span>
+        </div>
+
+        @if (playlists().length === 0) {
+          <div class="rr-empty rr-empty-small">No playlists yet.</div>
+        } @else {
+        <div class="rr-playlist-list">
+          @for (playlist of playlists(); track playlist?.id) {
+            <article class="rr-playlist-card">
+              <div class="rr-playlist-head">
+                <div>
+                  <strong>{{ playlist?.name }}</strong>
+                  @if (playlist?.description) {
+                    <p>{{ playlist?.description }}</p>
+                  }
+                </div>
+                <div class="rr-playlist-actions">
+                  <button class="rr-btn rr-btn-secondary rr-btn-small" type="button" (click)="editPlaylist(playlist)">Edit</button>
+                  <button class="rr-btn rr-btn-danger rr-btn-small" type="button" (click)="deletePlaylist(playlist)" [disabled]="deletingPlaylistId() === playlist?.id">
+                    @if (deletingPlaylistId() === playlist?.id) { <span>Deleting...</span> } @else { <span>Delete</span> }
+                  </button>
+                </div>
+              </div>
+              <div class="rr-playlist-meta">{{ (playlist?.trackIds ?? []).length }} tracks</div>
+              <ul class="rr-playlist-preview">
+                @for (title of playlistTrackTitles(playlist); track title) {
+                  <li>{{ title }}</li>
+                }
+              </ul>
+            </article>
+          }
+        </div>
+        }
+      </section>
+
+      <section class="rr-panel">
+        <div class="rr-section-header">
+          <h2>Preview</h2>
+          <button class="rr-btn rr-btn-secondary rr-btn-small" type="button" (click)="stopTrack()">Stop</button>
+        </div>
+        <audio #audioPlayer controls class="rr-audio"></audio>
+      </section>
+    </aside>
+  </section>
+</div>

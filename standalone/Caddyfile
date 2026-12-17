@@ -1,0 +1,16 @@
+# TLS for the drive host: Caddy owns 80/443 and proxies to the app container.
+{
+	# Uncomment to register the ACME account with an address, which Let's Encrypt
+	# uses for expiry warnings. Caddy obtains certificates without it.
+	# email you@example.com
+}
+
+{$SITE_ADDRESS:http://localhost} {
+	encode zstd gzip
+
+	# `/room` is a websocket upgrade on the same origin. Caddy forwards it and
+	# sets X-Forwarded-Proto: https, which /config.js turns into wss:// for the
+	# page — without that header the page is handed ws:// and the browser blocks
+	# it as mixed content.
+	reverse_proxy drive:8090
+}

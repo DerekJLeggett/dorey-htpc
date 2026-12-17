@@ -1,0 +1,437 @@
+<!--One compact row on every screen: filters, brand, the seven sections, then the live status chips and a single More menu. Nothing here uses hover or
+     a roving tabindex, so a TV remote reaches every control with the arrows
+     alone: Left/Right along the row, Down into the page, Up back to the bar.
+     Recordings has its own tab because the library is a daily destination;
+     burying it in the More menu made "my recordings" two clicks and a guess.
+     Music is its own tab for the same reason: it is a different library
+     (songs off the radio), not a filter on the TV recordings. -->
+<header class="global-header tv-chrome-autohide"
+    [class.tv-chrome-hidden]="headerHidden() && tvKioskMode()"
+    [class.gh-has-subnav]="tvSection() || audioSection()"
+    [class.gh-condense]="captureActivity.isCapturing() || !!appUpdates.availableVersion() || !!partialRepair()
+      || !!systemChip() || !!sysStatus() || !!recordingScheduler.otaSlotStatus()">
+    <button type="button" class="gh-icon-btn" (click)="uiState.toggleFiltersPanel()"
+        aria-label="Show or hide filters" title="Filters"
+        [attr.aria-expanded]="uiState.showFiltersPanel()">☰</button>
+    <h1 class="gh-brand"><a routerLink="/" aria-label="TheDorey home">TheDorey.com</a></h1>
+    <nav class="gh-nav" aria-label="Sections">
+        <a class="gh-tab" routerLink="/iptv" routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: true }"
+            data-main-menu-index="0" aria-label="IP/OTA TV">
+            <span class="gh-tab__icon" aria-hidden="true">📺</span><span class="gh-tab__label">IP/OTA TV</span>
+        </a>
+        <a class="gh-tab" routerLink="/radio" routerLinkActive="active"
+            data-main-menu-index="1" aria-label="Radio">
+            <span class="gh-tab__icon" aria-hidden="true">📻</span><span class="gh-tab__label">Radio</span>
+        </a>
+        <a class="gh-tab" routerLink="/podcasts" routerLinkActive="active"
+            data-main-menu-index="2" aria-label="Podcasts">
+            <span class="gh-tab__icon" aria-hidden="true">🎙️</span><span class="gh-tab__label">Podcasts</span>
+        </a>
+        <a class="gh-tab" routerLink="/feeds" routerLinkActive="active"
+            data-main-menu-index="3" aria-label="RSS feeds">
+            <span class="gh-tab__icon" aria-hidden="true">📰</span><span class="gh-tab__label">RSS</span>
+        </a>
+        <a class="gh-tab" routerLink="/youtube" routerLinkActive="active"
+            data-main-menu-index="4" aria-label="YouTube">
+            <span class="gh-tab__icon" aria-hidden="true">▶️</span><span class="gh-tab__label">YouTube</span>
+        </a>
+        <a class="gh-tab" routerLink="/gaming" routerLinkActive="active"
+            data-main-menu-index="5" aria-label="Gaming">
+            <span class="gh-tab__icon" aria-hidden="true">🎮</span><span class="gh-tab__label">Gaming</span>
+        </a>
+        <a class="gh-tab" routerLink="/about" routerLinkActive="active"
+            data-main-menu-index="6" aria-label="About">
+            <span class="gh-tab__icon" aria-hidden="true">ℹ️</span><span class="gh-tab__label">About</span>
+        </a>
+    </nav>
+    <!-- One SECTION, one row. Recordings and Coming up belong to the guide they
+         extend, and Music to the radio it is cut from, so they are sub-links of
+         the two sections instead of four more header pills. The row lives INSIDE
+         the header: the measured --app-header-height then includes it, which is
+         what keeps a page's first row out from under the bar. -->
+    @if (tvSection()) {
+    <nav class="gh-subnav" aria-label="IP/OTA TV">
+        <a class="gh-subnav__link" routerLink="/iptv" routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: true }">Guide</a>
+        <a class="gh-subnav__link" routerLink="/iptv/recordings" routerLinkActive="active">Recordings</a>
+        <a class="gh-subnav__link" routerLink="/upcoming" routerLinkActive="active">Coming up</a>
+    </nav>
+    }
+    @if (audioSection()) {
+    <nav class="gh-subnav" aria-label="Radio and music">
+        <a class="gh-subnav__link" routerLink="/radio" routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: true }">Radio</a>
+        <a class="gh-subnav__link" routerLink="/music" routerLinkActive="active">Music</a>
+    </nav>
+    }
+    <div class="gh-actions">
+        <!-- Time, free disk, load and CPU temperature: the four facts a box
+             owner checks without a shell, in one control. A press opens About,
+             whose hardware card explains what any of them means. Facts the
+             shell could not read are dropped rather than shown as zero. -->
+        @if (clock(); as now) {
+        <button type="button" class="gh-sys" (click)="openSystemStatus($event)"
+            [attr.aria-label]="sysAria()" [title]="sysAria()">
+            <span class="gh-sys__clock">{{ now }}</span>
+            @if (sysLine()) {<span class="gh-sys__facts">{{ sysLine() }}</span>}
+        </button>
+        }
+        <!-- The host's OTA headroom, when the next full-HD channel no longer
+             fits. A LAN tab reads the same media_health, so a browser sees who
+             holds the box — before it tries and gets refused. "SD only" is the
+             case a slot count cannot express: an SD subchannel still starts. -->
+        @if (recordingScheduler.otaSlotStatus(); as slot) {
+        <span class="gh-ota-slot" role="status" [class.gh-ota-slot--sd]="slot.sdOnly"
+            [title]="otaSlotTitle(slot)">
+            <span aria-hidden="true">📡</span>
+            {{ slot.sdOnly ? 'OTA SD only' : 'OTA busy' }}: {{ slot.holders[0].title
+            }}{{ slot.holders.length > 1 ? ' +' + (slot.holders.length - 1) : '' }}
+        </span>
+        }
+        <!-- A partial capture the recovery worker repaired on its own: the row
+             said completed, so nothing else would ever have mentioned it. The
+             library page lists it with the app's own reason; this is the
+             notice that it happened. -->
+        @if (partialRepair(); as repair) {
+        <button type="button" class="gh-repair" role="status"
+            (click)="openPartialRepair($event)"
+            [attr.aria-label]="'Repaired ' + repair.count + ' partial recording' + (repair.count === 1 ? '' : 's')
+              + (repair.label ? ': ' + repair.label : '') + ' — open the library'"
+            [title]="'Its airing was never filled (the feed ended early, so the row still said completed). '
+              + 'Marked failed, explained and rebooked — open the library to see it.'">
+            <span aria-hidden="true">🧩</span>
+            Repaired {{ repair.count }} partial{{ repair.count === 1 ? '' : 's' }}
+            @if (repair.label) {<span class="gh-repair__who">: {{ repair.label }}</span>}
+        </button>
+        }
+        <!-- A system notice while it is UNREAD: a deploy that cut a recording, an
+             index that stalled. The bell badge only says a number, and the whole
+             point of these notices is that nothing else on screen mentions them.
+             Opening the bell is the dismissal, so this cannot outstay it. -->
+        @if (systemChip(); as notice) {
+        <span class="gh-notice-wrap">
+            <button type="button" class="gh-notice" role="status"
+                (click)="openSystemChip($event)"
+                [attr.aria-label]="notice.showTitle + ' — '
+                  + (notice.target === 'library' ? 'open the recordings library' : 'open the entity index')"
+                [title]="notice.detail || notice.showTitle">
+                <span aria-hidden="true">{{ notice.target === 'library' ? '✂' : '⚠' }}</span>
+                <span class="gh-notice__title">{{ notice.showTitle }}</span>
+            </button>
+            @if (notice.target !== 'library') {
+            <button type="button" class="gh-notice__action" (click)="openSystemChipHealth($event)"
+                aria-label="Open media health"
+                title="Open About → Media health — where the index's queue is judged">▤</button>
+            }
+            <button type="button" class="gh-notice__dismiss" (click)="dismissSystemChip($event)"
+                aria-label="Dismiss this notice" title="Dismiss">✕</button>
+        </span>
+        }
+        @if (captureActivity.isCapturing()) {
+        <span class="gh-rec-wrap">
+            <button type="button" class="gh-rec" role="status"
+                (click)="toggleRecPopover($event)"
+                [attr.aria-expanded]="showRecPopover()"
+                [attr.aria-label]="captureActivity.activeCount() === 1
+                  ? 'A recording is in progress: ' + captureActivity.activeCaptures()[0].label
+                  : captureActivity.activeCount() + ' recordings in progress'"
+                [title]="captureActivity.activeCaptures()[0].label">
+                <span aria-hidden="true" class="capture-rec-dot"></span>
+                REC {{ captureActivity.activeCount() > 1 ? captureActivity.activeCount() : '' }}
+                <span class="gh-rec__time">{{ captureElapsed(captureActivity.activeCaptures()[0].startedAtMs) }}</span>
+            </button>
+            @if (showRecPopover()) {
+            <div role="dialog" aria-label="Active recordings" class="gh-popover"
+                (click)="$event.stopPropagation()">
+                <div class="gh-popover__title">Recording now</div>
+                <ul class="gh-popover__list">
+                    @for (c of captureActivity.activeCaptures(); track c.id) {
+                    <li class="gh-rec-row">
+                        <span class="gh-rec-row__main">
+                            <span class="gh-rec-row__name">{{ c.label }}</span>
+                            <span class="gh-rec-row__time">{{ captureElapsed(c.startedAtMs) }}</span>
+                        </span>
+                        @if (c.id !== 'webcodecs' && !c.id.startsWith('sched-')) {
+                        <button type="button" class="gh-popover__action gh-popover__action--stop"
+                            (click)="stopNativeCapture(c.id)" aria-label="Stop this recording">⏹</button>
+                        }
+                    </li>
+                    }
+                </ul>
+            </div>
+            }
+        </span>
+        }
+        @if (appUpdates.availableVersion(); as version) {
+        <button type="button" class="gh-update" (click)="openUpdateTab($event)"
+            [attr.aria-label]="'TheDorey update ' + version + ' available — open the About tab'"
+            title="Update {{ version }} available — open About to install">
+            ⇩ {{ version }}
+        </button>
+        }
+        <app-locale-selector class="gh-locale"></app-locale-selector>
+        <app-profile-picker class="gh-profile"></app-profile-picker>
+        <div class="gh-bell" (document:click)="closeRecBell(); showRecPopover.set(false)">
+            <button type="button" class="gh-icon-btn" (click)="toggleRecBell($event)"
+                aria-label="Recording notifications"
+                [attr.aria-expanded]="showRecBell()"
+                title="Recording activity">
+                🔔
+                @if (recordingScheduler.unreadNotificationCount() > 0) {
+                <span aria-hidden="true" class="gh-badge">{{ recordingScheduler.unreadNotificationCount() > 9 ? '9+' : recordingScheduler.unreadNotificationCount() }}</span>
+                }
+            </button>
+            @if (showRecBell()) {
+            <div role="dialog" aria-label="Recording activity feed" class="gh-popover gh-popover--wide"
+                (click)="$event.stopPropagation()">
+                <div class="gh-popover__title">
+                    <span>Recording activity</span>
+                    <!-- Two kinds of row in one feed: a night of recordings
+                         buries the notice that has to be acted on. -->
+                    <span class="gh-popover__seg" role="group" aria-label="Show only">
+                        <button type="button" class="gh-popover__seg-btn"
+                            [class.on]="bellFilter() === 'all'" (click)="bellFilter.set('all')">All</button>
+                        <button type="button" class="gh-popover__seg-btn"
+                            [class.on]="bellFilter() === 'notices'" (click)="bellFilter.set('notices')">Notices</button>
+                        <button type="button" class="gh-popover__seg-btn"
+                            [class.on]="bellFilter() === 'events'" (click)="bellFilter.set('events')">Events</button>
+                    </span>
+                    <!-- A bell whose notices are written through needs a way to
+                         dismiss them: otherwise a deploy from last week sits at
+                         the top of the feed forever, and the next notice reads
+                         as if it were part of the same event. -->
+                    @if (recordingScheduler.notifications().length > 0) {
+                    <button type="button" class="gh-popover__title-action" (click)="clearBell($event)"
+                        title="Remove every entry from this feed — notices are kept on disk, so a restart would otherwise bring them back">
+                        Clear
+                    </button>
+                    }
+                </div>
+                @if (bellRows().length === 0) {
+                <div class="gh-popover__empty">{{ recordingScheduler.notifications().length === 0
+                    ? 'No recording activity yet.'
+                    : bellFilter() === 'notices' ? 'No notices right now.' : 'No recording events yet.' }}</div>
+                } @else {
+                <ul class="gh-popover__list">
+                    @for (n of bellRows().slice(0, 20); track n.tsMs + ':' + n.scheduleId) {
+                    <li class="gh-rec-row">
+                        <span class="gh-rec-row__main">
+                            <span class="gh-rec-row__name">
+                                <span [style.color]="n.status === 'system' ? '#ffb74d' : n.status === 'started' ? '#ffd54f' : n.status === 'completed' ? '#7fbf7f' : '#e57373'"
+                                    class="gh-rec-row__status">{{ n.status === 'system' ? 'notice' : n.status }}</span>
+                                {{ n.showTitle }}
+                            </span>
+                            <span class="gh-rec-row__time">{{ n.channelName }} · {{ n.tsMs | date:'shortTime' }}@if (n.detail) {<span> · {{ n.detail }}</span>}</span>
+                        </span>
+                        @if (n.status === 'completed' && n.fileName) {
+                        <button type="button" class="gh-popover__action" (click)="playFromBell($event, n.fileName)"
+                            aria-label="Play recording" title="Play this recording">▶</button>
+                        }
+                        @if (n.status === 'system') {
+                        @if (n.target === 'library') {
+                        <button type="button" class="gh-popover__action" (click)="openSystemLibrary($event, n.show, n.atMs)"
+                            aria-label="Open the recordings library"
+                            title="Open the recordings library — the airing this update interrupted continues there">→</button>
+                        } @else {
+                        <button type="button" class="gh-popover__action" (click)="openSystemHealth($event)"
+                            aria-label="Open media health" title="Open About → Media health">▤</button>
+                        <button type="button" class="gh-popover__action" (click)="openSystemNotice($event)"
+                            aria-label="Open the entity index" title="Open the entity index">→</button>
+                        }
+                        }
+                        <!-- One row can go without the rest: the feed is written
+                             through, so "Clear" was the only way out and it took
+                             every notice with it. -->
+                        <button type="button" class="gh-popover__action"
+                            (click)="recordingScheduler.dismissNotification(n)"
+                            aria-label="Dismiss this entry" title="Dismiss">✕</button>
+                    </li>
+                    }
+                </ul>
+                }
+                <button type="button" class="gh-popover__wide-action" (click)="goToRecordings($event)">
+                    Manage recordings →
+                </button>
+            </div>
+            }
+        </div>
+        <button type="button" class="gh-icon-btn" data-header-menu-toggle="true"
+            (click)="toggleHeaderMenu($event)"
+            aria-haspopup="menu" [attr.aria-expanded]="headerMenuOpen()"
+            aria-label="More" title="More">⋯</button>
+    </div>
+</header>
+
+<!-- The rest of the destinations live in one menu instead of a header full of
+     dropdown toggles: a remote opens it with OK, walks it with Up/Down, and
+     Back closes it. Fixed-positioned (not inside the bar) so it can never be
+     clipped by the header and never shifts the page. -->
+@if (headerMenuOpen()) {
+<div class="gh-menu-backdrop" (click)="closeHeaderMenu()" aria-hidden="true"></div>
+<div class="gh-menu" role="menu" aria-label="More">
+    <div class="gh-menu__title">Library</div>
+    <a class="gh-menu__item" role="menuitem" routerLink="/podcasts/subscribed" (click)="closeHeaderMenu()">🎧 Subscribed podcasts</a>
+    <a class="gh-menu__item" role="menuitem" routerLink="/subscriptions" (click)="closeHeaderMenu()">📰 RSS subscriptions</a>
+    <a class="gh-menu__item" role="menuitem" routerLink="/entities" (click)="closeHeaderMenu()">🧭 Entities</a>
+    <a class="gh-menu__item" role="menuitem" routerLink="/cars" (click)="closeHeaderMenu()">🚗 Car shopper</a>
+    <a class="gh-menu__item" role="menuitem" routerLink="/grocery" (click)="closeHeaderMenu()">🛒 Grocery</a>
+    <!-- A 3D world with data over it: in the menu rather than a pill, because
+         the header is measured at seven sections and this is not one. -->
+    <a class="gh-menu__item" role="menuitem" routerLink="/world" (click)="closeHeaderMenu()">🌍 3D world view</a>
+    <!-- The receiver's own survey record, plotted on a frequency axis: a sweep
+         has no bearing, so this is not a map layer. -->
+    <a class="gh-menu__item" role="menuitem" routerLink="/sigint" (click)="closeHeaderMenu()">📡 Signals on the air</a>
+    <!-- Street-level imagery driven as a road. In the menu rather than a pill:
+         the bar is measured at seven sections and this is a page of its own. -->
+    <a class="gh-menu__item" role="menuitem" routerLink="/drive" (click)="closeHeaderMenu()">🏔️ Terrain drive</a>
+    <!-- A phone in place of a TV remote. Nothing in the menu pressed ITSELF
+         (this page sends keys to the screen showing the app), but it has to be
+         findable from the box you are trying to drive. -->
+    <a class="gh-menu__item" role="menuitem" routerLink="/remote" (click)="closeHeaderMenu()">📱 Phone remote</a>
+    <div class="gh-menu__sep" role="separator"></div>
+    <button type="button" class="gh-menu__item" role="menuitem"
+        (click)="onVoiceButton(); closeHeaderMenu(true)">
+        {{ voiceControlService.isActive() ? '🎤 Voice control: on' : '🎤 Voice control: off' }}
+    </button>
+    <!-- The other way to press keys when a remote is refused. Off until asked
+         for, and a press that could not start leaves the reason on screen
+         instead of closing the menu over a switch that did nothing. -->
+    <button type="button" class="gh-menu__item" role="menuitem" data-menu="gestures"
+        (click)="toggleSwipeGestures()">
+        {{ gestureNav.enabled() ? '👋 Swipe gestures: on' : '👋 Swipe gestures: off' }}
+    </button>
+    @if (gestureNav.status() !== 'off') {
+    <div class="gh-menu__status" role="status" aria-live="polite"
+        style="padding:.15rem .9rem .5rem;font-size:.8rem;line-height:1.3;opacity:.8;">{{ gestureNav.status() }}</div>
+    }
+    @if (voiceControlService.pushToTalkAvailable()) {
+    <button type="button" class="gh-menu__item" role="menuitem"
+        [disabled]="voiceControlService.isTranscribing()"
+        (click)="voiceControlService.togglePushToTalk(); closeHeaderMenu(true)">
+        @if (voiceControlService.isTranscribing()) { ⏳ Transcribing… }
+        @else if (voiceControlService.isRecordingPushToTalk()) { ⏹ Stop &amp; transcribe }
+        @else { 🎙️ Push to talk }
+    </button>
+    }
+    <button type="button" class="gh-menu__item" role="menuitem"
+        (click)="themeService.toggleTheme(); closeHeaderMenu(true)">
+        @if (themeService.theme() === 'dark') { ☀️ Light theme } @else { 🌙 Dark theme }
+    </button>
+    <button type="button" class="gh-menu__item" role="menuitem"
+        (click)="toggleTvKioskMode(); closeHeaderMenu(true)">
+        {{ tvKioskMode() ? '📺 TV mode: on' : '📺 TV mode: off' }}
+    </button>
+</div>
+}
+<!-- tabindex=0: this is the page scroller (see .app-content in app.css), and
+     on pages whose content has no links/buttons (e.g. an empty recordings
+     list) keyboard users otherwise have no way to scroll it — axe's
+     scrollable-region-focusable rule. Skip-link focus() still works. -->
+<main id="main-content" class="app-content" style="height:100%;min-height:0;display:flex;flex-direction:column;flex:1 1 0%;" tabindex="0">
+    <!-- A tuner or SDR this box has had before is off the USB bus. Every list
+         on this kiosk is empty in that state and nothing else would say why,
+         so it comes above the page — and above the no-shell note, because
+         this is the reason nothing can be read. -->
+    @if (usbWarning()) {
+        <p class="usb-health" role="status">
+            <strong>Hardware missing.</strong>
+            {{ usbWarning() }}
+        </p>
+    }
+    <!-- No shell answers this page's commands, so every data load returned
+         early and the page has drawn itself empty. Say WHY, once, above the
+         outlet: a blank screen with no reason is what a reader reported as a
+         broken app. The dashboard is skipped — its chart grid says the same
+         thing in its own words. -->
+    @if (noShell && routeUrl() !== '/') {
+        <p class="no-shell" role="status">
+            <strong>Nothing to show here yet.</strong>
+            This page reads the library, the guide and the recordings from the
+            app on the machine that records, and a browser tab on its own has
+            none of them. Open <code>http://&lt;host&gt;:8780</code> (the
+            recording box's LAN address, or <code>:8743</code> for https — the
+            secure port a phone needs for its microphone), or run the desktop
+            app on that machine.
+        </p>
+    }
+    <router-outlet></router-outlet>
+</main>
+
+<!-- Keyboard users can jump straight past the persistent nav chrome. Kept out
+     of spatial navigation (data-spatial-skip): it parks above the viewport
+     until Tab focuses it, so a D-pad Up would otherwise land on it blind. -->
+<a class="skip-link" data-spatial-skip="true" href="#main-content">Skip to main content</a>
+
+<!-- Subtle overlay for weather / missing-child alerts near the visitor -->
+<app-vicinity-alerts></app-vicinity-alerts>
+
+<!-- PWA custom install prompt (fires on beforeinstallprompt) -->
+<app-install-prompt></app-install-prompt>
+
+<!-- Connectivity banner (role=alert): shown while the browser is offline -->
+<app-offline-indicator></app-offline-indicator>
+
+<!-- Capture lifecycle toasts (recording started/saved/failed, all engines) -->
+<app-capture-toasts></app-capture-toasts>
+
+<!-- Voice assistant state + transcript, visible only while awake. -->
+<app-voice-overlay></app-voice-overlay>
+
+<!-- TV voice command box. A TV browser cannot open a microphone: the TV's own
+     voice key transcribes into the focused field, so this is the focused field.
+     OK/Enter runs the same command router as microphone input. -->
+@if (voiceBoxOpen()) {
+<div role="dialog" aria-modal="true" aria-label="Voice command"
+    style="position:fixed;inset:0;z-index:11000;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;padding:1rem;">
+    <div style="width:min(700px,94vw);background:#0f1418;border:1px solid #355;border-radius:14px;padding:1.1rem 1.2rem;color:#e8fff8;box-shadow:0 12px 40px rgba(0,0,0,0.5);">
+        <h2 style="margin:0 0 .35rem;font-size:1.15rem;">🎤 Voice command</h2>
+        <p style="margin:0 0 .85rem;font-size:.92rem;color:#9fc;line-height:1.35;">
+            Press the microphone button on your remote and speak — the TV types the words here
+            (a TV browser cannot pass the remote's microphone to the page). Press OK to run it.
+        </p>
+        <input id="tv-voice-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+            [value]="voiceBoxText()" (input)="voiceBoxText.set($any($event.target).value)"
+            (keydown.enter)="submitVoiceCommand()" aria-label="Spoken command"
+            placeholder="e.g. play NPR, open recordings, pause, cars with a crew cab"
+            style="width:100%;box-sizing:border-box;font-size:1.1rem;padding:.75rem .85rem;border-radius:10px;border:1px solid #466;background:#0a0f12;color:#e8fff8;" />
+        <div style="display:flex;gap:.6rem;justify-content:flex-end;margin-top:.9rem;">
+            <button type="button" (click)="closeVoiceCommandBox()"
+                style="border:1px solid #587;background:#1a2226;color:#d8fff1;border-radius:8px;padding:.5rem .9rem;cursor:pointer;">Cancel</button>
+            <button type="button" (click)="submitVoiceCommand()"
+                style="border:1px solid #2f8f6a;background:#0f3d2e;color:#d8fff1;border-radius:8px;padding:.5rem .9rem;cursor:pointer;font-weight:600;">Run command</button>
+        </div>
+    </div>
+</div>
+}
+
+@if (voiceToastMessage(); as toastMessage) {
+    <div class="voice-toast"
+        role="status"
+        aria-live="polite"
+        style="position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:10001;max-width:min(420px,92vw);background:rgba(8,12,16,0.9);color:#e6edf3;border:1px solid #2f3d4d;border-radius:999px;padding:0.4rem 0.9rem;font-size:0.84rem;box-shadow:0 8px 24px rgba(0,0,0,0.35);text-align:center;">
+        🎤 {{ toastMessage }}
+    </div>
+}
+
+@if (tvKioskMode()) {
+    <div class="tv-kiosk-bar"
+        [class.tv-chrome-hidden]="headerHidden()"
+        style="position:fixed;left:12px;bottom:12px;z-index:10000;display:flex;gap:0.45rem;padding:0.45rem;background:rgba(0,0,0,0.82);border:1px solid #355;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.35);transition:transform 0.35s ease, opacity 0.35s ease;">
+        <button type="button" data-tv-kiosk-default="true" (click)="goHomeFromKiosk()"
+            aria-label="Go to Home"
+            style="border:1px solid #587;background:#0f1e1a;color:#d8fff1;border-radius:8px;padding:0.42rem 0.7rem;cursor:pointer;font-size:0.92rem;">Home</button>
+        <button type="button" (click)="openMenuFromKiosk()" aria-label="Focus main menu"
+            style="border:1px solid #587;background:#102030;color:#d8fff1;border-radius:8px;padding:0.42rem 0.7rem;cursor:pointer;font-size:0.92rem;">Menu</button>
+        <button type="button" (click)="backFromKiosk()" aria-label="In-app Back"
+            style="border:1px solid #587;background:#2c1616;color:#ffe3e3;border-radius:8px;padding:0.42rem 0.7rem;cursor:pointer;font-size:0.92rem;">Back</button>
+        <button type="button" (click)="openVoiceCommandBox()" aria-label="Voice command"
+            style="border:1px solid #587;background:#1a1a2e;color:#d8fff1;border-radius:8px;padding:0.42rem 0.7rem;cursor:pointer;font-size:0.92rem;">🎤 Voice</button>
+        <button type="button" (click)="toggleActiveMedia()"
+            [attr.aria-label]="activeMediaPaused() ? 'Play media' : 'Pause media'"
+            style="border:1px solid #587;background:#101a12;color:#d8fff1;border-radius:8px;padding:0.42rem 0.7rem;cursor:pointer;font-size:0.92rem;">{{ activeMediaPaused() ? '▶ Play' : '⏸ Pause' }}</button>
+        <!-- Last, so the bar's first two controls stay Home and Menu: the
+             forecast is a glance, not the row's primary action. -->
+        <app-kiosk-weather />
+    </div>
+}

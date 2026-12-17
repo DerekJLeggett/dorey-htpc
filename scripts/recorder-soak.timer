@@ -1,0 +1,10 @@
+[Unit]
+Description=Run recorder soak nightly (03:45 local)
+
+[Timer]
+OnCalendar=*-*-* 03:45:00
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

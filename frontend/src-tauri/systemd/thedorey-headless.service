@@ -1,0 +1,40 @@
+# TheDorey as a network media server on a HEADLESS machine: the backend only.
+#
+# ExecStart is `thedorey-server`, the same app built against Tauri's no-op
+# runtime (Cargo feature `server`): no webview is created, no display is opened,
+# GTK is never initialised and nothing is rendered. The LAN web gateway on
+# :8780 (THEDOREY_LAN_PORT / THEDOREY_LAN_BIND to move it) serves the full UI +
+# IPC bridge to every browser on the LAN, so a TV, tablet or desktop gets the
+# same capabilities as the desktop app — while the host spends its memory on
+# captures, tuners and models instead of a WebKit instance behind Xvfb.
+#
+# Do NOT run the desktop binary here (`/usr/bin/thedorey`): it needs
+# WebKitGTK and, with no display, `xvfb-run`. The server binary needs neither.
+#
+# Enable at boot without a login:
+#
+#   sudo loginctl enable-linger $USER
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now thedorey-headless.service
+#
+# Run as a USER unit (never root): recordings, the SQLite store and the
+# updater state all live under $HOME, and the tuners/dongles are accessible
+# through the user's video/audio groups.
+[Unit]
+Description=TheDorey network media server (headless, no webview)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/thedorey-server
+Environment=THEDOREY_LAN_PORT=8780
+# The app's reaper owns its ffmpeg/rtl_fm children; take the whole tree
+# down with the unit (a restart mid-capture is continued by the DVR engine
+# from the partial that is on disk — see capture resume in media.rs).
+KillMode=mixed
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

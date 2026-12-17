@@ -1,0 +1,316 @@
+@import './styles/global.css';
+@import './styles/tv-mode.css';
+/* The 3D world view's map (components/world-view): MapLibre's controls,
+   attribution and canvas rules. Bundled here so the page needs no
+   component-scoped copy of a third-party stylesheet. */
+@import 'maplibre-gl/dist/maplibre-gl.css';
+/* ====== THEME VARIABLES ====== */
+:root[data-theme="light"] {
+	--bg-primary: #ffffff;
+	--bg-secondary: #f8f9fa;
+	--text-primary: #212529;
+	--text-secondary: #5c636a;
+	--border-color: #dee2e6;
+	--navbar-bg: #f8f9fa;
+	--navbar-border: #dee2e6;
+	--link-color: #0d6efd;
+	--link-hover: #0b5ed7;
+	--card-bg: #ffffff;
+	--card-border: #dee2e6;
+	--shadow: rgba(0, 0, 0, 0.1);
+	--epg-bg-channel: #e3eaf7;
+}
+
+:root[data-theme="dark"] {
+	--bg-primary: #1a1a1a;
+	--bg-secondary: #2d2d2d;
+	--text-primary: #e0e0e0;
+	--text-secondary: #b0b0b0;
+	--border-color: #404040;
+	--navbar-bg: #212121;
+	--navbar-border: #404040;
+	--link-color: #66b3ff;
+	--link-hover: #99ccff;
+	--card-bg: #252525;
+	--card-border: #404040;
+	--shadow: rgba(0, 0, 0, 0.3);
+	--epg-bg-channel: #181a1b;
+}
+
+/* Default to light theme */
+:root {
+	--bg-primary: #ffffff;
+	--bg-secondary: #f8f9fa;
+	--text-primary: #212529;
+	--text-secondary: #5c636a;
+	--border-color: #dee2e6;
+	--navbar-bg: #f8f9fa;
+	--navbar-border: #dee2e6;
+	--link-color: #0d6efd;
+	--link-hover: #0b5ed7;
+	--card-bg: #ffffff;
+	--card-border: #dee2e6;
+	--shadow: rgba(0, 0, 0, 0.1);
+}
+
+/* ====== BASE STYLES ====== */
+html, body, app-root, .app-content-full-width {
+	width: 100%;
+	max-width: 100%;
+	margin: 0;
+	padding: 0;
+	box-sizing: border-box;
+	overflow-x: hidden;
+	height: 100%;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+
+html, body {
+	background-color: var(--bg-primary);
+	color: var(--text-primary);
+	transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+a {
+	color: var(--link-color);
+}
+
+a:hover {
+	color: var(--link-hover);
+}
+
+/* Bootstrap overrides for theme */
+.navbar {
+	background-color: var(--navbar-bg) !important;
+	border-bottom: 1px solid var(--navbar-border);
+}
+
+.navbar-dark .navbar-brand {
+	color: var(--text-primary);
+}
+
+.navbar-dark .nav-link {
+	color: var(--text-secondary) !important;
+}
+
+.navbar-dark .nav-link:hover,
+.navbar-dark .nav-link.active {
+	color: var(--text-primary) !important;
+}
+
+.card {
+	background-color: var(--card-bg);
+	color: var(--text-primary);
+	border-color: var(--card-border);
+}
+
+/* ====== MOBILE ENHANCEMENTS ====== */
+/* Disable text selection during gestures */
+.no-select {
+	-webkit-user-select: none;
+	-moz-user-select: none;
+	-ms-user-select: none;
+	user-select: none;
+}
+
+/* Smooth momentum scrolling on iOS */
+* {
+	-webkit-overflow-scrolling: touch;
+}
+
+/* Better tap highlights on mobile */
+* {
+	-webkit-tap-highlight-color: rgba(0, 0, 0, 0.1);
+}
+
+/* Prevent zoom on input focus (iOS) */
+@media (max-width: 768px) {
+	input[type="text"],
+	input[type="search"],
+	input[type="email"],
+	input[type="number"],
+	textarea,
+	select {
+		font-size: 16px !important; /* Prevents iOS zoom */
+	}
+}
+
+/* Touch-friendly spacing */
+@media (hover: none) and (pointer: coarse) {
+	/* Increase tap target sizes */
+	button,
+	a,
+	.btn,
+	[role="button"] {
+		min-height: 44px;
+		min-width: 44px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+	
+	/* Better spacing between interactive elements */
+	button + button,
+	a + a,
+	.btn + .btn {
+		margin-left: 8px;
+	}
+}
+
+/* Pull-to-refresh visual styling */
+.pull-to-refresh-indicator {
+	position: absolute;
+	z-index: 1000;
+}
+
+.pull-to-refresh-spinner svg {
+	display: block;
+}
+
+/* Safe area insets for notched devices */
+@supports (padding: env(safe-area-inset-top)) {
+	body {
+		padding-top: env(safe-area-inset-top);
+		padding-bottom: env(safe-area-inset-bottom);
+		padding-left: env(safe-area-inset-left);
+		padding-right: env(safe-area-inset-right);
+	}
+	
+	.navbar {
+		padding-top: calc(0.5rem + env(safe-area-inset-top));
+	}
+}
+
+/* Improve scrolling performance on mobile */
+@media (max-width: 768px) {
+	body {
+		overscroll-behavior-y: contain;
+	}
+	
+	/* GPU acceleration for smooth animations */
+	.article-card,
+	.category-chip,
+	.tag-chip {
+		will-change: transform;
+		transform: translateZ(0);
+	}
+}
+
+/* Bottom navigation spacing on mobile */
+@media (max-width: 768px) {
+	.app-content-full-width {
+		padding-bottom: env(safe-area-inset-bottom, 20px);
+	}
+}
+
+/* Haptic feedback simulation (visual) */
+@keyframes haptic-pulse {
+	0% { transform: scale(1); }
+	50% { transform: scale(0.95); }
+	100% { transform: scale(1); }
+}
+
+.haptic-feedback {
+	animation: haptic-pulse 0.1s ease;
+}
+
+/* You can add global styles to this file, and also import other style files */
+
+/* ── Shell bar: profile chip on phones ────────────────────────────────────────
+   The bar keeps one row by shrinking the profile chip to its avatar below
+   640px (its panel still opens in full). Scoped component styles cannot reach
+   another component's internals, so this override is global on purpose. */
+@media (max-width: 640px) {
+  .gh-profile .pp-chip__name {
+    display: none;
+  }
+}
+
+/* --- "Why is this list empty" note (no shell behind the page) --- */
+/* `App` says it once above every page; the list-heavy pages add WHICH source
+   is missing (the lineup, the guide capture, the library's files, the index,
+   the radio captures) inside their own empty state, because that is where the
+   reader is looking. One style, so five pages cannot drift apart. */
+.shellless-note {
+	display: block;
+	margin: 0.6rem 0 0;
+	padding: 0.55rem 0.7rem;
+	border-left: 3px solid #f0d48a;
+	background: rgba(255, 248, 225, 0.12);
+	font-size: 0.84rem;
+	line-height: 1.45;
+	opacity: 0.95;
+}
+
+/* A phone's search fields were 38-39px tall under Bootstrap's defaults, i.e.
+   a thumb target below the 44px floor the rest of the page keeps. Not every
+   field is Bootstrap's, though: measured at 320px on the live box, the podcast
+   pager's number boxes are 31px and the car shopper's whole form is 38px, with
+   no class on either — so the floor is on the TYPE, not on a class name. Native
+   checkboxes, radios, sliders and file pickers keep their own size. */
+@media (max-width: 480px) {
+	.form-control,
+	.form-select,
+	main input[type='search'],
+	main input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']) {
+		min-height: 2.75rem;
+	}
+}
+
+/* A FOCUSED FIELD MUST NOT LAND UNDER THE FIXED BAR. `main.app-content` is the
+   scroller, and the browser aligns a focused control with its top edge — which
+   the fixed header covers. Measured at 412x420 on the live box (a phone with
+   the keyboard up): the podcast page's search boxes landed at top 185-195 and
+   the car shopper's key field at 190, while the bar's bottom is 203 — i.e. the
+   field a person just tapped was 8-18px behind the bar. */
+main.app-content {
+	scroll-padding-top: var(--app-header-height, 3.5rem);
+}
+
+input,
+select,
+textarea {
+	scroll-margin-top: calc(var(--app-header-height, 3.5rem) + 0.25rem);
+}
+
+/* MapLibre popups are created by JS inside the map container, so Angular's
+   scoped component styles never reach them: the AZ 511 camera and weather
+   popups are styled here, once, for the whole app. */
+.az511-popup {
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: #0f172a;
+}
+.az511-popup strong {
+  display: block;
+  margin-bottom: 0.15rem;
+  font-size: 0.92rem;
+}
+.az511-popup__meta {
+  margin: 0 0 0.35rem;
+  color: #475569;
+}
+.az511-popup__note {
+  margin: 0.35rem 0 0;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+.az511-popup img {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  border-radius: 0.35rem;
+  background: #e2e8f0;
+}
+.az511-popup__grip {
+  margin: 0 0 0.25rem;
+  font-weight: 700;
+}
+.az511-popup__grip--good { color: #15803d; }
+.az511-popup__grip--fair { color: #b45309; }
+.az511-popup__grip--poor { color: #b91c1c; }
+.az511-popup__grip--unknown { color: #475569; }

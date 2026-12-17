@@ -1,0 +1,201 @@
+/* The phone remote: thumb-sized buttons, no hover-only affordances, and no
+   text selection or double-tap zoom to fight while pressing. Every control is
+   a real button so the page is also usable from a keyboard. */
+
+:host {
+  display: block;
+}
+
+.remote-page {
+  --pad-size: min(78vw, 20rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  /* Only a thumb's room: `main.app-content` already clears the fixed header
+     out of --app-header-height, and a second offset here pushed the d-pad a
+     whole bar down the screen (measured 173px of nothing at 412px). */
+  padding: 1rem 1rem 2.5rem;
+  color: var(--text-primary);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.remote-head {
+  text-align: center;
+  max-width: 30rem;
+}
+
+.remote-head h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  letter-spacing: 0.01em;
+}
+
+.remote-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.remote-pad {
+  display: grid;
+  grid-template-areas:
+    '. up .'
+    'left ok right'
+    '. down .';
+  gap: 0.5rem;
+  width: var(--pad-size);
+  height: var(--pad-size);
+}
+
+.remote-pad .up { grid-area: up; }
+.remote-pad .down { grid-area: down; }
+.remote-pad .left { grid-area: left; }
+.remote-pad .right { grid-area: right; }
+.remote-pad .ok { grid-area: ok; }
+
+.remote-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.85rem;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, transform 60ms ease;
+}
+
+.remote-btn.pad {
+  min-height: 0;
+  height: 100%;
+  font-size: 1.35rem;
+}
+
+.remote-btn.ok {
+  font-size: 1.1rem;
+  letter-spacing: 0.08em;
+  background: var(--bg-secondary);
+}
+
+.remote-btn:active {
+  transform: scale(0.97);
+  background: var(--bg-secondary);
+}
+
+.remote-btn:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+.remote-row {
+  display: flex;
+  gap: 0.5rem;
+  width: var(--pad-size);
+}
+
+.remote-row .remote-btn {
+  flex: 1 1 0;
+}
+
+.remote-apps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: var(--pad-size);
+}
+
+.remote-apps h2 {
+  margin: 0;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.remote-apps__row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* The launch press and its Close, side by side: one starts the app on the
+   box's screen, the other ends it. Close is a square so a thumb cannot miss it
+   and so it never competes with the launch label for width. */
+.remote-app-pair {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.remote-app-pair .remote-app {
+  flex: 1 1 auto;
+}
+
+.remote-app-close {
+  flex: 0 0 3.5rem;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.remote-qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.85rem;
+  background: var(--card-bg);
+  max-width: var(--pad-size);
+}
+
+.remote-qr-card h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.remote-url {
+  margin: 0;
+  font-size: 0.8rem;
+  word-break: break-all;
+  text-align: center;
+}
+
+.remote-status,
+.remote-error {
+  margin: 0;
+  max-width: var(--pad-size);
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.remote-error {
+  color: #e05252;
+}
+
+.remote-status code {
+  font-size: 0.75rem;
+}
+
+/* The route check is a LINK to the map, not a press on the box: it wears the
+   row's button shape so a thumb finds it, and stays an anchor so the phone's own
+   tab opens the page. */
+.remote-map {
+  text-decoration: none;
+}
+
+.remote-map:hover,
+.remote-map:focus-visible {
+  border-color: var(--link-color);
+}

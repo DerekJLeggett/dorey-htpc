@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Browser</title>
+  <style>
+    /* The chrome row of the in-app browser. 44 CSS px tall, matching
+       `in_app_browser::BAR_H` — the Rust side positions the content webview
+       directly below this one, so the two numbers must stay in step. */
+    :root { color-scheme: dark; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 8px;
+      background: #1b1b1b;
+      color: #e8e8e8;
+      border-bottom: 1px solid #333;
+      font: 13px system-ui, -apple-system, "Segoe UI", sans-serif;
+      box-sizing: border-box;
+      overflow: hidden;
+      user-select: none;
+    }
+    button {
+      min-width: 34px;
+      height: 30px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: #e8e8e8;
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: #2c2c2c; border-color: #3a3a3a; }
+    button:disabled { color: #5a5a5a; cursor: default; }
+    button:focus-visible { outline: 2px solid #1976d2; outline-offset: 1px; }
+    #label {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0 6px;
+      color: #9a9a9a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #label.error { color: #ff8a80; }
+  </style>
+</head>
+<body>
+  <button id="back" title="Back (←)" aria-label="Back" disabled>←</button>
+  <button id="forward" title="Forward (→)" aria-label="Forward" disabled>→</button>
+  <button id="reload" title="Reload (F5)" aria-label="Reload">⟳</button>
+  <span id="label">Loading…</span>
+  <button id="external" title="Open in your own browser" aria-label="Open in your own browser">↗</button>
+  <button id="close" title="Close (Esc / Back)" aria-label="Close">✕</button>
+  <script>
+    // This page is OUR code — it is the one webview in the browser window with
+    // an IPC capability (`capabilities/browser-chrome.json`). The page below it
+    // is the third-party site and matches no capability at all, so it cannot
+    // call a single app command.
+    //
+    // It also KEEPS THE KEYBOARD on purpose: a TV remote has no mouse and this
+    // window has no title bar on a kiosk, so the bar proxies the remote's keys
+    // into the page (see the module note in in_app_browser.rs).
+    const internals = window.__TAURI_INTERNALS__;
+    const label = document.getElementById('label');
+    const buttons = {
+      back: document.getElementById('back'),
+      forward: document.getElementById('forward'),
+      reload: document.getElementById('reload'),
+      external: document.getElementById('external'),
+      close: document.getElementById('close'),
+    };
+
+    // `id` stays `label` for the life of the page (the CSS and the location
+    // update both rely on it) — errors are a class, not a new id.
+    function fail(text) {
+      label.textContent = text;
+      label.classList.add('error');
+    }
+
+    function call(action) {
+      if (!internals || typeof internals.invoke !== 'function') {
+        fail('This shell cannot run the in-app browser.');
+        return;
+      }
+      Promise.resolve(internals.invoke('in_app_browser_nav', { action })).catch((err) => {
+        fail(String(err && err.message ? err.message : err));
+      });
+    }
+
+    for (const action of Object.keys(buttons)) {
+      buttons[action].addEventListener('click', () => call(action));
+    }
+
+    // The shell calls this on every content navigation: the label is the only
+    // place a viewer can see where they are, because the third-party page owns
+    // everything below this bar.
+    window.__browserLocation = function (url) {
+      const text = String(url || '');
+      label.textContent = text || 'Loading…';
+      label.title = text;
+      label.classList.remove('error');
+    };
+
+    // …and this when there is (or stops being) history to go back/forward to,
+    // so an arrow never pretends to lead somewhere.
+    window.__browserState = function (state) {
+      buttons.back.disabled = !(state && state.canBack);
+      buttons.forward.disabled = !(state && state.canForward);
+    };
+
+    document.addEventListener('keydown', (event) => {
+      // A remote maps to plain arrow/enter/back keys; the page below never
+      // sees them, so they are proxied here.
+      const handled = {
+        ArrowUp: () => call('scroll-up'),
+        ArrowDown: () => call('scroll-down'),
+        ArrowLeft: () => call('back'),
+        ArrowRight: () => call('forward'),
+        Enter: () => call('activate'),
+        Escape: () => (buttons.back.disabled ? call('close') : call('back')),
+        Backspace: () => (buttons.back.disabled ? call('close') : call('back')),
+        BrowserBack: () => (buttons.back.disabled ? call('close') : call('back')),
+        GoBack: () => (buttons.back.disabled ? call('close') : call('back')),
+        F5: () => call('reload'),
+        // Transport keys, aimed at whatever media the page has: a TV remote
+        // has them and the app's own player answers them, so a viewer expects
+        // them to work in here too.
+        MediaPlayPause: () => call('play-pause'),
+        MediaPlay: () => call('play-pause'),
+        MediaPause: () => call('play-pause'),
+        PlayPause: () => call('play-pause'),
+        MediaStop: () => call('stop'),
+        Stop: () => call('stop'),
+      }[event.key];
+      if (handled) {
+        event.preventDefault();
+        handled();
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+[Unit]
+Description=Weekly My Lineup playback sweep (verdict diff)
+Documentation=file://%h/git/rss/AGENTS.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/git/rss
+# Invoked through bash: a Windows checkout has no exec bit on the scripts, and
+# the sweep is the same program either way.
+ExecStart=/bin/bash %h/git/rss/scripts/lineup-nightly.sh
+# The sweep drives the LIVE app: the gateway on this box is the shell that owns
+# the tuners and the transcode, so a remote host would measure somebody else's
+# build. The script resolves LINEUP_OUT to an absolute path itself; keeping it
+# inside the home dir is what makes the history survive a reboot.
+Environment=THEDOREY_APP_URL=http://127.0.0.1:8780
+Environment=LINEUP_OUT=%h/git/rss/lineup-out
+# A station's own play budget: 8 s asks "does it have picture and sound" and
+# leaves room for ~140 stations inside the timeout below.
+Environment=LINEUP_PLAY_SECS=8
+# npx/playwright come from /usr/bin here; an nvm node would need its own PATH.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Nice=10
+# One station is ~8-20 s, and a full lineup is ~140 of them: 50 min is the
+# honest ceiling, not a hang guard.
+TimeoutStartSec=4200

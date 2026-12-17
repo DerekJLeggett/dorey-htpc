@@ -1,0 +1,803 @@
+/* The YouTube page. Colours come from the tokens the rest of the shell already
+   carries (card surface, border, text), so this reads the same in either theme
+   and at 10 feet on a TV. */
+/* The whole width the shell gives the page. This carried a 1180px max-width,
+   which left a third of a 1920 screen empty beside a grid whose whole job is to
+   be scanned from the sofa — and `main.app-content` already pays the page
+   padding, so nothing here has to reserve a column. */
+.yt {
+  padding: 1rem clamp(0.75rem, 2vw, 2rem) 2rem;
+  width: 100%;
+}
+
+.yt__head h2 {
+  margin: 0 0 0.25rem;
+}
+
+.yt__sub,
+.yt__hint {
+  margin: 0 0 0.75rem;
+  opacity: 0.75;
+  font-size: 0.9rem;
+  max-width: 78ch;
+}
+
+.yt__hint code {
+  font-size: 0.85rem;
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.yt__card {
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.yt__card h3 {
+  margin: 0 0 0.5rem;
+}
+
+.yt__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.yt__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 9rem;
+}
+
+.yt__field--wide {
+  flex: 1 1 20rem;
+}
+
+.yt__field span {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.yt__btn {
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  border-radius: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.yt__btn:hover {
+  border-color: var(--link-color);
+  color: var(--link-color);
+}
+
+.yt__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A text press inside a sentence: "Ask YouTube again" is an annotation on the
+   results, not another button competing with Play. */
+.yt__link-btn {
+  margin-left: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.yt__link-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.yt__kept {
+  margin-top: -0.4rem;
+  font-style: italic;
+}
+
+.yt__btn--primary {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--link-color) 18%, transparent);
+  font-weight: 600;
+}
+
+.yt__account {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.yt__account-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  flex: 1 1 auto;
+}
+
+.yt__account-text .yt__hint {
+  margin: 0;
+}
+
+.yt__avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* The player is a full-screen OVERLAY, so a video is watched instead of
+   scrolled to. It sits above the fixed header (z 12041 is the More menu),
+   takes the picture's own 16:9 box at whatever the viewport allows, and the
+   backdrop is the press that closes it. */
+.yt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12060;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem 1rem;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.82);
+}
+
+/* The player keeps the 16:9 box YouTube expects, so the picture is never
+   letterboxed inside a wrong aspect and the controls stay where they belong. */
+.yt__player {
+  width: min(1100px, 96vw);
+  max-height: calc(100vh - 3rem);
+  margin: 0;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  background: var(--surface-color, #14181c);
+}
+
+.yt__player-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.yt__player-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yt__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.yt__frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.yt__grid {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: 1rem;
+}
+
+.yt__video {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.yt__thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  cursor: pointer;
+}
+
+.yt__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.yt__thumb-blank {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 1.5rem;
+  opacity: 0.5;
+}
+
+.yt__play {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.66);
+  color: #fff;
+  font-size: 0.9rem;
+}
+
+.yt__video-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.yt__video-title {
+  line-height: 1.3;
+}
+
+.yt__video-text .yt__hint {
+  margin: 0;
+}
+
+.yt__add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+}
+
+.yt__add .form-select {
+  flex: 1 1 8rem;
+  min-width: 8rem;
+}
+
+.yt__lists {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.yt__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.yt__list .yt__hint {
+  margin: 0;
+}
+
+.yt__error {
+  color: #b3261e;
+  font-size: 0.9rem;
+  max-width: 80ch;
+}
+
+.yt__note {
+  opacity: 0.85;
+  font-size: 0.9rem;
+  max-width: 80ch;
+}
+
+/* The day's allowance: quiet while there is room, amber when the next press may
+   be the last one. The unit is a SEARCH, because that is what a person presses. */
+.yt__quota--warn {
+  color: #f5b942;
+  opacity: 1;
+}
+
+/* The dry run's answer. It is a card, not a tooltip: which playlist a write goes
+   into is the one fact a confirmation exists to state. */
+.yt__confirm {
+  border-color: color-mix(in srgb, #f5b942 45%, transparent);
+}
+
+.yt__confirm h3 {
+  margin: 0 0 0.5rem;
+}
+
+/* A star is a LOCAL fact and the cheapest useful press on the page: it costs no
+   quota and needs no account. */
+.yt__star {
+  align-self: flex-start;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  background: transparent;
+  color: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.yt__star--on {
+  border-color: #f5b942;
+  color: #f5b942;
+}
+
+.yt__on {
+  color: #7fd18b;
+}
+
+.yt__row--split {
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.yt__row--split h3 {
+  margin: 0;
+}
+
+/* The recent questions are chips, because pressing one is the whole point. */
+.yt__chips {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.yt__chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  background: transparent;
+  color: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.yt__chip-when {
+  opacity: 0.6;
+  font-size: 0.75rem;
+}
+
+/* A chip and its ✕ are ONE row: pressing the chip runs the question again,
+   pressing the ✕ forgets it, and neither may steal the other's press. */
+.yt__chip-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.yt__chip-x {
+  min-height: 2rem;
+  min-width: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.yt__chip-x:hover {
+  opacity: 1;
+}
+
+.yt__mini {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.yt__mini li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+/* ---- View tabs: the same underline the rest of the app uses --------------- */
+.yt-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.yt-tab {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  cursor: pointer;
+  min-height: 2.75rem;
+}
+
+.yt-tab--on {
+  color: var(--text-primary);
+  border-bottom-color: var(--link-color);
+  font-weight: 600;
+}
+
+/* ---- Browse & subscribe: coloured category pills ------------------------- */
+.yt-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0.9rem;
+}
+
+.yt-pill {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0.4rem 0.85rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #0b1220;
+  cursor: pointer;
+  min-height: 2.25rem;
+}
+
+.yt-pill--t0 { background: #8ecae6; }
+.yt-pill--t1 { background: #ffb703; }
+.yt-pill--t2 { background: #b5e48c; }
+.yt-pill--t3 { background: #f4a3b8; }
+.yt-pill--t4 { background: #c3b1e1; }
+.yt-pill--t5 { background: #9ee6cf; }
+
+.yt-pill--on {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+/* ---- Channel cards: one grid for browse results and follows --------------- */
+.yt-channels {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+  gap: 0.85rem;
+}
+
+.yt-chan {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  background: var(--card-bg);
+  min-width: 0;
+}
+
+.yt-chan__art {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.yt-chan__thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.yt-chan__initial {
+  font-size: 1.9rem;
+  font-weight: 600;
+  opacity: 0.55;
+}
+
+.yt-chan__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.yt-chan__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yt-chan__text .yt__hint {
+  margin: 0;
+}
+
+.yt-chan .yt__btn {
+  align-self: flex-start;
+}
+
+.yt-chan__on {
+  color: #7fd18b;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* The next-page press, under the grid it grows. */
+.yt__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.35rem 0 0;
+}
+
+.yt__more .yt__hint {
+  margin: 0;
+}
+
+/* A followed channel: the seller's avatar, what this box holds of it, and the
+   one press that opens the newest upload. */
+.yt__follow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  background: var(--card-bg);
+  min-width: 0;
+}
+
+.yt-follow-art {
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.yt__follow-thumb {
+  width: 5rem;
+  height: 5rem;
+  border-radius: 50%;
+  object-fit: cover;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.yt-follow-initial {
+  font-size: 2.2rem;
+  font-weight: 600;
+  opacity: 0.55;
+}
+
+.yt-follow-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.yt-follow-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yt-follow-body .yt__hint {
+  margin: 0;
+}
+
+.yt__follow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-top: 0.15rem;
+}
+
+/* The badge is the whole point of the list: how many uploads arrived since this
+   person last looked. Dim while there is nothing new, amber when there is. */
+.yt__badge {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  font-size: 0.78rem;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.yt__badge--new {
+  border-color: #f5b942;
+  color: #f5b942;
+  opacity: 1;
+  font-weight: 600;
+}
+
+.yt__candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0;
+}
+
+/* The one sentence a box with no key sees on the search half. */
+.yt__key-hint {
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  background: var(--card-bg);
+  font-size: 0.9rem;
+  max-width: 78ch;
+}
+
+@media (max-width: 480px) {
+  .yt-pill,
+  .yt-tab {
+    min-height: 2.75rem;
+  }
+
+  .yt-channels {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  }
+}
+
+/* One followed channel's episode list. Rows rather than a card grid on
+   purpose: an episode carries a summary, topics and its sections, and a tile
+   wide enough for all of that is a column, not a tile. */
+.yt-ep {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.yt-ep__row {
+  display: flex;
+  gap: 0.9rem;
+  align-items: flex-start;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.yt-ep__row:first-child {
+  border-top: 0;
+}
+
+.yt-ep__play {
+  flex: 0 0 auto;
+  width: 12rem;
+  max-width: 32vw;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  cursor: pointer;
+}
+
+.yt-ep__play img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.yt-ep__blank {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  opacity: 0.6;
+}
+
+.yt-ep__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.yt-ep__title {
+  font-size: 1rem;
+}
+
+.yt-ep__summary {
+  margin: 0;
+  max-width: 82ch;
+  line-height: 1.45;
+}
+
+.yt-ep__topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.yt-ep__topic {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font-size: 0.85rem;
+}
+
+.yt-ep__segments {
+  list-style: none;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  max-width: 82ch;
+}
+
+.yt-ep__segments .yt__link-btn {
+  text-align: left;
+  font-size: 0.9rem;
+}
+
+.yt-ep__stamp {
+  display: inline-block;
+  min-width: 3.2rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.yt-ep__analyse {
+  align-self: flex-start;
+}
+
+@media (max-width: 640px) {
+  .yt-ep__row {
+    flex-direction: column;
+  }
+
+  .yt-ep__play {
+    width: 100%;
+    max-width: none;
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "activities": [
+    {
+      "id": "boxing-basic-guard",
+      "discipline": "boxing",
+      "title": "Basic Guard",
+      "description": "Hands high, elbows in, balanced stance.",
+      "file": "/assets/pose-coach/boxing/basic-guard.json"
+    },
+    {
+      "id": "dance-open-line",
+      "discipline": "dance",
+      "title": "Open Line",
+      "description": "Extended arms and clean shoulder line.",
+      "file": "/assets/pose-coach/dance/open-line.json"
+    },
+    {
+      "id": "yoga-mountain-pose",
+      "discipline": "yoga",
+      "title": "Mountain Pose",
+      "description": "Stacked posture with neutral alignment.",
+      "file": "/assets/pose-coach/yoga/mountain-pose.json"
+    }
+  ]
+}

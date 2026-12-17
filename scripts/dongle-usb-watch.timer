@@ -1,0 +1,19 @@
+# Keeps the RTL-SDR USB-event ledger current without a session.
+#
+# The kernel's problems with this stick happen at boot and under load, and the
+# only place they are written is the kernel log — this boot's ring buffer, or
+# the journal when one is kept. A 5-minute tick is often enough that the ring
+# buffer never rolls over the interesting lines, and the recorder is idempotent
+# (it appends only what the state file has not consumed), so a tick where
+# nothing happened writes nothing but the offset.
+
+[Unit]
+Description=Record new RTL-SDR USB link events every few minutes
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

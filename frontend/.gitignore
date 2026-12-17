@@ -1,0 +1,81 @@
+# See https://docs.github.com/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
+
+# Compiled output
+/dist
+/tmp
+/out-tsc
+/bazel-out
+
+# Playwright
+/# Exploratory crawl output: a snapshot of one box at one moment, not source.
+explore-out/
+
+playwright-report/test-results
+/blob-report
+/playwright/.cache
+/e2e-coverage
+/tmp-plays
+/tmp-plays-reports
+/playwright-results.json
+# The gate's record of the BOX it measures (scripts/deploy-headless.sh writes it):
+# a path on another machine, not source.
+/e2e-remote.json
+
+# Node
+/node_modules
+/npm-debug.log
+yarn-error.log
+# Bundled Node runtime and exported report output left in the workspace
+/node/
+/1/
+
+# IDEs and editors
+.idea/
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+
+# Visual Studio Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.history/*
+
+# Miscellaneous
+/.angular/cache
+.sass-cache/
+/connect.lock
+/coverage
+/libpeerconnection.log
+testem.log
+/typings
+__screenshots__/
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Credentials & secrets
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.env
+.env
+
+# Runtime & media output
+*.log
+logs/
+recordings/
+podcasts/
+*.db
+*.db.bak.*
+
+# Staged desktop installer (scripts/build-desktop-deb.sh at the repo root)
+/public/downloads/

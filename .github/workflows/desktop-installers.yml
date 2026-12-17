@@ -112,6 +112,11 @@ jobs:
         with:
           node-version: 22
 
+      # Keep the version embedded in every installer aligned with the tag
+      # checked by the release job (0.2.<commit count>).
+      - name: Stamp app version for this commit
+        run: ./scripts/sync-app-version.sh
+
       # Reads the tree only: no install needed, so it fails in a second rather
       # than after `npm ci` on all five legs.
       - name: Guard — all relative imports resolve in the checkout

@@ -2617,7 +2617,14 @@ describe('AboutComponent desktop features', () => {
   // A show cut every night is a hundred rows of one name, and a newest-first
   // list cannot say "every night": the bars and the run in the sentence can.
   it('draws the repair record per day and names a run of nights', async () => {
-    const now = Date.now();
+    // Local noon on each day, so a test running near midnight still lands the
+    // entries on the calendar days it names.
+    const noon = (offsetDays: number): number => {
+      const date = new Date();
+      date.setDate(date.getDate() + offsetDays);
+      date.setHours(12, 0, 0, 0);
+      return date.getTime();
+    };
     const entry = (title: string, file: string, atMs: number) => ({
       atMs,
       title,
@@ -2628,10 +2635,10 @@ describe('AboutComponent desktop features', () => {
     });
     const { component, fixture } = await makeComponent({
       recoveryRepairLog: vi.fn().mockResolvedValue([
-        entry('Bull', '/rec/Bull-today.mp4', now - 3 * 3_600_000),
-        entry('Bull', '/rec/Bull-1d.mp4', now - 27 * 3_600_000),
-        entry('Bull', '/rec/Bull-2d.mp4', now - 51 * 3_600_000),
-        entry('NCIS', '/rec/NCIS-20d.mp4', now - 20 * 86_400_000),
+        entry('Bull', '/rec/Bull-today.mp4', noon(0)),
+        entry('Bull', '/rec/Bull-1d.mp4', noon(-1)),
+        entry('Bull', '/rec/Bull-2d.mp4', noon(-2)),
+        entry('NCIS', '/rec/NCIS-20d.mp4', noon(-20)),
       ]),
     });
     await component.loadDesktopFeatures();

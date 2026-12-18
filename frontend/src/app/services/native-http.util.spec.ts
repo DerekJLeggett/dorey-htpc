@@ -84,7 +84,7 @@ describe('native-http.util URL resolution', () => {
 
   describe('normalizeServerUrl', () => {
     it('trims to a bare origin and lowercases the host (userinfo is dropped, as URL.host does)', () => {
-      expect(normalizeServerUrl('  HTTP://Minime/client-api/  ')).toBe('http://media-box');
+      expect(normalizeServerUrl('  HTTP://Minime/client-api/  ')).toBe('http://minime');
       expect(normalizeServerUrl('http://box.lan/api')).toBe('http://box.lan');
       // URL.host deliberately strips userinfo; credentials in a server URL
       // are not supported and must not silently become the anchor.
@@ -111,7 +111,7 @@ describe('native-http.util URL resolution', () => {
 
     it('strips the api suffix case-insensitively and keeps ports other than 8080', () => {
       expect(serverUrlFromStoredClientUrl('http://Minime:8443/CLIENT-API')).toBe(
-        'http://media-box:8443',
+        'http://minime:8443',
       );
     });
 

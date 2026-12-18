@@ -689,7 +689,14 @@ describe('HomeComponent dashboard', () => {
   // dashboard says the SHAPE and links to the record, and a week with nothing is
   // silence rather than a zero nobody can act on.
   it('says when the recovery pass repaired a run of nights, and links to the record', async () => {
-    const now = Date.now();
+    // Local noon on each day, so a test running near midnight still lands the
+    // entries on the calendar days it names.
+    const noon = (offsetDays: number): number => {
+      const date = new Date();
+      date.setDate(date.getDate() + offsetDays);
+      date.setHours(12, 0, 0, 0);
+      return date.getTime();
+    };
     const entry = (title: string, file: string, atMs: number) => ({
       atMs,
       title,
@@ -699,10 +706,10 @@ describe('HomeComponent dashboard', () => {
     });
     mockShell({
       recovery_repair_log: [
-        entry('Bull', '/rec/a.mp4', now - 3_600_000),
-        entry('Bull', '/rec/b.mp4', now - 27 * 3_600_000),
-        entry('NCIS', '/rec/c.mp4', now - 51 * 3_600_000),
-        entry('NCIS', '/rec/d.mp4', now - 20 * 86_400_000),
+        entry('Bull', '/rec/a.mp4', noon(0)),
+        entry('Bull', '/rec/b.mp4', noon(-1)),
+        entry('NCIS', '/rec/c.mp4', noon(-2)),
+        entry('NCIS', '/rec/d.mp4', noon(-20)),
       ],
     });
     create();

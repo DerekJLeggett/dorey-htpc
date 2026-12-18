@@ -80,7 +80,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY3RkMwRTVGQzQxNjg3QTQKUldTa2h4YkVYdzc4Wi9weHdTZmlWYWRYLzh0OWkrZmhBclVnMFFHUU9pVFI1ODUxTlpJM1NpTnkK",
       "endpoints": [
-        "https://thedorey.com/downloads/latest.json"
+        "https://github.com/DerekJLeggett/dorey-htpc/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

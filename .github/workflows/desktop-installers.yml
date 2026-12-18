@@ -13,9 +13,8 @@
 # A v* tag additionally PUBLISHES a GitHub Release (job `release`) with the
 # installers attached, so releases are downloadable without the Actions tab:
 # Windows setup.exe/.msi, Debian amd64 + arm64 .deb, rpm/AppImage, macOS.
-# The in-app auto-updater still reads https://thedorey.com/downloads/latest.json
-# (deploy-frontend.yml) — a GitHub Release is the human-facing channel, not the
-# updater feed.
+# The in-app auto-updater reads the latest.json asset from the latest GitHub
+# Release: https://github.com/DerekJLeggett/dorey-htpc/releases/latest/download/latest.json.
 #
 # Note: ubuntu-*-arm runners are free on public repos; on private repos they
 # consume paid minutes (the job is marked continue-on-error so a runner
@@ -269,6 +268,10 @@ jobs:
             echo "::error::no installer artifacts were produced — refusing to publish an empty release"
             exit 1
           fi
+
+      - name: Generate updater manifest (latest.json)
+        shell: bash
+        run: node scripts/release-update-manifest.mjs "$GITHUB_REF_NAME" release
 
       - name: Publish GitHub Release
         shell: bash

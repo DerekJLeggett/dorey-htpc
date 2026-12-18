@@ -22,7 +22,7 @@ function messageOf(error: unknown): string {
 
 /**
  * Auto-update for the Tauri desktop shell, backed by tauri-plugin-updater and
- * the signed manifest at https://thedorey.com/downloads/latest.json.
+ * the manifest at https://github.com/DerekJLeggett/dorey-htpc/releases/latest/download/latest.json.
  *
  * Windows: the update is a signed NSIS installer swap — `install()` downloads
  * it and the installer applies itself (passive progress UI; the app exits

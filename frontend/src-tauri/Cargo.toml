@@ -152,10 +152,9 @@ tauri-plugin-process = "2.3.1"
 # reuses the rustls stack tauri-plugin-http already compiles.
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip"] }
 
-# Native DVB tuning (kernel ioctls) — Linux only (see native_tuner.rs).
-# cargo resolves target cfgs itself, so this cannot use the tauri-build
-# `mobile` alias; harmless to link on Android shells.
-[target.'cfg(target_os = "linux")'.dependencies]
+# libc is used by the Linux DVB tuner (native_tuner.rs) and by the Unix
+# background-priority helper in media.rs (setpriority), so macOS needs it too.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [profile.release]

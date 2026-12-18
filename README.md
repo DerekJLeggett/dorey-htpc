@@ -129,3 +129,6 @@ files or personal data.
 
 Includes the Kenney Car Kit (CC0). Uses OpenStreetMap, Mapillary, Radio-Browser,
 OpenFreeMap and public IPTV catalogs under their own terms.
+
+<img width="1885" height="769" alt="image" src="https://github.com/user-attachments/assets/f00a37e7-ccac-4db5-be30-f10e7c0fc06d" />
+

@@ -27,6 +27,17 @@ function loadFragment(hls: Hls, url: string): string | null {
   return instance.url;
 }
 
+/** Drive the installed pLoader with a playlist URL, return the rewritten URL. */
+function loadPlaylist(hls: Hls, url: string): string | null {
+  const loader = hls.config.pLoader as unknown as
+    | { new (config: Hls['config']): { load(c: { url: string }): void } }
+    | undefined;
+  if (!loader) { return null; }
+  const instance = { url };
+  new loader(hls.config).load(instance);
+  return instance.url;
+}
+
 describe('anchorHlsFragments', () => {
   it('detects the encoded asset playlist shapes (asset://, asset.localhost, /__lan/asset/)', () => {
     expect(isEncodedAssetPlaylist('asset://localhost/%2Fhome%2Fderek%2Flive%2Ff31%2Findex.m3u8')).toBe(true);
@@ -90,6 +101,7 @@ describe('anchorHlsFragments', () => {
   });
 
   it('re-anchors fragments on the LAN, where playlist AND fragment URLs are relative', () => {
+
     const hls = new Hls();
     // Real LAN shape: hls.js resolves "seg000.ts" against the relative
     // encoded playlist and hands the loader a root-relative path —
@@ -117,6 +129,49 @@ describe('anchorHlsFragments', () => {
     // name-only rewrite would break subdirectory segment layouts.
     anchorHlsFragments(hls, 'https://cdn.example/live.m3u8');
     expect(hls.config.fLoader).toBeUndefined();
+    expect(hls.config.pLoader).toBeUndefined();
+    hls.destroy();
+  });
+
+  it('re-anchors adaptive master variant playlists onto the encoded dir', () => {
+    const hls = new Hls();
+    const playlist =
+      'asset://localhost/%2Fhome%2Fderek%2F.local%2Fshare%2Fthedorey%2Flive%2Ftv%2Fmaster.m3u8';
+    anchorHlsFragments(hls, playlist);
+    // The initial manifest URL is already anchored — idempotent.
+    expect(loadPlaylist(hls, playlist)).toBe(playlist);
+    // hls.js resolved the bare variant name against the encoded master URL
+    // and dropped the directory; the loader puts it back.
+    expect(loadPlaylist(hls, 'asset://localhost/mid.m3u8')).toBe(
+      'asset://localhost/%2Fhome%2Fderek%2F.local%2Fshare%2Fthedorey%2Flive%2Ftv%2F' +
+      encodeURIComponent('mid.m3u8'),
+    );
+    // A cache-buster query stays a query, not part of the encoded filename.
+    expect(loadPlaylist(hls, 'asset://localhost/lo.m3u8?cb=123')).toBe(
+      'asset://localhost/%2Fhome%2Fderek%2F.local%2Fshare%2Fthedorey%2Flive%2Ftv%2F' +
+      encodeURIComponent('lo.m3u8') + '?cb=123',
+    );
+    hls.destroy();
+  });
+
+  it('re-anchors LAN master variants, including server-anchored ones', () => {
+    const hls = new Hls();
+    const playlist =
+      'http://media-box:8780/__lan/asset/%2Fhome%2Fderek%2Flive%2Ftv%2Fmaster.m3u8';
+    anchorHlsFragments(hls, playlist);
+    // Relative resolution on the LAN collapses to the gateway root.
+    expect(loadPlaylist(hls, 'http://media-box:8780/mid.m3u8')).toBe(
+      'http://media-box:8780/__lan/asset/%2Fhome%2Fderek%2Flive%2Ftv%2F' +
+      encodeURIComponent('mid.m3u8'),
+    );
+    // Native-HLS clients get server-anchored children with %2E/%2D escapes;
+    // anchoring must decode once and not double-escape.
+    expect(
+      loadPlaylist(
+        hls,
+        'http://media-box:8780/__lan/asset/%2Fhome%2Fderek%2Flive%2Ftv%2Fmid%2Em3u8',
+      ),
+    ).toBe('http://media-box:8780/__lan/asset/%2Fhome%2Fderek%2Flive%2Ftv%2Fmid.m3u8');
     hls.destroy();
   });
 

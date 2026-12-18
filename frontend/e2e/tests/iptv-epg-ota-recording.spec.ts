@@ -142,14 +142,58 @@ const INIT_SHELL_STUB = `
             },
           ]);
         case 'favorites_list':
-          return Promise.resolve([
-            {
-              kind: 'iptv',
-              station_id: ${JSON.stringify(BROADCAST_CHANNEL.stationId)},
-              name: ${JSON.stringify(BROADCAST_CHANNEL.channelName)},
-              added_at_ms: 1_700_000_000_000,
-            },
-          ]);
+          return Promise.resolve(args.kind === 'broadcast'
+            ? [{
+                kind: 'broadcast',
+                station_id: ${JSON.stringify(BROADCAST_CHANNEL.stationId)},
+                name: ${JSON.stringify(BROADCAST_CHANNEL.channelName)},
+                added_at_ms: 1_700_000_000_000,
+              }]
+            : []);
+        case 'sd_epg_status':
+          return Promise.resolve({
+            available: true,
+            dbPath: '/tmp/SchedulesDirect.DB',
+            lineups: [{ lineup: 'USA-OTA-85345', name: 'Local OTA', transport: 'Antenna', channelCount: 1 }],
+            stations: 1,
+            lastDay: new Date().toISOString().slice(0, 10),
+            lastDownloaded: new Date().toISOString(),
+            ageDays: 0,
+            error: null,
+          });
+        case 'sd_epg_stations':
+          return Promise.resolve([{
+            stationId: ${JSON.stringify(BROADCAST_CHANNEL.stationId)},
+            callsign: 'KAET',
+            displayName: 'KAET (KAET-DT3)',
+            affiliate: ${JSON.stringify(BROADCAST_CHANNEL.channelName)},
+            logoUrl: null,
+            channum: '8.3',
+            atscMajor: 8,
+            atscMinor: 3,
+            uhfVhf: 8,
+            ota: true,
+            scheduleRows: 1,
+          }]);
+        case 'sd_epg_fetch':
+          return Promise.resolve({
+            lineup: 'USA-OTA-85345',
+            nowUtcSeconds: Math.floor(Date.now() / 1000),
+            channels: [{
+              vchannel: '8.3',
+              shortName: 'KAET',
+              stationId: ${JSON.stringify(BROADCAST_CHANNEL.stationId)},
+              displayName: 'KAET (KAET-DT3)',
+              events: [{
+                title: ${JSON.stringify(BROADCAST_CHANNEL.epg[0].title)},
+                description: 'Airing now.',
+                rating: null,
+                startOffsetSeconds: -60,
+                endOffsetSeconds: 1800,
+                programId: 'EP42',
+              }],
+            }],
+          });
         // Stateful in-memory dvr store: pins the schedule-through-the-Tauri-
         // app contract (schedule → list reflects the row, status flips are
         // visible). Same shapes as the Rust commands.
@@ -361,6 +405,8 @@ async function openGuideWithShow(page: import('@playwright/test').Page): Promise
 
 test.describe('EPG-scheduled OTA recording (native DVR path)', () => {
   test.beforeEach(async ({ page }) => {
+    // The DVR guide flow drives the desktop grid's show-details button.
+    test.skip((page.viewportSize()?.width ?? 0) <= 1024, 'Desktop guide grid only');
     await mockApiDefaults(page);
     // Broadcast rows come ONLY from /broadcast-channels/mapped-epg (answered
     // by the shell stub above). Mocking the plain epg-timeline endpoint too
@@ -487,7 +533,16 @@ test.describe('EPG-scheduled OTA recording (native DVR path)', () => {
     const calls = await shellCalls(page);
     const stop = calls.find((c) => c.cmd === 'dvr_schedule_stop_capture');
     expect(stop).toBeTruthy();
-    expect(stop.args.id).toBe(`${BROADCAST_CHANNEL.stationId}:42:${now - 60 * 1000}`);
+    // SD guide rows carry no numeric program id, so the row id is built from
+    // the synthetic airing (program 0) and its start stamp; compare it with
+    // the stored row rather than a fixed fixture timestamp.
+    const rows = await page.evaluate(() =>
+      (window as unknown as { __shellStub: { listSchedules: () => Array<Record<string, unknown>> } })
+        .__shellStub.listSchedules(),
+    );
+    const scheduled = rows.find((r) => r.show_title === BROADCAST_CHANNEL.epg[0].title);
+    expect(scheduled).toBeTruthy();
+    expect(stop.args.id).toBe(scheduled!.id);
 
     // The capture watcher finalizes the row (completed with the partial
     // file) — the stub's stop handler mirrors media.rs; the modal must

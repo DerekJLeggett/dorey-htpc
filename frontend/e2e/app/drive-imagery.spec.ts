@@ -140,6 +140,11 @@ test('holds the lit windows and no aerial ground at night, and asks for the grou
     }
     return last;
   };
+  // Wait for the first tile before the quiet window starts. The map can take a
+  // few seconds to ask on a loaded box, and a quiet timer that begins
+  // immediately reports 0 for a page that was about to fetch (2026-12-18:
+  // failed in the parallel suite, passed alone on the same build).
+  await expect.poll(() => esri.length, { timeout: 30_000 }).toBeGreaterThan(0);
   const dayTiles = await settleTiles(5000);
   expect(dayTiles, 'a day page never asked for the aerial ground').toBeGreaterThan(0);
 

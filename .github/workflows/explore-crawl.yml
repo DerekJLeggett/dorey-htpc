@@ -31,6 +31,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: explore-crawl
@@ -122,6 +123,15 @@ jobs:
             echo "Trend rows: \`$OUT/trend.csv\` (artifact \`explore-crawl\`)."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # One issue per NEW regression, deduped by the marker in the issue body;
+      # the dashboard summarises every nightly report in one file. A run with
+      # no token only writes the dashboard (dry run).
+      - name: File one issue per new regression and refresh the dashboard
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/regression-issues.mjs
+
       - name: Upload the snapshot
         if: always()
         uses: actions/upload-artifact@v4
@@ -131,4 +141,5 @@ jobs:
             frontend/explore-out/127.0.0.1/regressions.md
             frontend/explore-out/127.0.0.1/trend.csv
             frontend/explore-out/127.0.0.1/index.json
+            frontend/explore-out/dashboard.md
           if-no-files-found: warn

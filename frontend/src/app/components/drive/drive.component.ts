@@ -36,7 +36,7 @@ import {
 } from '../../services/controls.util';
 import { DRIVE_BACKEND, provideDriveBackend } from '../../services/drive-backend';
 import type { DriveBackend } from '../../services/drive-backend';
-import { DriveRecorder, MAX_RECORDING_MS, recordingClock } from '../../services/drive-recording';
+import { DriveRecorder, MAX_RECORDING_MS, RECORD_FPS, recordingClock } from '../../services/drive-recording';
 import { GamepadService } from '../../services/gamepad.service';
 import {
   MultiplayerService,
@@ -1524,6 +1524,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   /** Whether this browser can record the canvas at all. */
   readonly canRecord = typeof MediaRecorder !== 'undefined';
   private recordTimer: ReturnType<typeof setInterval> | null = null;
+  /** Keeps the map painting while a recording runs (see toggleRecording). */
+  private recordPaintRaf = 0;
   /**
    * The round whose map this page has already offered the room.
    *
@@ -3983,6 +3985,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     }
     this.recording.set(true);
     this.recordClock.set('0:00');
+    this.keepMapPaintingForRecording();
     this.recordTimer = setInterval(() => {
       const elapsed = this.recorder.elapsedMs();
       this.recordClock.set(recordingClock(elapsed));
@@ -3990,6 +3993,37 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         this.toggleRecording();
       }
     }, 500);
+  }
+
+  /**
+   * Keep the map painting while a recording runs.
+   *
+   * canvas.captureStream() only emits frames when its canvas paints, and a
+   * parked car leaves the street still — the clip then ended early (measured
+   * 2026-12-18: a 6 s idle take saved as 4.6 s, a fully static canvas as
+   * 0.03 s; an isolated static WebGL canvas saved 0 s without repaints and
+   * 3.97 s for a 4 s take with them). Repainting at the recorder's own frame
+   * rate keeps frames flowing for the whole take without rendering faster
+   * than the video needs. The loop stops with the record clock.
+   */
+  private keepMapPaintingForRecording(): void {
+    if (this.recordPaintRaf) {
+      return;
+    }
+    const frameMs = 1000 / RECORD_FPS;
+    let lastPaint = 0;
+    const paint = (now: number) => {
+      if (!this.recording()) {
+        this.recordPaintRaf = 0;
+        return;
+      }
+      if (now - lastPaint >= frameMs) {
+        lastPaint = now;
+        this.cityMap?.triggerRepaint();
+      }
+      this.recordPaintRaf = requestAnimationFrame(paint);
+    };
+    this.recordPaintRaf = requestAnimationFrame(paint);
   }
 
   /**
@@ -4019,6 +4053,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (this.recordTimer) {
       clearInterval(this.recordTimer);
       this.recordTimer = null;
+    }
+    if (this.recordPaintRaf) {
+      cancelAnimationFrame(this.recordPaintRaf);
+      this.recordPaintRaf = 0;
     }
     this.recording.set(false);
     this.recordClock.set('0:00');

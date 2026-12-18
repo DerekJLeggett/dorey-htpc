@@ -172,7 +172,10 @@ test.describe('Podcast playback topics', () => {
     await expect(chips.nth(1)).toContainText('12:34 Interview: Ada Lovelace');
     await expect(chips.nth(1)).toHaveAttribute('title', 'Play from 12:34');
 
-    await chips.nth(1).click();
+    // Activate with the keyboard: the chip sits near the bottom of the card,
+    // where the fixed kiosk bar can cover a pointer click.
+    await chips.nth(1).focus();
+    await page.keyboard.press('Enter');
 
     // The episode starts and the timeline shows the same markers as a rail.
     await expect(page.locator('.mini-player')).toBeVisible();

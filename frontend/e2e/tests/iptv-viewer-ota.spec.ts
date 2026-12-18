@@ -229,12 +229,23 @@ test.describe('IPTV viewer OTA routing for legacy station mappings', () => {
     return button.or(cell);
   }
 
+  async function clickChannel(page: import('@playwright/test').Page): Promise<void> {
+    const cell = page.getByRole('cell', { name: `Channel ${BROADCAST_CHANNEL.channelName}` });
+    // The cell centre holds the channel-info button; click near the edge to
+    // hit the channel cell itself (which plays the channel).
+    if (await cell.count()) {
+      await cell.first().click({ position: { x: 6, y: 6 } });
+    } else {
+      await channelTrigger(page).first().click();
+    }
+  }
+
   test('legacy jar atsc URL plays through the native tuner, not IPTV streaming', async ({ page }) => {
     await page.goto('/iptv');
 
     // The mapped broadcast station renders in the guide.
     await expect(channelTrigger(page).first()).toBeVisible();
-    await channelTrigger(page).first().click();
+    await clickChannel(page);
 
     // The player opens and the shell's tuner pipeline was engaged…
     await expect(page.locator('.iptv-modal-overlay')).toBeVisible();
@@ -268,7 +279,7 @@ test.describe('IPTV viewer OTA routing for legacy station mappings', () => {
   test('no request reaches the dead jar streaming endpoint in any path', async ({ page }) => {
     await page.goto('/iptv');
     await expect(channelTrigger(page).first()).toBeVisible();
-    await channelTrigger(page).first().click();
+    await clickChannel(page);
 
     await expect(page.locator('.iptv-modal-overlay')).toBeVisible();
     await expect

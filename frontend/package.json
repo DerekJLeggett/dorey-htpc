@@ -22,6 +22,8 @@
     "e2e:a11y": "playwright test --config=playwright.a11y.config.ts --project=chromium --project=firefox --project=webkit",
     "e2e:a11y:mobile": "playwright test --config=playwright.a11y.config.ts --project 'Mobile Chrome' --project 'Mobile Safari'",
     "e2e:a11y:all": "npm run e2e:a11y && npm run e2e:a11y:mobile",
+    "e2e:security": "playwright test --config=playwright.security.config.ts",
+    "promo:video": "node scripts/make-promo-video.mjs",
     "e2e:routes": "playwright test --config=playwright.routes.config.ts",
     "e2e:app": "playwright test --config=playwright.app.config.ts",
     "e2e:lineup": "playwright test --config=playwright.lineup.config.ts",

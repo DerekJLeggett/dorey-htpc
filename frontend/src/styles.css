@@ -245,6 +245,12 @@ a:hover {
 	opacity: 0.95;
 }
 
+/* Bootstrap paints inline code pink, which fell to 4.2:1 on the light pages.
+   Inherit the note's own colour so the code snippets clear WCAG AA. */
+.shellless-note code {
+	color: inherit;
+}
+
 /* A phone's search fields were 38-39px tall under Bootstrap's defaults, i.e.
    a thumb target below the 44px floor the rest of the page keeps. Not every
    field is Bootstrap's, though: measured at 320px on the live box, the podcast

@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures/test';
-import { mockApiDefaults, mockJson, PUBLIC_API } from '../fixtures/mock-api';
+import { mockApiDefaults } from '../fixtures/mock-api';
 
 const FAKE_FEED = {
   id: 7,
@@ -20,12 +20,64 @@ const SAMPLE_RSS = `<?xml version="1.0" encoding="UTF-8"?>
   </item>
 </channel></rss>`;
 
+const INIT_SHELL_STUB = `
+  (() => {
+    window.__feedFetchBlocked = false;
+    const xml = ${JSON.stringify(SAMPLE_RSS)};
+    let rid = 1;
+    const pending = new Map();
+    const bodyReads = new Map();
+    const invoke = (cmd, args = {}) => {
+      switch (cmd) {
+        case 'rss_catalog_feeds':
+          return Promise.resolve(${JSON.stringify([FAKE_FEED])});
+        case 'rss_catalog_categories':
+          return Promise.resolve([]);
+        case 'plugin:http|fetch': {
+          const id = rid++;
+          pending.set(id, { blocked: !!window.__feedFetchBlocked });
+          return Promise.resolve(id);
+        }
+        case 'plugin:http|fetch_send': {
+          const rec = pending.get(args.rid) || { blocked: true };
+          const bodyRid = rid++;
+          pending.set(bodyRid, rec);
+          return Promise.resolve({
+            status: rec.blocked ? 500 : 200,
+            statusText: rec.blocked ? 'ERROR' : 'OK',
+            url: ${JSON.stringify(FAKE_FEED.feedUrl)},
+            headers: [['content-type', 'application/xml']],
+            rid: bodyRid,
+          });
+        }
+        case 'plugin:http|fetch_read_body': {
+          const reads = (bodyReads.get(args.rid) ?? 0) + 1;
+          bodyReads.set(args.rid, reads);
+          if (reads === 1) {
+            const bytes = new TextEncoder().encode(xml);
+            const out = new Uint8Array(bytes.length + 1);
+            out.set(bytes, 0);
+            return Promise.resolve(out);
+          }
+          return Promise.resolve(new Uint8Array([1]));
+        }
+        case 'plugin:http|fetch_cancel':
+        case 'plugin:http|fetch_cancel_body':
+          return Promise.resolve();
+        default:
+          return Promise.resolve(null);
+      }
+    };
+    window.__TAURI_INTERNALS__ = { invoke, transformCallback: (cb) => cb };
+  })();
+`;
+
 test.describe('Feed browser view-articles routing', () => {
   test.beforeEach(async ({ page }) => {
     await mockApiDefaults(page);
-    await mockJson(page, `${PUBLIC_API}/feeds**`, {
-      feeds: [FAKE_FEED], currentPage: 0, totalItems: 1, totalPages: 1,
-    });
+    // The discovery catalog ships in the shell now; stub its IPC call so the
+    // Browse view has the fixture feed.
+    await page.addInitScript(INIT_SHELL_STUB);
   });
 
   test('subscriptions-first: the reader is the default view', async ({ page }) => {
@@ -37,18 +89,8 @@ test.describe('Feed browser view-articles routing', () => {
   });
 
   test('direct fetch with CORS: view renders the parsed articles in a new tab', async ({ page }) => {
-    // The app fetches the feed directly from its own origin (feed hosts send
-    // permissive CORS; the /api/rss-proxy path was retired) and renders the
+    // The shell's HTTP bridge returns the feed body, and the app renders the
     // parsed articles in a new tab.
-    await page.context().route(FAKE_FEED.feedUrl, (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/xml',
-        headers: { 'access-control-allow-origin': '*' },
-        body: SAMPLE_RSS,
-      }),
-    );
-
     await page.goto('/feeds');
     // Subscriptions-first: the discovery catalog lives behind Browse.
     await page.getByRole('button', { name: /Browse & Subscribe/i }).click();
@@ -62,19 +104,18 @@ test.describe('Feed browser view-articles routing', () => {
   });
 
   test('direct fetch blocked: the new tab navigates to the raw feed URL', async ({ page }) => {
-    // Cross-origin fetch fails (no CORS from the feed host): the already
-    // opened tab falls back to the raw feed URL — a feed-reader extension
-    // formats it; otherwise the browser shows the raw XML. Stub that URL so
-    // the outcome is deterministic: abort the in-page fetch request but serve
-    // the fallback document navigation, then assert the popup landed on it.
-    await page.context().route(FAKE_FEED.feedUrl, (route) => {
-      if (route.request().resourceType() === 'fetch' || route.request().resourceType() === 'xhr') {
-        return route.abort('connectionrefused');
-      }
-      return route.fulfill({ status: 200, contentType: 'application/xml', body: SAMPLE_RSS });
-    });
+    // The feed fetch fails: the already opened tab falls back to the raw feed
+    // URL. Stub that URL so the outcome is deterministic: fail the in-page
+    // fetch but serve the fallback document navigation, then assert the popup
+    // landed on it.
+    await page.context().route(FAKE_FEED.feedUrl, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/xml', body: SAMPLE_RSS }),
+    );
 
     await page.goto('/feeds');
+    await page.evaluate(() => {
+      (window as unknown as { __feedFetchBlocked?: boolean }).__feedFetchBlocked = true;
+    });
     await page.getByRole('button', { name: /Browse & Subscribe/i }).click();
     const [popup] = await Promise.all([
       page.waitForEvent('popup'),

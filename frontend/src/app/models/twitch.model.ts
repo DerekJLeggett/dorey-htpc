@@ -167,7 +167,7 @@ export interface TwitchVideoPage {
  * is Twitch's own syntax for a video (a bare id is a channel name).
  */
 export function embedUrl(videoId: string, hostname: string): string {
-  const parent = (hostname || 'localhost').trim();
+  const parent = (hostname || '').trim() || 'localhost';
   return (
     `https://player.twitch.tv/?video=v${encodeURIComponent(videoId)}` +
     `&parent=${encodeURIComponent(parent)}&autoplay=true`
@@ -181,7 +181,7 @@ export function embedUrl(videoId: string, hostname: string): string {
  * The login, not the user id, is what Twitch's player takes.
  */
 export function embedChannelUrl(login: string, hostname: string): string {
-  const parent = (hostname || 'localhost').trim();
+  const parent = (hostname || '').trim() || 'localhost';
   const channel = (login || '').trim();
   return (
     `https://player.twitch.tv/?channel=${encodeURIComponent(channel)}` +

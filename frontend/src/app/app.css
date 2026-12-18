@@ -36,6 +36,14 @@
 	pointer-events: auto;
 }
 
+/* TV mode's fixed kiosk bar covers the bottom of the page. Reserve its
+   height in the scroller so the last row of controls stays reachable (and
+   scrollIntoView / keyboard focus stop above it). */
+:host(.tv-mode) .app-content {
+	padding-bottom: 5.5rem;
+	scroll-padding-bottom: 5.5rem;
+}
+
 /* app-root is a full-viewport flex wrapper; with the skip-link target making
    .app-content pointer-transparent, app-root's own background must not sit
    between the user and the page either. Same transparency, children active.
@@ -616,6 +624,10 @@
 	right: 0.6rem;
 	z-index: 12041;
 	min-width: 16rem;
+	/* TV mode's 44px hit targets make the full menu taller than a 720px
+	   viewport; scroll it so the last switches stay reachable. */
+	max-height: calc(100vh - var(--app-header-height, 3.5rem) - 0.6rem);
+	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
 	gap: 0.15rem;
@@ -892,6 +904,9 @@
 
 .no-shell code {
 	font-size: 0.92em;
+	/* Bootstrap paints code pink (#d63384), which is 4.23:1 on this amber
+	   background. Inherit the notice colour so it clears WCAG AA. */
+	color: inherit;
 }
 
 /* The tuner or the SDR was here and is not any more. Red rather than amber: a

@@ -40,7 +40,14 @@ test.describe('IPTV viewer playback routing', () => {
 
     await page.goto('/iptv');
     await expect(channelTrigger(page).first()).toBeVisible();
-    await channelTrigger(page).first().click();
+    // Click the channel cell near its edge: the centre holds the channel-info
+    // button, which opens the encyclopedia card instead of playing.
+    const cell = page.getByRole('cell', { name: `Channel ${FAKE_CHANNEL.channelName}` });
+    if (await cell.count()) {
+      await cell.first().click({ position: { x: 6, y: 6 } });
+    } else {
+      await channelTrigger(page).first().click();
+    }
 
     // The in-page player opens for the channel's stream.
     await expect(page.locator('.iptv-modal-overlay')).toBeVisible();
@@ -60,7 +67,12 @@ test.describe('IPTV viewer playback routing', () => {
     page.on('popup', () => { popupOpened = true; });
 
     await expect(channelTrigger(page).first()).toBeVisible();
-    await channelTrigger(page).first().click();
+    const cell = page.getByRole('cell', { name: `Channel ${FAKE_CHANNEL.channelName}` });
+    if (await cell.count()) {
+      await cell.first().click({ position: { x: 6, y: 6 } });
+    } else {
+      await channelTrigger(page).first().click();
+    }
     // Give the reachability check + fallback logic time to run.
     await page.waitForTimeout(500);
 

@@ -104,7 +104,7 @@ describe('MusicLibraryComponent', () => {
     // First change detection runs ngOnInit (the page's own load); the tests
     // then await an explicit refresh so the assertions see settled state.
     fixture.detectChanges();
-    return { fixture, component: fixture.componentInstance, native, bridge };
+    return { fixture, component: fixture.componentInstance, native, bridge, info };
   }
 
   it('lists the library with artist, station and counts', async () => {
@@ -149,6 +149,21 @@ describe('MusicLibraryComponent', () => {
     await component.togglePlaylistMember(mix, b);
     const updated = component.playlists().find((p) => p.id === 'pl-1')!;
     expect(updated.trackIds).toEqual(expect.arrayContaining([a.id, b.id]));
+  });
+
+  it('shows artist artwork on the first render without opening the artist', async () => {
+    const { fixture, component, info } = setup([song()]);
+    await component.refresh();
+    // The warm pass runs in the background; let its lookup settle.
+    await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+
+    const group = component.groups()[0];
+    expect(info.lookup).toHaveBeenCalledWith('Under Pressure', 'Queen');
+    expect(component.artistArtwork(group)).toBe('https://artwork.test/queen.jpg');
+    const cover = (fixture.nativeElement as HTMLElement).querySelector('img.ml-artist-card__cover');
+    expect(cover).not.toBeNull();
+    expect(cover?.getAttribute('alt')).toContain('Queen');
   });
 
   it('files an album-less song under the album iTunes names', async () => {

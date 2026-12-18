@@ -33,6 +33,17 @@ function messageOf(error: unknown): string {
  */
 @Injectable({ providedIn: 'root' })
 export class AppUpdateService {
+  /** About's "check automatically" switch; on unless the user turns it off. */
+  static readonly AUTO_CHECK_KEY = 'thedorey.updates.autoCheck';
+
+  private static readAutoCheck(): boolean {
+    try {
+      return localStorage.getItem(AppUpdateService.AUTO_CHECK_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  }
+
   private readonly toasts = inject(CaptureToastService);
   private pending: PendingUpdate | null = null;
   private startupCheckArmed = false;
@@ -44,6 +55,23 @@ export class AppUpdateService {
   readonly state = signal<AppUpdateState>(
     this.updatesSupported ? { phase: 'idle' } : { phase: 'unsupported' },
   );
+
+  /** True when the delayed startup check is allowed (About toggle). */
+  readonly autoCheck = signal<boolean>(AppUpdateService.readAutoCheck());
+
+  /** Save the About toggle; turning it on runs a silent check now. */
+  setAutoCheck(on: boolean): void {
+    this.autoCheck.set(on);
+    try {
+      localStorage.setItem(AppUpdateService.AUTO_CHECK_KEY, on ? '1' : '0');
+    } catch {
+      // Private mode — the choice still holds for this session.
+    }
+    if (on && this.updatesSupported && !this.startupCheckArmed) {
+      this.startupCheckArmed = true;
+      void this.checkNow(true);
+    }
+  }
 
   /** True while a check or download is in flight (buttons disabled). */
   readonly busy = computed(() => {
@@ -59,7 +87,7 @@ export class AppUpdateService {
 
   /** One delayed, silent check after startup so launch stays untouched. */
   checkAtStartup(): void {
-    if (this.startupCheckArmed || !this.updatesSupported) return;
+    if (this.startupCheckArmed || !this.updatesSupported || !this.autoCheck()) return;
     this.startupCheckArmed = true;
     setTimeout(() => void this.checkNow(true), 12_000);
   }

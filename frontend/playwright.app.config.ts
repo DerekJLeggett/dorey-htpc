@@ -38,7 +38,7 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   // The gateway shares one app process (tuners, playback, store); keep local
   // parallelism modest so browser loads do not contend with playback.
-  workers: 2,
+  workers: Number(process.env.PW_WORKERS ?? 2),
   reporter: [
     ['list'],
     ['html', { open: 'never', outputFolder: 'playwright-report/app' }],
@@ -56,7 +56,7 @@ export default defineConfig({
     headless: process.env.THEDOREY_E2E_HEADED !== '1',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: process.env.PW_VIDEO ?? 'on',
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

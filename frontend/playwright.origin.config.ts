@@ -29,7 +29,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [['list']],
   timeout: 90_000,
-  use: { baseURL },
+  use: { baseURL, video: process.env.PW_VIDEO ?? 'on' },
   // A deployed origin is served by someone else: no webServer, and no local
   // build to mount.
   ...(remoteBase

@@ -29,12 +29,51 @@ import Hls, {
   type Loader,
   type LoaderCallbacks,
   type LoaderConfiguration,
+  type PlaylistLoaderContext,
 } from 'hls.js';
 
 /** Testable seam: constructor of the loader the anchored loader delegates to. */
 type FragmentLoaderCtor = new (
   config: HlsConfig,
 ) => Loader<FragmentLoaderContext>;
+
+/** Same seam for the playlist loader (manifest and variant playlists). */
+type PlaylistLoaderCtor = new (
+  config: HlsConfig,
+) => Loader<PlaylistLoaderContext>;
+
+/**
+ * Put a child name back into the encoded playlist directory. `name` may be a
+ * bare name, a root-relative path hls.js produced, or an already server-
+ * anchored URL (%2E/%2D escaped by the gateway rewrite); it is decoded once
+ * before re-encoding so a name is never double-escaped.
+ */
+function anchorChild(dir: string, url: string): string {
+  const encIdx = Math.max(url.lastIndexOf('%2F'), url.lastIndexOf('%5C'));
+  const plainCut = url.lastIndexOf('/') + 1;
+  const encCut = encIdx >= 0 ? encIdx + 3 : 0;
+  let name = url.slice(Math.max(plainCut, encCut));
+  if (name.includes('%')) {
+    try {
+      const decoded = decodeURIComponent(name);
+      if (decoded !== name) {
+        name = decoded;
+      }
+    } catch {
+      // Malformed escape (literal % in a filename) — encode as-is.
+    }
+  }
+  return dir + encodeURIComponent(name);
+}
+
+/** Playlist URLs keep their query/hash suffix (e.g. the cache-buster `?cb=`). */
+function anchorPlaylist(dir: string, url: string): string {
+  const cut = url.search(/[?#]/);
+  if (cut < 0) {
+    return anchorChild(dir, url);
+  }
+  return anchorChild(dir, url.slice(0, cut)) + url.slice(cut);
+}
 
 /**
  * True when the URL is the shell's asset protocol, in EITHER platform shape:
@@ -55,9 +94,10 @@ export function isEncodedAssetPlaylist(url: string): boolean {
 }
 
 /**
- * Install a fragment-anchoring loader on an hls.js instance. Only fragments
- * are rewritten; the (absolute) playlist itself and any subtitle/alt tracks
- * keep the instance's default loaders.
+ * Install anchoring loaders on an hls.js instance: fragments land in the
+ * playlist's directory, and variant playlists of an adaptive master
+ * (`master.m3u8` → `mid.m3u8`) land there too. The initial (absolute)
+ * playlist URL is idempotent: re-anchoring it returns the same URL.
  */
 export function anchorHlsFragments(
   hls: Hls,
@@ -104,33 +144,33 @@ export function anchorHlsFragments(
       // re-anchored (that would nest the directory), so extract the bare
       // name: everything after the last real slash OR the last encoded
       // separator (%2F, or %5C on Windows paths — 3 chars), whichever ends
-      // later.
-      const encIdx = Math.max(
-        context.url.lastIndexOf('%2F'),
-        context.url.lastIndexOf('%5C'),
-      );
-      const plainCut = context.url.lastIndexOf('/') + 1;
-      const encCut = encIdx >= 0 ? encIdx + 3 : 0;
-      let name = context.url.slice(Math.max(plainCut, encCut));
-      // Server-anchored names arrive pre-escaped (%2E/%2D — the gateway's
-      // NON_ALPHANUMERIC rewrite). Re-encoding verbatim double-escapes
-      // % → %25, and the gateway's decode-once then looks for a file
-      // literally named "seg000%2Ets" (404 — every hls.js fragment fails on
-      // the LAN). Decode once first: a plain name is unchanged, and a
-      // literal % in a real filename survives encodeURIComponent below.
-      if (name.includes('%')) {
-        try {
-          const decoded = decodeURIComponent(name);
-          if (decoded !== name) {
-            name = decoded;
-          }
-        } catch {
-          // Malformed escape (literal % in a filename) — encode as-is.
-        }
-      }
-      context.url = dir + encodeURIComponent(name);
+      // later. Server-anchored names arrive pre-escaped (%2E/%2D — the
+      // gateway's NON_ALPHANUMERIC rewrite); anchorChild decodes once first
+      // so re-encoding never double-escapes % → %25 (the gateway decodes
+      // once and would look for a literal "seg000%2Ets" on disk).
+      context.url = anchorChild(dir, context.url);
       super.load(context, config, callbacks);
     }
   }
   hls.config.fLoader = AnchoredFragLoader as unknown as HlsConfig['fLoader'];
+
+  // Playlist loader: the adaptive master playlist lists bare variant names
+  // (live.m3u8, mid.m3u8, lo.m3u8). Resolving those against the encoded
+  // master URL loses the directory the same way fragments did, so anchor
+  // every playlist request too. Extend whatever playlist loader the instance
+  // already has (the cache-buster, the Tauri plugin loader, or stock).
+  const basePlaylist = (hls.config.pLoader ??
+    hls.config.loader ??
+    Hls.DefaultConfig.loader) as unknown as PlaylistLoaderCtor;
+  class AnchoredPlaylistLoader extends basePlaylist {
+    override load(
+      context: PlaylistLoaderContext,
+      config: LoaderConfiguration,
+      callbacks: LoaderCallbacks<PlaylistLoaderContext>,
+    ): void {
+      context.url = anchorPlaylist(dir, context.url);
+      super.load(context, config, callbacks);
+    }
+  }
+  hls.config.pLoader = AnchoredPlaylistLoader as unknown as HlsConfig['pLoader'];
 }

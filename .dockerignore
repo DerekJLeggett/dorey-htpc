@@ -1,0 +1,12 @@
+# Keep the Docker build context small for docker/server/Dockerfile.
+.git
+.github
+frontend/node_modules
+frontend/dist
+frontend/.angular
+frontend/src-tauri/target
+frontend/public/downloads
+api-tests/target
+docs/media
+test-results
+playwright-report

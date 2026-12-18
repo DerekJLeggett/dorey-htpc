@@ -439,6 +439,11 @@ export class AboutComponent implements OnDestroy {
     void this.appUpdates.checkNow();
   }
 
+  /** About's optional automatic check switch. */
+  setUpdateAutoCheck(event: Event): void {
+    this.appUpdates.setAutoCheck((event.target as HTMLInputElement).checked);
+  }
+
   installUpdate(): void {
     void this.appUpdates.install();
   }

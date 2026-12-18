@@ -85,19 +85,29 @@ function readRedirectRoutes(sourceFile = path.resolve(process.cwd(), 'src', 'app
   const content = fs.readFileSync(sourceFile, 'utf8');
   const redirects = new Map();
   let lastPath = null;
+  const record = (fromPath, rawTarget) => {
+    if (fromPath === null || fromPath === '**') return;
+    const from = fromPath === '' ? '/' : `/${fromPath}`;
+    // Angular resolves a relative redirectTo against the parent route, which
+    // for a top-level alias lands at the root (`gaming` -> `/gaming`).
+    const target = rawTarget.startsWith('/') ? rawTarget : `/${rawTarget}`;
+    redirects.set(from, target);
+  };
+
   for (const raw of content.split('\n')) {
     const line = raw.trim();
     if (!line || line.startsWith('//')) continue;
     const pathMatch = line.match(/path:\s*'([^']*)'/);
     if (pathMatch) {
       lastPath = pathMatch[1];
+      // Single-line route objects carry redirectTo beside path (e.g. the
+      // /twitch -> gaming alias); multi-line objects put it on a later line.
+      const sameLine = line.match(/redirectTo:\s*'([^']*)'/);
+      if (sameLine) record(lastPath, sameLine[1]);
       continue;
     }
     const redirectMatch = line.match(/redirectTo:\s*'([^']*)'/);
-    if (redirectMatch && lastPath !== null && lastPath !== '**') {
-      const from = lastPath === '' ? '/' : `/${lastPath}`;
-      redirects.set(from, redirectMatch[1]);
-    }
+    if (redirectMatch) record(lastPath, redirectMatch[1]);
   }
   return redirects;
 }

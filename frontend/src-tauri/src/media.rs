@@ -1498,10 +1498,30 @@ impl MediaRegistry {
                                     note_starved_row(Some(app), &store, &sched.id);
                                     return;
                                 }
-                                Err(e) => eprintln!(
-                                    "[dvr] could not continue “{}” ({e}) — finalizing what was captured",
-                                    outcome.title
-                                ),
+                                Err(e) => {
+                                    // A continuation that cannot START is
+                                    // usually weather (weak signal, dropped
+                                    // feed), like the backoff path above: put
+                                    // the row back in the queue so the engine
+                                    // retries for the rest of the airing
+                                    // instead of finalizing a stub on the
+                                    // first failed retune. A row the user
+                                    // stopped/cancelled must still finalize,
+                                    // so only requeue while it is recording.
+                                    if requeue_after_continuation_failure(
+                                        &store, &sched.id, &e,
+                                    ) {
+                                        eprintln!(
+                                            "[dvr] could not continue “{}” ({e}) — leaving it queued for the rest of the window",
+                                            outcome.title
+                                        );
+                                        return;
+                                    }
+                                    eprintln!(
+                                        "[dvr] could not continue “{}” ({e}) — finalizing what was captured",
+                                        outcome.title
+                                    );
+                                }
                             }
                         }
                     }
@@ -2497,12 +2517,14 @@ impl MediaRegistry {
         // software encoders mux straight to HLS, while the VPU hands MPEG-TS to
         // a second ffmpeg that muxes it (ota_live_muxes_separately).
         let mux_separately = ota_live_muxes_separately();
+        let adaptive = ota_live_adaptive_enabled();
         let built = ota_live_args(
             input_path.as_os_str(),
             &dir,
             &playlist,
             captions_wanted,
             mux_separately,
+            adaptive,
         );
         let caption_path: Option<PathBuf> = if captions_wanted {
             Some(dir.join("cc.vtt"))
@@ -2605,11 +2627,19 @@ impl MediaRegistry {
         // Wait for the tuner to actually produce data: a zap that never
         // locks keeps the FIFO empty forever, which would leave the webview
         // stuck "starting" with both processes alive (90s cap, like the jar).
+        // Adaptive sessions wait for master.m3u8 (written with the first
+        // variant playlists) so tuner_playlist_url hands the player the whole
+        // ladder instead of the single-stream live.m3u8 fallback.
+        let ready_playlist = if adaptive {
+            dir.join("master.m3u8")
+        } else {
+            playlist.clone()
+        };
         let deadline = now_ms() + 90_000;
         let mut locked = false;
         while now_ms() < deadline {
-            if playlist.exists()
-                && std::fs::metadata(&playlist)
+            if ready_playlist.exists()
+                && std::fs::metadata(&ready_playlist)
                     .map(|m| m.len() > 0)
                     .unwrap_or(false)
             {
@@ -2849,6 +2879,22 @@ impl MediaRegistry {
         Ok(id)
     }
 
+    /// The playlist a player should load for a live session: the adaptive
+    /// master when the session produced one (live TV on a VAAPI box), else
+    /// the single-variant playlist. DVR captures read `file_path` directly,
+    /// so they keep recording the highest rendition.
+    fn preferred_playlist(playlist: &Path) -> PathBuf {
+        let master = playlist.with_file_name("master.m3u8");
+        if std::fs::metadata(&master)
+            .map(|m| m.len() > 0)
+            .unwrap_or(false)
+        {
+            master
+        } else {
+            playlist.to_path_buf()
+        }
+    }
+
     /// Asset-protocol URL of a live tuner session's HLS playlist (null for
     /// non-tuner sessions). Covers both broadcast TV (`live`) and RTL-SDR
     /// OTA radio (`radio-live`) — same HLS-live-session contract.
@@ -2859,7 +2905,7 @@ impl MediaRegistry {
                 if s.kind != "live" && s.kind != "radio-live" && s.kind != "radio-ts" {
                     return None;
                 }
-                return Some(s.file_path.clone());
+                return Some(Self::preferred_playlist(&s.file_path));
             }
         }
         // Windows OTA TV sessions run in win_tuner's own registry (tsp owns
@@ -7648,14 +7694,249 @@ pub(crate) struct OtaLiveArgs {
     pub mux: Option<Vec<std::ffi::OsString>>,
 }
 
+/// One rendition of the adaptive live-HLS ladder.
+///
+/// `live` IS today's single stream: source resolution, CRF 23 / maxrate
+/// 4000k (or QP 26 on VAAPI). The two lower rungs cap the WIDTH and the
+/// bitrate so a phone or a slow Wi-Fi link picks them instead of the full
+/// stream. Widths are CAPPED, never raised (`min(w,iw)`): an SD subchannel
+/// has no 1280-wide detail to upscale, it only gets the lower bitrate cap.
+pub(crate) struct LiveVariant {
+    pub name: &'static str,
+    pub max_width: Option<u32>,
+    pub crf: u32,
+    pub maxrate_kbps: u32,
+    pub bufsize_kbps: u32,
+    pub qp: u32,
+}
+
+pub(crate) const LIVE_VARIANTS: [LiveVariant; 3] = [
+    LiveVariant { name: "live", max_width: None, crf: 23, maxrate_kbps: 4000, bufsize_kbps: 8000, qp: 26 },
+    LiveVariant { name: "mid", max_width: Some(1280), crf: 25, maxrate_kbps: 2000, bufsize_kbps: 4000, qp: 28 },
+    LiveVariant { name: "lo", max_width: Some(854), crf: 27, maxrate_kbps: 1000, bufsize_kbps: 2000, qp: 30 },
+];
+
+/// Pure rule for whether a live OTA session should emit the adaptive ladder.
+///
+/// Only the single-process transcode shapes can do it: `-c:v copy` has no
+/// encoder to scale, and the VPU shape (`mux_separately`) has ONE hardware
+/// encoder plus a `-c copy` muxer, so it cannot make extra rungs. Default is
+/// ON only for VAAPI: 1080i software x264 already runs slower than realtime
+/// on the bench (24.6 s per 20 s), so three libx264 encodes would fall
+/// further behind; an iGPU has the headroom (7.1 s per 20 s).
+/// `THEDOREY_OTA_ADAPTIVE=0/false` turns it off; `1/true` forces it on for
+/// software boxes too.
+fn ota_live_adaptive_enabled_for(
+    transcode: bool,
+    hw: Option<&HwVideoEncoder>,
+    mux_separately: bool,
+    setting: Option<&str>,
+) -> bool {
+    if !transcode || mux_separately {
+        return false;
+    }
+    match setting.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) if v == "0" || v.eq_ignore_ascii_case("false") => false,
+        Some(_) => true,
+        None => matches!(hw, Some(HwVideoEncoder::Vaapi(_))),
+    }
+}
+
+/// The live session's own reading of the rule above, using the same
+/// About/env switch and probed encoder the command builder uses.
+pub(crate) fn ota_live_adaptive_enabled() -> bool {
+    let hw = ota_live_hw_encoder();
+    let mux_separately = matches!(hw, Some(HwVideoEncoder::V4l2M2m));
+    let setting = std::env::var(THEDOREY_OTA_ADAPTIVE_ENV).ok();
+    ota_live_adaptive_enabled_for(
+        ota_transcode_on(),
+        hw.as_ref(),
+        mux_separately,
+        setting.as_deref(),
+    )
+}
+
+/// Env switch for the adaptive live ladder (same 0/false · 1/true vocabulary
+/// as THEDOREY_OTA_TRANSCODE).
+pub const THEDOREY_OTA_ADAPTIVE_ENV: &str = "THEDOREY_OTA_ADAPTIVE";
+
+/// The single filtergraph that feeds all three encoders from one decode.
+///
+/// Split AFTER yadif so the deinterlace runs once; every `hwupload` targets
+/// the `-filter_hw_device va` context, and the audio is split with
+/// `aresample=async=1` (the same A/V-gap guard the single-stream chain
+/// carries). Labels are `[v_<name>]` / `[a_<name>]` so the `-map` pairs
+/// cannot drift from the `-var_stream_map` order.
+fn live_adaptive_filter_graph(vaapi: bool) -> String {
+    let mut g = String::from("[0:v:0]yadif=0:-1:1,split=3[v0][v1][v2];");
+    for (i, v) in LIVE_VARIANTS.iter().enumerate() {
+        g.push_str(&format!("[v{i}]"));
+        if let Some(width) = v.max_width {
+            g.push_str(&format!("scale=w='min({width},iw)':h=-2,"));
+        }
+        if vaapi {
+            g.push_str(&format!("format=nv12,hwupload[v_{}]", v.name));
+        } else {
+            g.push_str(&format!("format=yuv420p[v_{}]", v.name));
+        }
+        g.push(';');
+    }
+    g.push_str("[0:a:0]aresample=async=1,asplit=3");
+    for v in LIVE_VARIANTS.iter() {
+        g.push_str(&format!("[a_{}]", v.name));
+    }
+    g
+}
+
+/// The adaptive live-HLS muxer tail: ONE ffmpeg output with three video
+/// streams + three audio streams, the HLS muxer's own master playlist
+/// (`master.m3u8`) and per-variant playlists (`%v.m3u8`). The variant named
+/// `live` keeps the established `live.m3u8` / `live_seg%03d.ts` names so
+/// OTA DVR captures, freshness checks and the resolution probe keep reading
+/// the highest rendition. `independent_segments` is accurate because every
+/// variant forces a keyframe on the same 4 s grid.
+fn ota_live_adaptive_playlist_tail(dir: &Path) -> Vec<std::ffi::OsString> {
+    let stream_map = LIVE_VARIANTS
+        .iter()
+        .enumerate()
+        .map(|(i, v)| format!("v:{i},a:{i},name:{}", v.name))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    for a in [
+        "-f",
+        "hls",
+        "-hls_time",
+        "4",
+        "-hls_list_size",
+        "10",
+        "-hls_flags",
+        "delete_segments+append_list+omit_endlist+independent_segments",
+        "-master_pl_name",
+        "master.m3u8",
+        "-hls_segment_filename",
+    ] {
+        args.push(a.into());
+    }
+    args.push(dir.join("%v_seg%03d.ts").into_os_string());
+    args.push("-var_stream_map".into());
+    args.push(stream_map.into());
+    args.push(dir.join("%v.m3u8").into_os_string());
+    args
+}
+
+/// Pure adaptive command builder: `hw` None = software libx264, Some(Vaapi)
+/// = the iGPU chain. VPU is never routed here (see the rule above).
+fn ota_live_adaptive_args_for(
+    input: &std::ffi::OsStr,
+    dir: &Path,
+    captions: bool,
+    hw: Option<&HwVideoEncoder>,
+) -> Vec<std::ffi::OsString> {
+    let vaapi = match hw {
+        Some(HwVideoEncoder::Vaapi(device)) => Some(device),
+        _ => None,
+    };
+    eprintln!(
+        "[media] live TV video: adaptive HLS ({}) with {} renditions",
+        if vaapi.is_some() { "h264_vaapi" } else { "libx264" },
+        LIVE_VARIANTS.len()
+    );
+    let mut args: Vec<std::ffi::OsString> = ["-hide_banner", "-loglevel", "error", "-y", "-i"]
+        .iter()
+        .map(std::ffi::OsString::from)
+        .collect();
+    args.push(input.into());
+    if let Some(device) = vaapi {
+        args.push("-init_hw_device".into());
+        args.push(format!("vaapi=va:{}", device.display()).into());
+        args.push("-filter_hw_device".into());
+        args.push("va".into());
+    }
+    args.push("-filter_complex".into());
+    args.push(live_adaptive_filter_graph(vaapi.is_some()).into());
+    for v in LIVE_VARIANTS.iter() {
+        args.push("-map".into());
+        args.push(format!("[v_{}]", v.name).into());
+        args.push("-map".into());
+        args.push(format!("[a_{}]", v.name).into());
+    }
+    if vaapi.is_some() {
+        // The i965 driver is CQP-only (see ota_live_video_args_for_hw): one
+        // quantiser per rung, 26/28/30 matched to the CRF 23/25/27 ladder.
+        args.push("-c:v".into());
+        args.push("h264_vaapi".into());
+        for (i, v) in LIVE_VARIANTS.iter().enumerate() {
+            args.push(format!("-qp:v:{i}").into());
+            args.push(v.qp.to_string().into());
+        }
+        // The HLS muxer writes master.m3u8 ONCE, at session start, and reads
+        // each rung's BANDWIDTH from its declared stream bit_rate. Under CQP
+        // h264_vaapi leaves bit_rate at 0, so all three rungs came out at the
+        // audio-only 140800 and hls.js could not rank them. `-b:v` is only
+        // metadata here (CQP ignores it: segment sizes are unchanged) and
+        // publishes the rung's own cap as BANDWIDTH.
+        for (i, v) in LIVE_VARIANTS.iter().enumerate() {
+            args.push(format!("-b:v:{i}").into());
+            args.push(format!("{}k", v.maxrate_kbps).into());
+        }
+    } else {
+        for a in ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-a53cc", "1"] {
+            args.push(a.into());
+        }
+        for (i, v) in LIVE_VARIANTS.iter().enumerate() {
+            args.push(format!("-crf:v:{i}").into());
+            args.push(v.crf.to_string().into());
+            args.push(format!("-maxrate:v:{i}").into());
+            args.push(format!("{}k", v.maxrate_kbps).into());
+            args.push(format!("-bufsize:v:{i}").into());
+            args.push(format!("{}k", v.bufsize_kbps).into());
+        }
+    }
+    for a in ["-c:a", "aac", "-ac", "2", "-b:a", "128k"] {
+        args.push(a.into());
+    }
+    for i in 0..LIVE_VARIANTS.len() {
+        args.push(format!("-force_key_frames:v:{i}").into());
+        args.push("expr:gte(t,n_forced*4)".into());
+    }
+    args.extend(ota_live_adaptive_playlist_tail(dir));
+    if captions {
+        // Same second output as the single-stream shape: only the encoder
+        // half sees the raw tuner TS, so the caption recorder's whole-mux
+        // copy rides here.
+        for a in ["-map", "0", "-c", "copy", "-f", "mpegts"] {
+            args.push(a.into());
+        }
+        args.push(dir.join("cc-capture.ts").into_os_string());
+    }
+    args
+}
+
 /// `input` is the decode source (`-` = the zap FIFO / dvr pump).
+///
+/// `adaptive` asks for the multi-rendition master playlist (see
+/// `ota_live_adaptive_enabled`); it only takes effect on the single-process
+/// transcode shapes and falls back to the one-stream command otherwise.
 pub(crate) fn ota_live_args(
     input: &std::ffi::OsStr,
     dir: &Path,
     playlist: &Path,
     captions: bool,
     mux_separately: bool,
+    adaptive: bool,
 ) -> OtaLiveArgs {
+    let hw = ota_live_hw_encoder();
+    if adaptive
+        && !mux_separately
+        && ota_transcode_on()
+        && !matches!(hw, Some(HwVideoEncoder::V4l2M2m))
+    {
+        return OtaLiveArgs {
+            encode: ota_live_adaptive_args_for(input, dir, captions, hw.as_ref()),
+            mux: None,
+        };
+    }
     let mut encode: Vec<std::ffi::OsString> = ["-hide_banner", "-loglevel", "error", "-y", "-i"]
         .iter()
         .map(std::ffi::OsString::from)
@@ -7962,6 +8243,7 @@ fn respawn_live_ffmpeg(
         &s.file_path,
         captions_wanted,
         mux_separately,
+        ota_live_adaptive_enabled(),
     );
     let err_log = dir.join("ffmpeg.err.log");
     let mut child = no_console(Command::new("ffmpeg"))
@@ -8706,13 +8988,20 @@ fn probe_duration_secs(path: &Path) -> i64 {
 /// ffprobe or an unreadable segment just leaves the channel HD-priced.
 #[cfg(not(windows))]
 fn probe_hls_resolution(dir: &Path) -> Option<(u32, u32)> {
+    let mut live_segments: Vec<PathBuf> = Vec::new();
     let mut segments: Vec<PathBuf> = Vec::new();
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if name.starts_with("seg") && name.ends_with(".ts") {
+        if name.starts_with("live_seg") && name.ends_with(".ts") {
+            // Adaptive ladder: `live_seg*` is the source-resolution rung (the
+            // `mid_`/`lo_` siblings are the scaled ones and must NOT be read
+            // as the channel's format).
+            live_segments.push(entry.path());
+        } else if name.starts_with("seg") && name.ends_with(".ts") {
             segments.push(entry.path());
         }
     }
+    let mut segments = if live_segments.is_empty() { segments } else { live_segments };
     segments.sort();
     segments.iter().take(2).find_map(|segment| {
         let output = no_console(Command::new("ffprobe"))
@@ -10332,6 +10621,32 @@ fn dvr_should_continue(
     end_ms - now_ms >= DVR_RESUME_MIN_LEFTOVER_MS
 }
 
+/// After a continuation fails to START, decide what happens to the schedule
+/// row. A row still `recording` goes back to `scheduled` with the reason, so
+/// the engine's due pass retries for the rest of the airing instead of the
+/// watcher finalizing a stub on the first failed retune. A row the user
+/// stopped/cancelled (or that is already gone) is left for the finalize path.
+///
+/// Returns true when the row was requeued.
+fn requeue_after_continuation_failure(store: &Store, schedule_id: &str, error: &str) -> bool {
+    let current = store
+        .dvr_get(schedule_id)
+        .ok()
+        .flatten()
+        .map(|r| r.status);
+    if current.as_deref() != Some("recording") {
+        return false;
+    }
+    let _ = store.dvr_set_status(
+        schedule_id,
+        "scheduled",
+        Some(&format!(
+            "could not continue after an early end — retrying ({error})"
+        )),
+    );
+    true
+}
+
 /// The family a capture's parts share: `<Show__Channel>` from
 /// `<Show__Channel>_<epochMs>.mp4`. None when the name carries no stamp (a
 /// hand-renamed file), which is what keeps the duplicate-writer reaper from
@@ -11284,6 +11599,62 @@ mod dvr_tests {
             rows.iter().any(|r| r.file_path == "/tmp/fake.mp4"),
             "library must list the captured file"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A continuation that cannot START leaves the row queued for the engine's
+    /// next due pass while the airing still has time — not finalized as a stub.
+    /// A row the user stopped/cancelled must stay out of the queue.
+    #[test]
+    fn failed_continuation_requeues_only_a_live_recording() {
+        let dir = std::env::temp_dir().join(format!("thedorey-dvr-req-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("req.db")).expect("open store");
+        let start = 1_793_209_680_000_i64;
+        let end = start + 600_000;
+        let id = "st:1:1793209680000";
+        let row = crate::store::DvrSchedule {
+            id: id.into(),
+            station_id: "st".into(),
+            program_id: 1,
+            show_title: "Show".into(),
+            episode_title: None,
+            description: None,
+            channel_name: "Chan".into(),
+            stream_url: "http://example.invalid/x.m3u8".into(),
+            start_time_ms: start,
+            end_time_ms: end,
+            created_at_ms: start,
+            status: "recording".into(),
+            series_key: None,
+            file_path: None,
+            size_bytes: None,
+            error: None,
+        };
+        assert!(store.dvr_schedule(&row).unwrap());
+        // The watcher noted the capture started: the row is 'recording'.
+        store
+            .dvr_note_capture_started(id, "/captures/Show__Chan_1.mp4")
+            .unwrap();
+        // Continuation fails mid-window: back to 'scheduled' with the reason,
+        // and the engine's due pass sees it again.
+        assert!(requeue_after_continuation_failure(&store, id, "tuner busy"));
+        let row = store.dvr_get(id).unwrap().unwrap();
+        assert_eq!(row.status, "scheduled");
+        let why = row.error.unwrap_or_default();
+        assert!(why.contains("could not continue after an early end"), "{why}");
+        assert!(why.contains("tuner busy"), "{why}");
+        let due = store.dvr_due(start + 120_000).unwrap();
+        assert!(due.iter().any(|r| r.id == id), "requeued row is due again");
+        // A user cancel is never requeued, even if the continuation failed.
+        store.dvr_set_status(id, "cancelled", Some("stopped")).unwrap();
+        assert!(!requeue_after_continuation_failure(&store, id, "gone"));
+        assert_eq!(store.dvr_get(id).unwrap().unwrap().status, "cancelled");
+        // A row already completed, and a row that no longer exists, stay put.
+        store.dvr_set_status(id, "completed", None).unwrap();
+        assert!(!requeue_after_continuation_failure(&store, id, "gone"));
+        assert!(!requeue_after_continuation_failure(&store, "st:9:0", "gone"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -13723,7 +14094,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        let split = ota_live_args(std::ffi::OsStr::new("-"), dir, &playlist, true, true);
+        let split = ota_live_args(std::ffi::OsStr::new("-"), dir, &playlist, true, true, false);
         let encode = join(&split.encode);
         let mux = join(split.mux.as_ref().expect("the VPU shape has a muxer"));
         assert!(encode.contains("-f mpegts pipe:1"), "{encode}");
@@ -13743,7 +14114,7 @@ mod tests {
             "the muxer has no raw TS to copy: {mux}"
         );
         // Single-process boxes (iGPU VAAPI / software) keep ONE command line.
-        let single = ota_live_args(std::ffi::OsStr::new("-"), dir, &playlist, true, false);
+        let single = ota_live_args(std::ffi::OsStr::new("-"), dir, &playlist, true, false, false);
         assert!(single.mux.is_none());
         let single = join(&single.encode);
         assert!(single.contains("-hls_time 4"), "{single}");
@@ -13785,6 +14156,155 @@ mod tests {
         ])
         .collect();
         assert_eq!(args, expected);
+    }
+
+    #[test]
+    fn adaptive_live_rule_defaults_on_only_for_vaapi_and_respects_env() {
+        let vaapi = HwVideoEncoder::Vaapi(PathBuf::from("/dev/dri/renderD128"));
+        let vpu = HwVideoEncoder::V4l2M2m;
+        // Default: iGPU boxes get the ladder, software boxes keep one stream
+        // (1080i x264 already cannot keep realtime), VPU has only one encoder.
+        assert!(ota_live_adaptive_enabled_for(true, Some(&vaapi), false, None));
+        assert!(!ota_live_adaptive_enabled_for(true, None, false, None));
+        assert!(!ota_live_adaptive_enabled_for(true, Some(&vpu), true, None));
+        // Copy mode has no encoder at all.
+        assert!(!ota_live_adaptive_enabled_for(false, Some(&vaapi), false, Some("1")));
+        // Explicit switches: 0/false off (even VAAPI), 1/true on for software,
+        // but never for the two-process VPU shape.
+        assert!(!ota_live_adaptive_enabled_for(true, Some(&vaapi), false, Some("0")));
+        assert!(!ota_live_adaptive_enabled_for(true, Some(&vaapi), false, Some("false")));
+        assert!(ota_live_adaptive_enabled_for(true, None, false, Some("1")));
+        assert!(!ota_live_adaptive_enabled_for(true, Some(&vpu), true, Some("1")));
+    }
+
+    #[test]
+    fn adaptive_live_args_vaapi_makes_three_rungs_with_one_encode_process() {
+        let dir = Path::new("/tmp/live-adaptive");
+        let args = ota_live_adaptive_args_for(
+            std::ffi::OsStr::new("-"),
+            dir,
+            true,
+            Some(&HwVideoEncoder::Vaapi(PathBuf::from("/dev/dri/renderD128"))),
+        );
+        let joined = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            joined.contains("-init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va"),
+            "{joined}"
+        );
+        assert!(joined.contains("-c:v h264_vaapi"), "{joined}");
+        assert!(
+            joined.contains("-qp:v:0 26 -qp:v:1 28 -qp:v:2 30"),
+            "one CQP quantiser per rung (i965 has no CRF): {joined}"
+        );
+        assert!(
+            joined.contains("-b:v:0 4000k -b:v:1 2000k -b:v:2 1000k"),
+            "each rung declares its bitrate cap so master.m3u8 BANDWIDTH ranks them: {joined}"
+        );
+        assert!(
+            joined.contains("yadif=0:-1:1,split=3"),
+            "one deinterlace feeds every rung: {joined}"
+        );
+        assert!(
+            joined.contains("scale=w='min(1280,iw)':h=-2,format=nv12,hwupload[v_mid]"),
+            "720p rung caps width, never upscales: {joined}"
+        );
+        assert!(
+            joined.contains("scale=w='min(854,iw)':h=-2,format=nv12,hwupload[v_lo]"),
+            "480p rung caps width, never upscales: {joined}"
+        );
+        assert!(joined.contains("[v0]format=nv12,hwupload[v_live]"), "{joined}");
+        assert!(
+            joined.contains("[0:a:0]aresample=async=1,asplit=3"),
+            "audio-gap guard rides every rung: {joined}"
+        );
+        assert!(
+            joined.contains("-map [v_live] -map [a_live] -map [v_mid] -map [a_mid] -map [v_lo] -map [a_lo]"),
+            "{joined}"
+        );
+        assert!(joined.contains("-master_pl_name master.m3u8"), "{joined}");
+        assert!(
+            joined.contains("-var_stream_map v:0,a:0,name:live v:1,a:1,name:mid v:2,a:2,name:lo"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains(&format!("-hls_segment_filename {}", dir.join("%v_seg%03d.ts").display())),
+            "{joined}"
+        );
+        assert!(
+            joined.contains(&format!("{}", dir.join("%v.m3u8").display())),
+            "{joined}"
+        );
+        assert!(joined.contains("independent_segments"), "{joined}");
+        assert!(joined.contains("-hls_time 4"), "{joined}");
+        assert!(joined.contains("-hls_list_size 10"), "{joined}");
+        assert!(joined.contains("cc-capture.ts"), "captions ride the encoder: {joined}");
+        assert!(!joined.contains("pipe:1"), "single process, no muxer pipe: {joined}");
+        assert!(
+            !joined.contains("-c:v copy"),
+            "the VPU copy branch must not leak in: {joined}"
+        );
+    }
+
+    #[test]
+    fn adaptive_live_args_software_caps_width_and_bitrate() {
+        let dir = Path::new("/tmp/live-adaptive-sw");
+        let args = ota_live_adaptive_args_for(std::ffi::OsStr::new("-"), dir, false, None);
+        let joined = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(joined.contains("-c:v libx264"), "{joined}");
+        assert!(joined.contains("-preset veryfast"), "{joined}");
+        assert!(joined.contains("-a53cc 1"), "{joined}");
+        assert!(
+            joined.contains("-crf:v:0 23 -maxrate:v:0 4000k -bufsize:v:0 8000k"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("-crf:v:1 25 -maxrate:v:1 2000k -bufsize:v:1 4000k"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("-crf:v:2 27 -maxrate:v:2 1000k -bufsize:v:2 2000k"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("scale=w='min(1280,iw)':h=-2,format=yuv420p[v_mid]"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("scale=w='min(854,iw)':h=-2,format=yuv420p[v_lo]"),
+            "{joined}"
+        );
+        assert!(!joined.contains("hwupload"), "software path: {joined}");
+        assert!(!joined.contains("h264_vaapi"), "software path: {joined}");
+        assert!(!joined.contains("cc-capture.ts"), "captions off: {joined}");
+        assert!(
+            joined.contains("-force_key_frames:v:0 expr:gte(t,n_forced*4) -force_key_frames:v:1 expr:gte(t,n_forced*4) -force_key_frames:v:2 expr:gte(t,n_forced*4)"),
+            "every rung gets the same 4 s keyframe grid: {joined}"
+        );
+    }
+
+    #[test]
+    fn adaptive_master_playlist_wins_only_when_it_has_bytes() {
+        let dir = std::env::temp_dir().join(format!("thedorey-preferred-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("live.m3u8");
+        std::fs::write(&live, "#EXTM3U").unwrap();
+        assert_eq!(MediaRegistry::preferred_playlist(&live), live);
+        let master = dir.join("master.m3u8");
+        // An empty file is ffmpeg mid-create, not a playable master.
+        std::fs::write(&master, "").unwrap();
+        assert_eq!(MediaRegistry::preferred_playlist(&live), live);
+        std::fs::write(&master, "#EXTM3U").unwrap();
+        assert_eq!(MediaRegistry::preferred_playlist(&live), master);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The Windows reaper, against a real leftover: spawn an untracked

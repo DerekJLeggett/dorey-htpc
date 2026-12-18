@@ -19,7 +19,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 2 : undefined,
+  workers: Number(process.env.PW_WORKERS ?? (process.env.CI ? 2 : 0)) || undefined,
   reporter: [
     ['list'],
     // Writes e2e-coverage/coverage.md + coverage.json for this gate's run so it
@@ -32,6 +32,7 @@ export default defineConfig({
     baseURL: 'http://localhost:4200',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    video: process.env.PW_VIDEO ?? 'on',
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

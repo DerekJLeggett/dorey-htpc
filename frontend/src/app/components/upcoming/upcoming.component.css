@@ -190,7 +190,8 @@
 
 .up-error {
   background: rgba(198, 40, 40, 0.16);
-  color: #ffb4a9;
+  /* Dark red on the light-tinted surface; the old light pink was 1.31:1. */
+  color: #7a1f16;
 }
 
 .up-notice {

@@ -72,6 +72,8 @@ const GUIDE_CHANNEL = {
 
 test.describe('IPTV EPG guide interactions', () => {
   test.beforeEach(async ({ page }) => {
+    // The guide table is the desktop grid; phone-width layouts replace it.
+    test.skip((page.viewportSize()?.width ?? 0) <= 1024, 'Desktop EPG grid only');
     await mockApiDefaults(page);
     // My Lineup resolves favorites + guide through the SHELL: the bundled
     // catalog supplies the station identity, the locally stored guide the
@@ -126,7 +128,9 @@ test.describe('IPTV EPG guide interactions', () => {
     });
     const before = await readScroll(page);
 
-    await cell.click();
+    // The cell centre holds the channel-info button; click near the edge to
+    // hit the channel cell itself (which plays the channel).
+    await cell.click({ position: { x: 6, y: 6 } });
 
     // Playback opens in-page (the full-screen player overlay).
     await expect(page.locator('.iptv-modal-overlay')).toBeVisible();

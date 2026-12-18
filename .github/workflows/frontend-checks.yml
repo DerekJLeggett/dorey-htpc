@@ -31,14 +31,19 @@ on:
       - "frontend/package-lock.json"
       - "frontend/angular.json"
       - "frontend/playwright.config.ts"
+      - "frontend/playwright.a11y.config.ts"
+      - "frontend/playwright.security.config.ts"
       - "frontend/playwright.origin.config.ts"
       - "frontend/playwright.remote.config.ts"
       - "frontend/scripts/check-parity-counts.mjs"
       - "frontend/scripts/check-room-parity.mjs"
       - "frontend/scripts/boss-streets-rule.mjs"
       - "frontend/scripts/hud-chips-check.mjs"
+      - "frontend/scripts/make-promo-video.mjs"
       - "frontend/src-tauri/src/multiplayer.rs"
       - "frontend/src-tauri/boss-streets.json"
+      - "api-tests/**"
+      - "scripts/ci-local.sh"
       - ".github/workflows/frontend-checks.yml"
   pull_request:
     paths:
@@ -48,14 +53,19 @@ on:
       - "frontend/package-lock.json"
       - "frontend/angular.json"
       - "frontend/playwright.config.ts"
+      - "frontend/playwright.a11y.config.ts"
+      - "frontend/playwright.security.config.ts"
       - "frontend/playwright.origin.config.ts"
       - "frontend/playwright.remote.config.ts"
       - "frontend/scripts/check-parity-counts.mjs"
       - "frontend/scripts/check-room-parity.mjs"
       - "frontend/scripts/boss-streets-rule.mjs"
       - "frontend/scripts/hud-chips-check.mjs"
+      - "frontend/scripts/make-promo-video.mjs"
       - "frontend/src-tauri/src/multiplayer.rs"
       - "frontend/src-tauri/boss-streets.json"
+      - "api-tests/**"
+      - "scripts/ci-local.sh"
   workflow_dispatch: {}
 
 permissions:
@@ -172,6 +182,121 @@ jobs:
       - name: Drive the resume story in each engine
         working-directory: frontend
         run: npx playwright test e2e/drive-resume.spec.ts --project=chromium --project=firefox --project=webkit --retries=0
+      - name: Upload the recorded videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drive-resume-videos
+          path: frontend/test-results
+          if-no-files-found: ignore
+
+  accessibility:
+    name: Every audited route passes axe in three desktop engines
+    # Runs the WCAG AA checks against the production build. The phone matrix
+    # stays a local `npm run e2e:a11y:mobile` run because it doubles the cost.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the page's dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install the three browser engines
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Run the accessibility gate
+        working-directory: frontend
+        run: npm run e2e:a11y
+      - name: Upload the recorded videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: accessibility-videos
+          path: frontend/test-results
+          if-no-files-found: ignore
+
+  security:
+    name: The production build refuses traversal, writes and XSS
+    # Runs e2e/tests/security.spec.ts against the production build served by
+    # e2e/serve-dist.mjs (headers, method guard, traversal, XSS query string).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the page's dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run the security gate
+        working-directory: frontend
+        run: npm run e2e:security
+      - name: Upload the report and recorded videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report
+          path: |
+            frontend/playwright-report/security
+            frontend/test-results
+          if-no-files-found: ignore
+
+  api-tests:
+    name: REST Assured checks the built app API contract
+    # The live-gateway tests in GatewayApiTest run on a box that has the app
+    # running; in CI this job builds the PWA, serves it with e2e/serve-dist.mjs
+    # and runs StaticAppApiTest against that origin. GatewayApiTest skips itself
+    # when no gateway answers.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: api-tests/pom.xml
+      - name: Install the page's dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Build the app
+        working-directory: frontend
+        run: npx ng build
+      - name: Serve the build for the API tests
+        working-directory: frontend
+        run: |
+          (node e2e/serve-dist.mjs >/tmp/serve-dist.log 2>&1 &)
+          for i in $(seq 1 30); do
+            if curl -sf -o /dev/null http://127.0.0.1:4200/; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/serve-dist.log
+          exit 1
+      - name: Run REST Assured tests
+        run: mvn -B -f api-tests/pom.xml test -Dstatic.base=http://127.0.0.1:4200
+      - name: Upload the test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-test-reports
+          path: api-tests/target/surefire-reports
+          if-no-files-found: ignore
 
   pwa-origin:
     name: The PWA works under /app

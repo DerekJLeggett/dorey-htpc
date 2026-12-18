@@ -177,6 +177,8 @@ export class MusicLibraryComponent implements OnInit, OnDestroy {
   private unlisten: (() => void) | null = null;
   /** A song the shell asked for while this page was ALREADY open. */
   private windowPlayRequest: ((event: Event) => void) | null = null;
+  /** Bumped on refresh/destroy so an older artwork warm pass stops. */
+  private warmSeq = 0;
 
   ngOnInit(): void {
     void this.refresh().then(() => this.playRequested());
@@ -220,6 +222,7 @@ export class MusicLibraryComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.warmSeq++;
     this.unlisten?.();
     this.unlisten = null;
     if (this.windowPlayRequest) {
@@ -239,6 +242,10 @@ export class MusicLibraryComponent implements OnInit, OnDestroy {
       ]);
       this.tracks.set(rows);
       this.playlists.set(lists);
+      // The artist grid draws artwork on its first paint; a lookup only ran
+      // when an artist or song was clicked, so every tile stayed the ♫
+      // placeholder until then. Warm one lookup per artist that has no art.
+      void this.warmArtistArtwork(rows);
       // A song can disappear (the file was deleted outside the app): never
       // leave the player pointing at it.
       const active = this.activeId();
@@ -478,6 +485,46 @@ export class MusicLibraryComponent implements OnInit, OnDestroy {
     this.selectedArtist.set(group.key);
     for (const track of group.albums.flatMap((a) => a.tracks)) {
       void this.lookupTrackInfo(track, group.key);
+    }
+  }
+
+  /**
+   * Fill the artist tiles' artwork before the user opens an artist.
+   *
+   * One lookup per artist that has no artwork yet: it tries the artist's
+   * songs in order and stops once a song cover or artist photo arrives, so
+   * the grid fills without waiting for every track. Opening the artist still
+   * looks up the remaining songs for their album covers. Ad tags are skipped
+   * (they are not songs and would waste a catalog request on a station name).
+   */
+  private async warmArtistArtwork(rows: MusicTrack[]): Promise<void> {
+    const seq = ++this.warmSeq;
+    const albums = this.lookedUpAlbums();
+    const groups = groupByArtist(rows, (t) => t.album || albums[t.id]);
+    for (const group of groups) {
+      if (seq !== this.warmSeq) {
+        return;
+      }
+      if (this.artistArtwork(group)) {
+        continue;
+      }
+      for (const album of group.albums) {
+        for (const track of album.tracks) {
+          if (seq !== this.warmSeq) {
+            return;
+          }
+          if (track.adTag) {
+            continue;
+          }
+          await this.lookupTrackInfo(track, group.key);
+          if (seq !== this.warmSeq || this.artistArtwork(group)) {
+            break;
+          }
+        }
+        if (seq !== this.warmSeq || this.artistArtwork(group)) {
+          break;
+        }
+      }
     }
   }
 

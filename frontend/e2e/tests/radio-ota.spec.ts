@@ -163,6 +163,8 @@ function stubCalls(page: import('@playwright/test').Page): { cmd: string; args: 
 
 test.describe('OTA radio (RTL-SDR) in Tuner Admin + Radio lineup', () => {
   test.beforeEach(async ({ page }) => {
+    // The SDR tuner UI is a desktop-shell feature; the mobile shell hides it.
+    test.skip((page.viewportSize()?.width ?? 0) <= 1024, 'Desktop OTA radio UI only');
     await mockApiDefaults(page);
     await page.addInitScript(INIT_SHELL_STUB);
   });
@@ -219,10 +221,11 @@ test.describe('OTA radio (RTL-SDR) in Tuner Admin + Radio lineup', () => {
     await expect(bar.locator('.rb-np-name')).toHaveText('KUPD 101.1');
     await expect(bar.locator('.rb-np-song--muted')).toContainText('FM 101.1 MHz · HD1 · live');
 
-    // No internet-radio stream URL may be touched for an OTA station.
+    // No internet-radio stream URL may be touched for an OTA station. The
+    // directory listing itself is expected; only an audio stream URL is not.
     const streamedInternet = await page.evaluate(() => {
       const stub = (window as unknown as { __shellStub?: { fetchedUrls: string[] } }).__shellStub;
-      return (stub?.fetchedUrls ?? []).some((u) => /icecast|radio-browser|stream/.test(u));
+      return (stub?.fetchedUrls ?? []).some((u) => /icecast|\.mp3(\?|$)|\.m3u8|\/stream(\.|\/)/i.test(u));
     });
     expect(streamedInternet).toBe(false);
   });

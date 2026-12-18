@@ -1,0 +1,16 @@
+[Unit]
+Description=Nightly live-app parity gate against the bench box (verdict diff)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/git/rss
+ExecStart=/bin/bash %h/git/rss/scripts/parity-nightly.sh
+Environment=THEDOREY_DEPLOY_HOST=media-box
+Environment=THEDOREY_DEPLOY_PACKAGE=server
+# The parity gate drives the box's live app over its LAN gateway; it needs
+# node/npx and Playwright's Chromium on this machine, so keep PATH plain.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Nice=10
+# A full live-app suite is a few minutes on a quiet box; a loaded box can push
+# it to the outer bound. This is the hang guard, not the expected cost.
+TimeoutStartSec=3600

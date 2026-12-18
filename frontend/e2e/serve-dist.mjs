@@ -5,8 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Minimal static server for the Angular production build (dist/), used by the
- * accessibility gate so it can run against a built app instead of booting the
- * Angular dev server. Unknown paths fall back to index.html (SPA routing).
+ * accessibility and security gates so they can run against a built app instead
+ * of booting the Angular dev server. Unknown extensionless paths fall back to
+ * index.html (SPA routing); missing files with an extension are a real 404.
+ *
+ * Security headers and method/path guards mirror the LAN gateway's boundaries
+ * so the gates check the settings a deploy would expose.
  *
  *   PORT=4200 node e2e/serve-dist.mjs
  */
@@ -37,18 +41,45 @@ const MIME = {
   '.txt': 'text/plain',
 };
 
+/** Headers every response carries, matching the gateway's browser boundaries. */
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-store',
+};
+
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url ?? '/', `http://localhost:${port}`);
-  const pathname = decodeURIComponent(url.pathname);
-  if (!pathname.startsWith(base)) {
-    res.writeHead(404).end('Not found');
+  const method = req.method || 'GET';
+  if (method !== 'GET' && method !== 'HEAD') {
+    res.writeHead(405, { ...SECURITY_HEADERS, Allow: 'GET, HEAD', 'Content-Type': 'text/plain' });
+    res.end(method === 'HEAD' ? undefined : 'Method not allowed');
     return;
   }
+
+  let pathname;
+  try {
+    const url = new URL(req.url ?? '/', `http://localhost:${port}`);
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain' });
+    res.end('Bad request');
+    return;
+  }
+
+  if (!pathname.startsWith(base)) {
+    res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain' });
+    res.end('Not found');
+    return;
+  }
+
   let filePath = path.join(distDir, pathname.slice(base.length));
+  const relative = path.relative(distDir, filePath);
 
   // Prevent path traversal outside dist/.
-  if (!filePath.startsWith(distDir)) {
-    res.writeHead(403).end('Forbidden');
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    res.writeHead(403, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain' });
+    res.end('Forbidden');
     return;
   }
 
@@ -59,20 +90,30 @@ const server = http.createServer((req, res) => {
     stat = null;
   }
   if (!stat || stat.isDirectory()) {
+    const last = pathname.slice(base.length).split('/').filter(Boolean).pop() ?? '';
+    // A missing file with an extension (a JS chunk, an icon, a map) must not
+    // fall back to index.html: a browser then parses HTML as JavaScript and
+    // the failure hides behind a 200. Only extensionless routes are SPA paths.
+    if (last.includes('.')) {
+      res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain' });
+      res.end('Not found');
+      return;
+    }
     filePath = path.join(distDir, 'index.html');
   }
 
   fs.readFile(filePath, (err, data) => {
     if (err) {
-      res.writeHead(500).end('Server error');
+      res.writeHead(500, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain' });
+      res.end('Server error');
       return;
     }
     const ext = path.extname(filePath).toLowerCase();
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-store',
     });
-    res.end(data);
+    res.end(method === 'HEAD' ? undefined : data);
   });
 });
 

@@ -20,6 +20,7 @@ export default defineConfig({
   // scripts/check-playwright-hygiene.mjs holds this line in place.
   testIgnore: [
     '**/accessibility.spec.ts',
+    '**/security.spec.ts',
     '**/route-manifest.spec.ts',
     '**/app/**',
     '**/app-origin.spec.ts',
@@ -31,8 +32,9 @@ export default defineConfig({
   // The suite boots the Angular dev server in-process (webServer below).
   // Uncapped local parallelism starves it of CPU and it dies mid-run with a
   // cascade of ERR_CONNECTION_REFUSED (observed 2026-09-22), so a hard cap
-  // applies everywhere. CI used 2 already.
-  workers: process.env.CI ? 2 : 2,
+  // applies everywhere. CI used 2 already; PW_WORKERS overrides on a box that
+  // has the CPU for more.
+  workers: Number(process.env.PW_WORKERS ?? 2),
   // Nightly scheduled CI runs set FAIL_ON_FLAKY=1 so retried (flaky) tests
   // fail the run instead of passing quietly.
   failOnFlakyTests: process.env.FAIL_ON_FLAKY === '1',
@@ -53,7 +55,9 @@ export default defineConfig({
     baseURL: 'http://localhost:4200',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    // Record every run so a failure (and the promo capture) has the actual
+    // steps. PW_VIDEO=retain-on-failure or off trims the artifacts when needed.
+    video: process.env.PW_VIDEO ?? 'on',
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

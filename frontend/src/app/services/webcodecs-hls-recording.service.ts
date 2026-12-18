@@ -127,6 +127,26 @@ function sequenceIv(seq: number): Uint8Array {
   return iv;
 }
 
+/** First wait after a failed live-playlist fetch; each failure adds this much, up to the cap. */
+const PLAYLIST_RETRY_MS = 1000;
+const PLAYLIST_RETRY_MAX_MS = 5000;
+
+/** Sleep for `ms`, or return early as soon as `signal` aborts. */
+function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
 @Injectable({ providedIn: 'root' })
 export class WebcodecsHlsRecordingService {
   private capabilities = inject(BrowserCapabilitiesService);
@@ -743,10 +763,43 @@ export class WebcodecsHlsRecordingService {
   // HLS playlist handling
   // ------------------------------------------------------------------
 
+  /**
+   * Fetch a playlist as text and retry through transient failures.
+   *
+   * Live streams outlive weak Wi-Fi, CDN errors and token refreshes. A failed
+   * fetch or a non-OK response (503, 404 on an expired token) used to throw
+   * out of record() and discard every segment already muxed. Retry until the
+   * stream answers again or the signal aborts, so a hiccup pauses the
+   * recording instead of ending it. Returns null only when aborted.
+   */
+  private async fetchPlaylistText(url: string, signal: AbortSignal): Promise<string | null> {
+    let failures = 0;
+    while (!signal.aborted) {
+      try {
+        const resp = await this.bridge.fetch(url, { signal });
+        if (resp.ok) {
+          return await resp.text();
+        }
+        failures++;
+        console.warn(`[iptv-recording] playlist fetch failed (HTTP ${resp.status}) — retrying`);
+      } catch (err) {
+        if (signal.aborted) {
+          return null;
+        }
+        failures++;
+        console.warn('[iptv-recording] playlist fetch threw — retrying:', String((err as any)?.message ?? err).slice(0, 160));
+      }
+      await sleepUnlessAborted(Math.min(PLAYLIST_RETRY_MAX_MS, PLAYLIST_RETRY_MS * failures), signal);
+    }
+    return null;
+  }
+
   /** Resolve master playlists to a media playlist (picks highest bandwidth). */
-  private async resolveMediaPlaylist(signal: AbortSignal, url: string): Promise<string> {
-    const first = await this.bridge.fetch(url, { signal });
-    const text = await first.text();
+  private async resolveMediaPlaylist(signal: AbortSignal, url: string): Promise<string | null> {
+    const text = await this.fetchPlaylistText(url, signal);
+    if (text === null) {
+      return null;
+    }
     if (text.includes('#EXT-X-STREAM-INF')) {
       let bestBandwidth = -1;
       let bestUri = url;
@@ -781,11 +834,16 @@ export class WebcodecsHlsRecordingService {
     onSegment: (segmentUrl: string, kind: 'mp4' | 'ts', key: AesKeyContext | null) => Promise<boolean>,
   ): Promise<void> {
     let cursor = await this.resolveMediaPlaylist(signal, playlistUrl);
+    if (cursor === null) {
+      return;
+    }
     const fetched = new Set<string>();
 
     while (!signal.aborted) {
-      const resp = await this.bridge.fetch(cursor, { signal });
-      const text = await resp.text();
+      const text = await this.fetchPlaylistText(cursor, signal);
+      if (text === null) {
+        return;
+      }
       const lines = text.split('\n');
       const kind: 'mp4' | 'ts' = /\.m4s|mp4/i.test(text) ? 'mp4' : 'ts';
 

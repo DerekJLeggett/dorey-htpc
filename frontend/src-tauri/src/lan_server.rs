@@ -1863,11 +1863,44 @@ mod tests {
             "/home/user/Music/thedorey-recordings/radio-live-radio-session-1/live.m3u8",
         );
         assert!(out.contains(
-            "/__lan/asset/%2Fhome%2Fderek%2FMusic%2Fthedorey%2Drecordings%2Fradio%2Dlive%2Dradio%2Dsession%2D1%2Fseg000%2Ets\n",
+            "/__lan/asset/%2Fhome%2Fuser%2FMusic%2Fthedorey%2Drecordings%2Fradio%2Dlive%2Dradio%2Dsession%2D1%2Fseg000%2Ets\n",
         ));
         assert!(out.contains("#EXTINF:4.0,\n"));
         assert!(out.contains("#EXTINF:4.0,\n"));
         assert!(out.starts_with("#EXTM3U\n"));
+    }
+
+    /// Adaptive live TV: the master playlist lists bare variant playlists
+    /// (`live.m3u8`, `mid.m3u8`, `lo.m3u8`) and each variant lists its own
+    /// bare segments. BOTH levels must be anchored onto the session dir, or
+    /// a native-HLS LAN client (Safari iOS, Tizen) collapses every variant
+    /// and segment onto the gateway root and gets 403.
+    #[test]
+    fn asset_playlist_anchors_adaptive_master_and_variant_children() {
+        let dir = "/home/user/Music/thedorey-recordings/live-session-7";
+        let master = rewrite_asset_hls_playlist(
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080\nlive.m3u8\n\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nmid.m3u8\n\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480\nlo.m3u8\n",
+            &format!("{dir}/master.m3u8"),
+        );
+        let prefix = "/__lan/asset/%2Fhome%2Fuser%2FMusic%2Fthedorey%2Drecordings%2Flive%2Dsession%2D7%2F";
+        for variant in ["live", "mid", "lo"] {
+            assert!(
+                master.contains(&format!("{prefix}{variant}%2Em3u8\n")),
+                "variant {variant} not anchored: {master}"
+            );
+            // The STREAM-INF tag itself is preserved verbatim.
+            assert!(master.contains("#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\n"));
+        }
+        assert!(master.starts_with("#EXTM3U\n"));
+        let variant = rewrite_asset_hls_playlist(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nmid_seg000.ts\n#EXTINF:4.0,\nmid_seg001.ts\n",
+            &format!("{dir}/mid.m3u8"),
+        );
+        assert!(
+            variant.contains(&format!("{prefix}mid%5Fseg000%2Ets\n")),
+            "variant segments not anchored: {variant}"
+        );
+        assert!(variant.contains(&format!("{prefix}mid%5Fseg001%2Ets\n")), "{variant}");
     }
 
     /// Windows asset paths carry backslashes (and a drive letter). Their

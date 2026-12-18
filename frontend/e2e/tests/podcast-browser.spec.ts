@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures/test';
-import { mockApiDefaults, mockJson, watchRequest, PUBLIC_API } from '../fixtures/mock-api';
+import { mockApiDefaults, watchRequest } from '../fixtures/mock-api';
 
 const FAKE_PODCAST = {
   id: 42,
@@ -26,6 +26,79 @@ const AUDIO_FEED_XML = feedXml(`
     <enclosure url="${FAKE_EPISODE_AUDIO_URL}" type="audio/mpeg" length="0"/>
   </item>`);
 
+const CATALOG_ROW = {
+  id: FAKE_PODCAST.id,
+  kind: 'podcast',
+  feedUrl: FAKE_FEED_URL,
+  siteUrl: FAKE_PODCAST.link,
+  feedTitle: FAKE_PODCAST.title,
+  feedDescription: 'A test podcast',
+  fetchStatus: 'ok',
+  popularity: FAKE_PODCAST.popularityScore,
+  feedItemCount: FAKE_PODCAST.episodeCount,
+  itunesAuthor: 'Test Author',
+  feedLanguage: 'en',
+};
+
+/**
+ * The discovery catalog ships in the shell now (`rss_catalog_feeds`), and the
+ * feed fetch rides the shell's HTTP plugin. Stub both so a plain browser test
+ * can still browse and play.
+ */
+const INIT_PODCAST_SHELL_STUB = `
+  (() => {
+    const w = window;
+    w.__podcastCatalogRows = w.__podcastCatalogRows || ${JSON.stringify([CATALOG_ROW])};
+    w.__feedXml = w.__feedXml || ${JSON.stringify(AUDIO_FEED_XML)};
+    const pending = new Map();
+    const bodyReads = new Map();
+    let rid = 1;
+    const invoke = (cmd, args = {}) => {
+      switch (cmd) {
+        case 'rss_catalog_feeds':
+          return Promise.resolve(w.__podcastCatalogRows);
+        case 'rss_catalog_categories':
+          return Promise.resolve([]);
+        case 'plugin:http|fetch': {
+          const id = rid++;
+          pending.set(id, { url: String((args.clientConfig || {}).url || '') });
+          return Promise.resolve(id);
+        }
+        case 'plugin:http|fetch_send': {
+          const rec = pending.get(args.rid) || { url: '' };
+          const bodyRid = rid++;
+          pending.set(bodyRid, rec);
+          return Promise.resolve({
+            status: 200,
+            statusText: 'OK',
+            url: rec.url,
+            headers: [['content-type', 'application/rss+xml']],
+            rid: bodyRid,
+          });
+        }
+        case 'plugin:http|fetch_read_body': {
+          const reads = (bodyReads.get(args.rid) ?? 0) + 1;
+          bodyReads.set(args.rid, reads);
+          if (reads === 1) {
+            const bytes = new TextEncoder().encode(w.__feedXml);
+            const out = new Uint8Array(bytes.length + 1);
+            out.set(bytes, 0);
+            out[bytes.length] = 0;
+            return Promise.resolve(out);
+          }
+          return Promise.resolve(new Uint8Array([1]));
+        }
+        case 'plugin:http|fetch_cancel':
+        case 'plugin:http|fetch_cancel_body':
+          return Promise.resolve();
+        default:
+          return Promise.resolve(null);
+      }
+    };
+    w.__TAURI_INTERNALS__ = { invoke, transformCallback: (cb) => cb };
+  })();
+`;
+
 /**
  * Play-latest is fully in-app (no popup tabs): the button fetches the
  * podcast's feed and parses episodes client-side (the bundled catalog carries
@@ -37,17 +110,7 @@ const AUDIO_FEED_XML = feedXml(`
 test.describe('Podcast browser play-latest routing', () => {
   test.beforeEach(async ({ page }) => {
     await mockApiDefaults(page);
-    await mockJson(page, `${PUBLIC_API}/podcasts/top**`, {
-      content: [FAKE_PODCAST], currentPage: 0, totalItems: 1, totalPages: 1, size: 12, hasNext: false, hasPrevious: false,
-    });
-    await page.context().route(FAKE_FEED_URL, (route) =>
-      void route.fulfill({
-        status: 200,
-        contentType: 'application/rss+xml',
-        headers: { 'access-control-allow-origin': '*' },
-        body: AUDIO_FEED_XML,
-      }),
-    );
+    await page.addInitScript(INIT_PODCAST_SHELL_STUB);
   });
 
   test('subscriptions-first: the subscribed dashboard is the default view', async ({ page }) => {
@@ -87,15 +150,7 @@ test.describe('Podcast browser play-latest routing', () => {
       url: videoFeedUrl,
       title: 'Video Podcast',
     };
-    await mockJson(page, `${PUBLIC_API}/podcasts/top**`, {
-      content: [videoPodcast], currentPage: 0, totalItems: 1, totalPages: 1, size: 12, hasNext: false, hasPrevious: false,
-    });
-    await page.context().route(videoFeedUrl, (route) =>
-      void route.fulfill({
-        status: 200,
-        contentType: 'application/rss+xml',
-        headers: { 'access-control-allow-origin': '*' },
-        body: `<?xml version="1.0" encoding="UTF-8"?>
+    const videoXml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel>
   <title>Video Podcast</title>
   <item>
@@ -103,9 +158,20 @@ test.describe('Podcast browser play-latest routing', () => {
     <link>https://example-cdn.test/watch/episode-1</link>
     <enclosure url="https://example-cdn.test/episode-1.mp4" type="video/mp4" length="0"/>
   </item>
-</channel></rss>`,
-      }),
-    );
+</channel></rss>`;
+    await page.addInitScript(({ rows, xml }) => {
+      (window as unknown as { __podcastCatalogRows?: unknown }).__podcastCatalogRows = rows;
+      (window as unknown as { __feedXml?: string }).__feedXml = xml;
+    }, {
+      rows: [{
+        ...CATALOG_ROW,
+        id: videoPodcast.id,
+        feedUrl: videoFeedUrl,
+        feedTitle: videoPodcast.title,
+        medium: 'video',
+      }],
+      xml: videoXml,
+    });
     await page.context().route('https://example-cdn.test/episode-1.mp4', (route) =>
       route.fulfill({ status: 200, contentType: 'video/mp4', body: '' }),
     );
@@ -120,14 +186,9 @@ test.describe('Podcast browser play-latest routing', () => {
   });
 
   test('shows an error toast when the podcast has no playable episode', async ({ page }) => {
-    await page.context().route(FAKE_FEED_URL, (route) =>
-      void route.fulfill({
-        status: 200,
-        contentType: 'application/rss+xml',
-        headers: { 'access-control-allow-origin': '*' },
-        body: feedXml(''),
-      }),
-    );
+    await page.addInitScript((xml) => {
+      (window as unknown as { __feedXml?: string }).__feedXml = xml;
+    }, feedXml(''));
 
     await page.goto('/podcasts');
     await page.getByRole('button', { name: /Browse & Subscribe/i }).click();

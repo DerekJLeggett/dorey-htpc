@@ -1,9 +1,8 @@
 import { test, expect } from '../fixtures/test';
 import type { Page } from '@playwright/test';
-import { mockApiDefaults, mockJson, PUBLIC_API } from '../fixtures/mock-api';
+import { mockApiDefaults } from '../fixtures/mock-api';
 
 const FAKE_STATION = {
-  id: 1,
   stationUuid: 'test-station-uuid',
   name: 'Test Radio Station',
   url: 'https://example-cdn.test/stream.mp3',
@@ -17,10 +16,32 @@ const FAKE_STATION = {
   votes: 10,
 };
 
+/** Raw Radio-Browser directory row (the app queries the directory directly). */
+const FAKE_DIRECTORY_ROW = {
+  stationuuid: FAKE_STATION.stationUuid,
+  name: FAKE_STATION.name,
+  url: FAKE_STATION.url,
+  url_resolved: FAKE_STATION.url,
+  homepage: FAKE_STATION.homepage,
+  favicon: FAKE_STATION.favicon,
+  country: FAKE_STATION.country,
+  language: FAKE_STATION.language,
+  tags: FAKE_STATION.tags,
+  codec: FAKE_STATION.codec,
+  bitrate: FAKE_STATION.bitrate,
+  votes: FAKE_STATION.votes,
+  lastcheckok: 1,
+};
+
 test.describe('Radio browser playback routing', () => {
   test.beforeEach(async ({ page }) => {
     await mockApiDefaults(page);
-    await mockJson(page, `${PUBLIC_API}/radio/top**`, { count: 1, stations: [FAKE_STATION] });
+    await page.context().route('https://de1.api.radio-browser.info/json/**', (route) => {
+      if (route.request().url().includes('/json/tags')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([FAKE_DIRECTORY_ROW]) });
+    });
   });
 
   /**
@@ -29,7 +50,7 @@ test.describe('Radio browser playback routing', () => {
    * must switch to 🌐 Internet first.
    */
   async function playFirstStation(page: Page): Promise<void> {
-    await page.locator('.rb-mode-btn').filter({ hasText: 'Internet' }).click();
+    await page.locator('.rb-mode-btn').filter({ hasText: 'Browse & Subscribe' }).click();
     await page.locator('.rb-btn-play').first().click();
   }
 

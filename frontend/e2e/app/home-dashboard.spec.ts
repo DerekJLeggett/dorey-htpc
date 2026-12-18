@@ -350,9 +350,30 @@ test.describe('The home dashboard', () => {
     await loaded(page);
 
     const repairCard = card(page, 'repairs-heading');
-    const inWeek = (repairs ?? []).filter(
-      (repair) => repair.atMs > 0 && repair.atMs > Date.now() - 7 * 86_400_000,
-    ).length;
+    // The card buckets by LOCAL CALENDAR DAY: today and the six days before it
+    // (repair-trend.util's `repairTrend`). A rolling 7×24h window disagrees
+    // with that as soon as a repair sits just outside the first calendar day
+    // (2026-12-18: an entry on Dec 11 at 16:06 counted in the rolling window
+    // but not in the card’s Dec 12–18 week), so the expectation must use the
+    // same day boundary the page draws.
+    const startOfDay = (atMs: number): number => {
+      const date = new Date(atMs);
+      date.setHours(0, 0, 0, 0);
+      return date.getTime();
+    };
+    const dayAt = (base: number, offset: number): number => {
+      const date = new Date(base);
+      date.setDate(date.getDate() + offset);
+      date.setHours(0, 0, 0, 0);
+      return date.getTime();
+    };
+    const today = startOfDay(Date.now());
+    const thisStart = dayAt(today, -6);
+    const inWeek = (repairs ?? []).filter((repair) => {
+      if (!(repair.atMs > 0)) return false;
+      const day = startOfDay(repair.atMs);
+      return day >= thisStart && day <= today;
+    }).length;
     if (!inWeek) {
       // A zero nobody can act on is a card that only takes up space.
       await expect(repairCard).toHaveCount(0);
@@ -371,12 +392,12 @@ test.describe('The home dashboard', () => {
     // The comparison is computed from the SAME log this spec just read, so the
     // assertion follows the host: no repair in the seven days before leaves the
     // line absent, and any leaves it naming the week before.
-    const lastWeek = (repairs ?? []).filter(
-      (repair) =>
-        repair.atMs > 0 &&
-        repair.atMs <= Date.now() - 7 * 86_400_000 &&
-        repair.atMs > Date.now() - 14 * 86_400_000,
-    ).length;
+    const lastStart = dayAt(today, -13);
+    const lastWeek = (repairs ?? []).filter((repair) => {
+      if (!(repair.atMs > 0)) return false;
+      const day = startOfDay(repair.atMs);
+      return day >= lastStart && day < thisStart;
+    }).length;
     if (lastWeek === 0) {
       await expect(repairCard.locator('.dash-compare')).toHaveCount(0);
     } else {

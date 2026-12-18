@@ -83,7 +83,7 @@ export default defineConfig({
   // The box runs ONE app process shared by every worker (tuners, store, live
   // playback), so parallelism stays modest: browser loads must not contend
   // with a capture or a transcode that is already running there.
-  workers: 2,
+  workers: Number(process.env.PW_WORKERS ?? 2),
   reporter: [
     ['list'],
     ['html', { open: 'never', outputFolder: 'playwright-report/remote' }],
@@ -101,7 +101,7 @@ export default defineConfig({
     headless: process.env.THEDOREY_E2E_HEADED !== '1',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: process.env.PW_VIDEO ?? 'on',
   },
   projects: [
     ...engines.map((engine) => ({

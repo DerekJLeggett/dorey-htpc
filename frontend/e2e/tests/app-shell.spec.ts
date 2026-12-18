@@ -19,12 +19,13 @@ test.describe('App shell', () => {
   });
 
   test('defaults to TV kiosk mode with its control bar', async ({ page }) => {
+    test.skip(viewportWidth(page) <= 1024, 'Kiosk bar is hidden on phone-width viewports');
     await page.goto('/');
 
     await expect(page.getByRole('button', { name: 'Go to Home' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Focus main menu' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'In-app Back' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Disable TV kiosk mode' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Voice command' })).toBeVisible();
   });
 
   test('disabling TV kiosk mode hides the bar and persists across reloads', async ({ page }) => {
@@ -32,16 +33,19 @@ test.describe('App shell', () => {
     test.skip(viewportWidth(page) <= 1024, 'Header controls are only reachable on wide viewports');
     await page.goto('/');
 
-    await page.getByRole('button', { name: 'Disable TV kiosk mode' }).click();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: /TV mode: on/ }).click();
 
     await expect(page.getByRole('button', { name: 'Go to Home' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Enable TV kiosk mode' })).toBeVisible();
+    await page.getByRole('button', { name: 'More' }).click();
+    await expect(page.getByRole('menuitem', { name: /TV mode: off/ })).toBeVisible();
 
     await page.reload();
     await expect(page.getByRole('button', { name: 'Go to Home' })).toHaveCount(0);
   });
 
   test('kiosk Home button navigates back to the home route', async ({ page }) => {
+    test.skip(viewportWidth(page) <= 1024, 'Kiosk bar is hidden on phone-width viewports');
     await page.goto('/about');
 
     await page.getByRole('button', { name: 'Go to Home' }).click();
@@ -55,20 +59,21 @@ test.describe('App shell', () => {
     await page.goto('/');
 
     const initial = (await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) ?? 'dark';
-    const initialLabel = initial === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+    const initialItem = initial === 'dark' ? /Light theme/ : /Dark theme/;
+    const nextItem = initial === 'dark' ? /Dark theme/ : /Light theme/;
 
-    await page.getByRole('button', { name: initialLabel }).click();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: initialItem }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', initial === 'dark' ? 'light' : 'dark');
-    await expect(page.getByRole('button', { name: initialLabel })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: initial === 'dark' ? 'Switch to dark mode' : 'Switch to light mode' })).toBeVisible();
+    await page.getByRole('button', { name: 'More' }).click();
+    await expect(page.getByRole('menuitem', { name: nextItem })).toBeVisible();
   });
 
   test('voice control toggle is available in the header', async ({ page }) => {
     await page.goto('/');
 
-    // Voice listening can auto-start (or not) depending on the browser, so accept either label.
-    // The old fixed VOICE STATUS diagnostics HUD was removed; the toggle button is all that remains.
-    await expect(page.getByRole('button', { name: /(Start|Stop) voice control/ })).toBeVisible();
+    await page.getByRole('button', { name: 'More' }).click();
+    await expect(page.getByRole('menuitem', { name: /Voice control: (on|off)/ })).toBeVisible();
   });
 
   test('voice toast appears on a voice event and auto-hides', async ({ page }) => {
@@ -144,20 +149,18 @@ test.describe('App shell', () => {
   // a mouse click would itself move focus into the header button.
   test('kiosk focus management does not steal focus from the header on navigation', async ({ page }) => {
     test.skip(viewportWidth(page) <= 1024, 'Dropdown affordance is desktop-only');
-    await page.goto('/');
+    await page.goto('/iptv');
 
     await expect(page.getByRole('button', { name: 'Go to Home' })).toBeVisible();
 
-    // Keyboard-navigate into the IPTV submenu the way a remote user would.
-    const dropdownToggle = page.locator('.iptv-menu-dropdown').getByRole('button');
-    await dropdownToggle.focus();
-    const recordings = page.getByRole('menuitem', { name: 'Recordings' });
+    // Keyboard-navigate into the TV section's header row the way a remote user would.
+    const recordings = page.locator('.gh-subnav__link', { hasText: 'Recordings' });
     await expect(recordings).toBeVisible();
     await recordings.focus();
 
     // Activate the link with the keyboard: the route changes while focus stays
     // on the link. The kiosk re-focus timer must NOT yank focus to the kiosk
-    // default control (which would close the submenu mid-interaction).
+    // default control (which would close the subnav mid-interaction).
     await recordings.press('Enter');
     await expect(page).toHaveURL(/\/iptv\/recordings/);
 
@@ -167,42 +170,40 @@ test.describe('App shell', () => {
 
   test('kiosk focus management still re-grabs focus outside the header on navigation', async ({ page }) => {
     test.skip(viewportWidth(page) <= 1100, 'Focus assertion is for the desktop kiosk layout');
-    await page.goto('/');
+    await page.goto('/twitch');
 
     await expect(page.getByRole('button', { name: 'Go to Home' })).toBeVisible();
 
-    // Focus a content link (home page tile), not the header, then navigate
-    // with the keyboard so focus never lands on a header control. Scope to the
-    // home tile: the header nav has a Pose Demo link too, and it comes first
-    // in the DOM.
-    const poseDemo = page.locator('a.tv-guide-link', { hasText: 'Pose Demo' });
-    await poseDemo.focus();
-    await poseDemo.press('Enter');
-    await expect(page).toHaveURL(/\/pose-demo/);
+    // Focus a content link (not in the header), then navigate with the
+    // keyboard so focus never lands on a header control.
+    const contentLink = page.locator('main a.tw__link-btn');
+    await expect(contentLink).toBeVisible();
+    await contentLink.focus();
+    await contentLink.press('Enter');
+    await expect(page).toHaveURL(/\/about/);
 
-    // The activated link is destroyed with the old route, so the kiosk default
-    // (header Home control) must receive focus again.
-    await expect(page.locator('[data-tv-kiosk-default="true"]')).toBeFocused({ timeout: 5_000 });
+    // The activated link is destroyed with the old route, so focus must land
+    // on the new page's first control (not be lost to the document body).
+    await expect
+      .poll(() => page.evaluate(() => !!document.activeElement?.closest('#main-content')), { timeout: 5_000 })
+      .toBe(true);
   });
 
   test('nav dropdowns reveal submenu links that navigate', async ({ page }) => {
     test.skip(viewportWidth(page) <= 1024, 'Dropdown affordance is desktop-only');
-    await page.goto('/');
+    await page.goto('/iptv');
 
-    // Open the submenus by clicking their toggle buttons (toggleSubmenu sets
-    // display:block explicitly). Clicking is deterministic on every engine —
-    // revealing via :focus-within depends on focus persistence, which webkit's
-    // kiosk focus management disrupts after programmatic focus().
-    await page.locator('.iptv-menu-dropdown').getByRole('button').click();
-    await expect(page.getByRole('menuitem', { name: 'Recordings' })).toBeVisible();
-    await page.getByRole('menuitem', { name: 'Recordings' }).click();
+    // The TV section's own row holds the guide's pages.
+    const recordings = page.locator('.gh-subnav__link', { hasText: 'Recordings' });
+    await expect(recordings).toBeVisible();
+    await recordings.click();
     await expect(page).toHaveURL(/\/iptv\/recordings/);
 
-    // RSS dropdown -> subscriptions.
-    await page.goto('/');
-    await page.locator('.rss-menu-dropdown').getByRole('button').click();
-    await expect(page.getByRole('menuitem', { name: 'Subscriptions' })).toBeVisible();
-    await page.getByRole('menuitem', { name: 'Subscriptions' }).click();
+    // The More menu holds the remaining library destinations.
+    await page.getByRole('button', { name: 'More' }).click();
+    const subscriptions = page.getByRole('menuitem', { name: /RSS subscriptions/ });
+    await expect(subscriptions).toBeVisible();
+    await subscriptions.click();
     await expect(page).toHaveURL(/\/subscriptions/);
   });
 });

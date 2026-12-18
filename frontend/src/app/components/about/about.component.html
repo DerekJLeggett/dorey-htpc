@@ -60,7 +60,11 @@
     <h2>Updates</h2>
     @switch (updatePhase()) {
       @case ('idle') {
-        <p class="section-help">Automatic updates are on — TheDorey checks for a new version shortly after launch.</p>
+        @if (appUpdates.autoCheck()) {
+        <p class="section-help">Automatic update checks are on — TheDorey looks for a new version shortly after launch.</p>
+        } @else {
+        <p class="section-help">Automatic update checks are off. Press Check for updates to look for a new version.</p>
+        }
       }
       @case ('checking') {
         <p class="section-help" role="status">Checking for updates…</p>
@@ -86,6 +90,13 @@
         <p class="section-help storage-error">Update check failed: {{ updateMessage() }}</p>
       }
     }
+    <p class="section-help">
+      <label data-update-auto-check>
+        <input type="checkbox" [checked]="appUpdates.autoCheck()"
+          (change)="setUpdateAutoCheck($event)" />
+        Check for updates automatically after launch
+      </label>
+    </p>
     <p class="section-help">
       <button type="button" class="btn btn-secondary" (click)="checkForUpdates()" [disabled]="appUpdates.busy()">Check for updates</button>
     </p>

@@ -35,6 +35,7 @@ import { BrowserCapabilitiesService } from '../../services/browser-capabilities.
 import { CaptureToastService } from '../../services/capture-toast.service';
 import { resolveBackendUrl, normalizeBroadcastChannelUrl, isAtscChannelUrl } from '../../services/playback-url.util';
 import { isNativeShell } from '../../services/native-http.util';
+import { isLanClient } from '../../services/platform-info';
 import { bustPlaylistCache } from '../../services/hls-playlist-cache.util';
 import {
   hlsFailureMessage,
@@ -3631,6 +3632,13 @@ export class IptvViewerComponent {
 
   private buildLiveHlsConfig(m3u8Url: string): any {
     return {
+      // Live TV from this box now ships an adaptive ladder (source / 720p /
+      // 480p rungs in one master playlist). On a LAN device, cap the chosen
+      // rung to the player's rendered size so a phone or a small window does
+      // not pull the full 4 Mbps 1080p stream just because Wi-Fi is fast.
+      // The kiosk (native shell, fixed 1080p screen) keeps hls.js's default
+      // so the desktop picture is never capped; CDN playlists have no cap.
+      ...(isEncodedAssetPlaylist(m3u8Url) && isLanClient() ? { capLevelToPlayerSize: true } : {}),
       // Keep a larger live buffer so the player does not stall on every brief
       // network hiccup while playing a DVR/live stream. Segment-COUNT form
       // only: hls.js throws "Illegal hls.js config" if the seconds-based

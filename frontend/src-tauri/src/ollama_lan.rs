@@ -362,11 +362,11 @@ Active Connections\r
         let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 00000000:2CAA 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 40201 1 0000000000000000 100 0 0 10 0
    1: 0100007F:2CAA 0100007F:EEFE 01 00000000:00000000 00:00000000 00000000  1000        0 40202 1 0000000000000000 20 4 30 10 -1
-   2: B9A1C0A8:2CAA 9701A8C0:8A18 01 00000000:00000000 00:00000000 00000000  1000        0 40203 1 0000000000000000 20 4 30 10 -1
+   2: B9A1C0A8:2CAA 970200C0:8A18 01 00000000:00000000 00:00000000 00000000  1000        0 40203 1 0000000000000000 20 4 30 10 -1
 ";
         let (listen, remotes) = parse_proc_tcp(table, 11434);
         assert!(listen, "00000000 is bound to every interface");
-        // The words are printed little-endian, so 9701A8C0 is 192.0.2.151,
+        // The words are printed little-endian, so 970200C0 is 192.0.2.151,
         // and the loopback row is this app talking to itself.
         assert_eq!(
             peers(remotes),

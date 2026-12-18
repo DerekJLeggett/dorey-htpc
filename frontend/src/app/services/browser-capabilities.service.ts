@@ -76,8 +76,8 @@ export class BrowserCapabilitiesService {
     const usage = this.storageUsage();
     if (!usage || usage.quotaBytes <= 0) { return 'usage unknown'; }
     const mb = usage.usageBytes / 1024 / 1024;
-    const gbQuota = usage.quotaBytes / 1024 / 1024 / 1024;
+    const quotaMb = usage.quotaBytes / 1024 / 1024;
     const fmt = (v: number) => (v >= 1024 ? (v / 1024).toFixed(1) + ' GB' : Math.round(v) + ' MB');
-    return `${fmt(mb)} of ${fmt(gbQuota)} available`;
+    return `${fmt(mb)} of ${fmt(quotaMb)} available`;
   }
 }

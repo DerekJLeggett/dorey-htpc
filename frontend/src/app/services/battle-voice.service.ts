@@ -24,6 +24,7 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 
 import { isBossId } from '../components/drive/boss-model';
 import { NativeBridgeService } from './native-bridge.service';
+import { isBrowserKiosk, isLanClient } from './platform-info';
 import { MultiplayerService } from './multiplayer.service';
 import {
   HIT_DAMAGE,
@@ -169,6 +170,13 @@ export class BattleVoiceService {
   private readonly multiplayer = inject(MultiplayerService);
   private readonly bridge = inject(NativeBridgeService);
   private readonly desktop = this.bridge.isDesktop;
+  /**
+   * Spoken output belongs to the device the page is actually on. A LAN tab is
+   * a browser on another machine: `desktop` is true there only because the
+   * gateway fakes the shell bridge, so the shell's TTS would play on the host's
+   * speakers. The box's own kiosk screen keeps the shell voice.
+   */
+  private readonly hostVoice = this.desktop && (!isLanClient() || isBrowserKiosk());
   private readonly micAvailable =
     typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 
@@ -573,7 +581,7 @@ export class BattleVoiceService {
 
   speak(text: string): void {
     this.lastSpokeAtMs = Date.now();
-    if (this.desktop) {
+    if (this.hostVoice) {
       void this.bridge.speakText(text);
       return;
     }
@@ -596,7 +604,7 @@ export class BattleVoiceService {
   }
 
   stopSpeaking(): void {
-    if (this.desktop) {
+    if (this.hostVoice) {
       void this.bridge.stopSpeaking();
       return;
     }

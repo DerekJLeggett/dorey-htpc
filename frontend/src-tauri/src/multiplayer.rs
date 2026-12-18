@@ -1657,7 +1657,7 @@ fn step_police(room: &mut Room, dt: f64) {
     }
 }
 
-/// One city's box, as `standalone/host/boss-streets.json` spells it.
+/// One city's box, as `frontend/src-tauri/boss-streets.json` spells it.
 #[derive(Clone, Debug, serde::Deserialize)]
 struct BossStreet {
     boss: String,
@@ -1671,15 +1671,13 @@ struct BossStreet {
     max_lon: f64,
 }
 
-/// The boxes, compiled in from the file the WEB room reads at runtime.
+/// The boxes, compiled in from the one list the check validates.
 ///
-/// One list, two readers: a city that raises a kaiju on the web host raises a
-/// kaiju on the desktop one, because there is no second copy of the extents to
-/// go stale.
+/// There is no second copy of the extents to go stale.
 fn boss_streets() -> &'static [BossStreet] {
     static STREETS: std::sync::OnceLock<Vec<BossStreet>> = std::sync::OnceLock::new();
     STREETS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../standalone/host/boss-streets.json"))
+        serde_json::from_str(include_str!("../boss-streets.json"))
             .expect("boss-streets.json is the room's own list")
     })
 }

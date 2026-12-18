@@ -18,10 +18,5 @@
     "secure": false,
     "changeOrigin": true,
     "logLevel": "debug"
-  },
-  "/room": {
-    "target": "http://127.0.0.1:8791",
-    "ws": true,
-    "changeOrigin": true
   }
 }

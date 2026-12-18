@@ -65,7 +65,6 @@ on the host. AI features use a local [Ollama](https://ollama.com) model.
 |---|---|
 | `frontend/` | Angular app (signals, standalone components, lazy routes) and the Tauri shell in `frontend/src-tauri`. |
 | `scripts/` | Build (deb, arm64 cross-build), catalog snapshots, kiosk and tuner setup, RF tooling. |
-| `standalone/` | The street-drive page packaged as its own small web service (Node host + Docker). |
 | `docker/` | Cross-build and headless-VNC container images. |
 | `docs/` | [User guide](docs/USER-GUIDE.md), [env-only settings](docs/ENV-ONLY-SETTINGS.md), [SIGINT toolkit](docs/SIGINT.md), [3D world view](docs/WORLD-VIEW.md). |
 
@@ -101,8 +100,7 @@ Optional: `THEDOREY_LAN_PORT` (default `8780`, `0` disables the LAN gateway) and
 `THEDOREY_LAN_BIND`; the rest are in [ENV-ONLY-SETTINGS](docs/ENV-ONLY-SETTINGS.md).
 Integrations are configured by you and never bundled: a
 [Schedules Direct](https://www.schedulesdirect.org) account for guide data,
-Ollama for AI features, and your own API keys for the drive page
-(`standalone/.env.example`).
+Ollama for AI features, and your own API keys for the drive page.
 
 ## Testing
 

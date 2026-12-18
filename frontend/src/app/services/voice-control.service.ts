@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom, from, timeout } from 'rxjs';
 import { NativeBridgeService } from './native-bridge.service';
 import { ProfileService } from './profile.service';
-import { isLanClient } from './platform-info';
+import { isBrowserKiosk, isLanClient } from './platform-info';
 import { EnergyVad } from './voice-vad';
 import type { Utterance } from './voice-vad';
 import { isSleepPhrase, stripWakePhrase, wakeGreeting } from './voice-wake';
@@ -2194,8 +2194,9 @@ export class VoiceControlService {
     this.noteSpoken(body);
     // Desktop: speak with the OS synthesiser. WebKitGTK has no
     // speechSynthesis at all, and using both would read every answer twice
-    // in WebView2 (which has one).
-    if (this.nativeBridge.isDesktop) {
+    // in WebView2 (which has one). A LAN tab is a browser on another machine —
+    // use its own speechSynthesis instead of playing from the host's speakers.
+    if (this.nativeBridge.isDesktop && (!isLanClient() || isBrowserKiosk())) {
       this.speakingNow = true;
       const estimate = Math.max(1500, body.split(/\s+/).filter(Boolean).length * 500 + 1500);
       // A shell that never resolves its promise must not leave the mic dead:

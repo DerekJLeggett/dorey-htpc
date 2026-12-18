@@ -35,9 +35,10 @@ on:
       - "frontend/playwright.remote.config.ts"
       - "frontend/scripts/check-parity-counts.mjs"
       - "frontend/scripts/check-room-parity.mjs"
+      - "frontend/scripts/boss-streets-rule.mjs"
       - "frontend/scripts/hud-chips-check.mjs"
       - "frontend/src-tauri/src/multiplayer.rs"
-      - "standalone/host/room.mjs"
+      - "frontend/src-tauri/boss-streets.json"
       - ".github/workflows/frontend-checks.yml"
   pull_request:
     paths:
@@ -51,9 +52,10 @@ on:
       - "frontend/playwright.remote.config.ts"
       - "frontend/scripts/check-parity-counts.mjs"
       - "frontend/scripts/check-room-parity.mjs"
+      - "frontend/scripts/boss-streets-rule.mjs"
       - "frontend/scripts/hud-chips-check.mjs"
       - "frontend/src-tauri/src/multiplayer.rs"
-      - "standalone/host/room.mjs"
+      - "frontend/src-tauri/boss-streets.json"
   workflow_dispatch: {}
 
 permissions:
@@ -136,28 +138,23 @@ jobs:
         run: npm run check:hud-chips
 
   room-parity:
-    name: The two rooms agree on their rules
-    # The page's room ships twice — Node for the open-web host, Rust for the
-    # desktop app — because they are two runtimes rather than one file that can
-    # be shared. The RULES are what must not drift, and this compares them by
-    # name: a cruiser that chases at 120 on one host and 110 on the other is the
-    # same game played differently, and neither suite would notice.
+    name: The boss street boxes are valid
+    # The boss-street list lives once, in frontend/src-tauri/boss-streets.json,
+    # and the Rust room compiles it in. This checks the boxes and that the room
+    # still reads that file rather than its own copy.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Check the web room against the desktop room
+      - name: Check the boss street boxes
         run: node frontend/scripts/check-room-parity.mjs
 
   drive-resume:
-    name: The hosted drive's room story runs in real browsers
-    # `e2e/drive-resume.spec.ts` boots the dev server and the standalone room
-    # host itself (playwright.config.ts), so it needs no desktop shell, no
-    # tuners and no recordings — the one e2e file that is honest in CI. The
-    # room host needs no npm install: with no build it reports `ok:false` and
-    # still serves the room, which is all this spec drives.
+    name: The drive resume story runs in real browsers
+    # `e2e/drive-resume.spec.ts` boots only the dev server (playwright.config.ts),
+    # so it needs no desktop shell, no tuners and no recordings.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

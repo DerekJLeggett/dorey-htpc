@@ -70,16 +70,5 @@ export default defineConfig({
       timeout: 180_000,
       stdout: 'pipe', // Only emit logs on stderr when piping output to another command
     },
-    // The drive's room, for the join test. The dev server proxies `/room`
-    // (proxy.conf.json), so the page and its lobby are same-origin even though
-    // the room is the standalone host's own process.
-    {
-      command: 'node ../standalone/host/server.mjs',
-      url: 'http://127.0.0.1:8791/health',
-      env: { HOST: '127.0.0.1', PORT: '8791', DRIVE_STATS: '0' },
-      reuseExistingServer: !process.env.CI,
-      timeout: 30_000,
-      stdout: 'pipe',
-    },
   ],
 });

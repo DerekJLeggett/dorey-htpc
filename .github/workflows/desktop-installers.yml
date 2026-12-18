@@ -149,7 +149,6 @@ jobs:
             librsvg2-dev patchelf libssl-dev libxdo-dev libsoup-3.0-dev \
             libjavascriptcoregtk-4.1-dev libgdk-pixbuf-2.0-dev libglib2.0-dev \
             libpango1.0-dev libatk1.0-dev libcairo2-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libasound2-dev libudev-dev libfuse2 pkg-config build-essential
 
       # Windows sidecars only: the Windows label runs on the Linux staging

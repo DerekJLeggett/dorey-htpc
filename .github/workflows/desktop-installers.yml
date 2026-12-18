@@ -107,6 +107,9 @@ jobs:
     continue-on-error: ${{ contains(matrix.os, 'arm') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The version is 0.2.<git commit count>; a shallow clone counts 1.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -226,6 +229,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The tag guard compares against 0.2.<git commit count>.
+          fetch-depth: 0
 
       # Versions are never hand-edited: the deb/Windows builds run this same
       # script, so the tag has to agree with what those legs stamp into the

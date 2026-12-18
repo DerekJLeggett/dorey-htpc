@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- README promo video now uses a GitHub-hosted attachment, so GitHub shows an
+  inline video player.
+
 ## [0.2.1032] - 2026-12-18
 
 ### Added

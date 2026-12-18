@@ -90,6 +90,13 @@ Packaged builds: `scripts/build-desktop-deb.sh` (amd64) and
 `scripts/build-desktop-deb-arm64.sh` (Raspberry Pi). Turn a box into a
 dedicated TV with `sudo scripts/setup-kiosk.sh`.
 
+Precompiled installers are built by GitHub Actions
+(`.github/workflows/desktop-installers.yml`): Linux x86_64 and aarch64
+(`.deb`, `.rpm`, `.AppImage`), Windows x86_64 (`.msi`, `-setup.exe`), and macOS
+arm64 and x86_64 (`.app`, `.dmg`). Pushing a `v*` tag publishes them on the
+repository's Releases page; running the workflow by hand leaves them as run
+artifacts. Installers are unsigned, so the OS may show a first-run warning.
+
 Optional: `THEDOREY_LAN_PORT` (default `8780`, `0` disables the LAN gateway) and
 `THEDOREY_LAN_BIND`; the rest are in [ENV-ONLY-SETTINGS](docs/ENV-ONLY-SETTINGS.md).
 Integrations are configured by you and never bundled: a

@@ -97,10 +97,10 @@ jobs:
             target: x86_64-pc-windows-msvc
             bundles: "msi,nsis"
             tauri_config: src-tauri/tauri.sidecars.conf.json
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             bundles: "app,dmg"
-          - os: macos-13
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             bundles: "app,dmg"
     runs-on: ${{ matrix.os }}
@@ -115,6 +115,7 @@ jobs:
       # Keep the version embedded in every installer aligned with the tag
       # checked by the release job (0.2.<commit count>).
       - name: Stamp app version for this commit
+        shell: bash
         run: ./scripts/sync-app-version.sh
 
       # Reads the tree only: no install needed, so it fails in a second rather
@@ -169,6 +170,17 @@ jobs:
         run: |
           CONFIG_ARGS=()
           [ -n "${TAURI_CONFIG:-}" ] && CONFIG_ARGS=(--config "$TAURI_CONFIG")
+          # No signing key (a fork or local run): bundle without updater
+          # artifacts instead of failing on the compiled-in pubkey.
+          INCLUDES_SIGNING=0
+          for bundle in ${TAURI_BUNDLES//,/ }; do
+            case "$bundle" in
+              nsis|appimage|app) INCLUDES_SIGNING=1 ;;
+            esac
+          done
+          if [ "$INCLUDES_SIGNING" = "1" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            CONFIG_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+          fi
           npx tauri build --target "${{ matrix.target }}" --bundles "${TAURI_BUNDLES}" "${CONFIG_ARGS[@]}"
 
       # AppImage builds print their artifact with a versioned name; just grab
@@ -179,7 +191,8 @@ jobs:
           mkdir -p dist
           find frontend/src-tauri/target -path '*/bundle/*' -type f \
             \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
-               -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.app.tar.gz' \) \
+               -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.app.tar.gz' \
+               -o -name '*.sig' \) \
             -exec cp {} dist/ \;
           ls -la dist/
 

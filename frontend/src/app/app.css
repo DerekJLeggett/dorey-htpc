@@ -156,9 +156,11 @@
 	line-height: 1;
 	text-decoration: none;
 	white-space: nowrap;
-	/* No colour transition here: while the active tab faded from its idle
-	   colours, axe could sample the low-contrast midpoint on route load
-	   (WebKit failed /radio/recordings). Snap between idle and active. */
+	/* No colour transition here: the global `a` rule fades colour, and while
+	   the active tab faded from its idle colour axe could sample the
+	   low-contrast midpoint on route load (WebKit failed /radio/recordings).
+	   The shorthand overrides the global transition and snaps idle/active. */
+	transition: none;
 }
 
 .gh-tab:hover {

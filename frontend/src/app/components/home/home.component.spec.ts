@@ -345,18 +345,26 @@ function mockShell(overrides: Partial<Record<string, unknown>> = {}): void {
 
 describe('home-insights util', () => {
   it('buckets captures per local day, with empty days as zero columns', () => {
-    const points = dailyActivity(CAPTURES, 14, NOW);
+    // Fixed local midday: using the live clock can put NOW - 1h in yesterday
+    // just after midnight and break the today-bucket assertion.
+    const now = new Date(2026, 5, 15, 12, 0, 0).getTime();
+    const rows = [
+      capture({ started_at: new Date(now - HOUR).toISOString() }),
+      capture({ started_at: new Date(now - 90 * HOUR).toISOString() }),
+      capture({ started_at: new Date(now - 4 * DAY).toISOString() }),
+    ];
+    const points = dailyActivity(rows, 14, now);
 
     expect(points.length).toBe(14);
     expect(points[0].dayStartMs).toBeLessThan(points[13].dayStartMs);
-    expect(points[13].dayStartMs).toBe(startOfDay(NOW));
+    expect(points[13].dayStartMs).toBe(startOfDay(now));
     // Every capture landed in a bucket, and the quiet days are still columns.
-    expect(points.reduce((total, point) => total + point.count, 0)).toBe(CAPTURES.length);
+    expect(points.reduce((total, point) => total + point.count, 0)).toBe(rows.length);
     expect(points[13].count).toBe(1);
     expect(points[13].hours).toBeCloseTo(1, 5);
     expect(points.some((point) => point.count === 0)).toBe(true);
     // Nothing outside the window is invented.
-    expect(dailyActivity([], 3, NOW).every((point) => point.count === 0)).toBe(true);
+    expect(dailyActivity([], 3, now).every((point) => point.count === 0)).toBe(true);
   });
 
   it('ranks one field per group, case-insensitively, and drops blanks', () => {

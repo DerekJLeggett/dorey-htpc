@@ -58,6 +58,49 @@ Everything is local-first: catalogs ship inside the app, outbound requests carry
 no cookies or viewer fingerprint, and recordings, transcripts and artwork stay
 on the host. AI features use a local [Ollama](https://ollama.com) model.
 
+## Ways to run it
+
+You can pick the deployment shape that fits the box. The same backend and the
+same UI serve all of these.
+
+| Shape | What runs on the host | What the user sees | Good for |
+|---|---|---|---|
+| **Headless service** | `thedorey-server` from the server `.deb` (`THEDOREY_DEPLOY_PACKAGE=server bash scripts/deploy-headless.sh --local`) or the Docker image. No display, no Wayland, no WebKit. | Nothing on the host. Every device opens `http://<host>:8780/` in a browser, PWA or TV. | A mini PC, NAS or Pi in a cupboard as a whole-home DVR and media server. |
+| **Headless + Wayland kiosk** | The headless service owns the tuners, DVR and LAN gateway. A Wayland compositor (`cage`) on tty1 paints the screen. | The full 10-foot UI on a TV, remote or phone controlled. | A Pi or mini PC connected to the living-room TV. |
+| **Tauri shell app** | The desktop package (`the-dorey` on Linux, `.msi`/`.exe` on Windows, `.dmg`/`.app` on macOS). Runs the backend and its own webview window. | A normal desktop window, or full screen. | A laptop or desktop used directly as a media centre. |
+| **LAN browser only** | Nothing new: any running host above serves the LAN gateway. | Any browser tab on a phone, tablet, laptop or TV. | Watching or managing from other rooms without installing anything. |
+
+Details for each shape:
+
+- **Headless service** — `the-dorey-server` is the same app on Tauri's no-op
+  runtime. It needs no display and no Wayland session. The Docker image runs the
+  same binary. Open `http://<host>:8780/` on any LAN device; `:8743` serves HTTPS
+  when TLS is configured. `THEDOREY_LAN_PORT=0` turns the gateway off.
+- **Wayland kiosk** — `sudo scripts/setup-kiosk.sh` installs a `cage` Wayland
+  session on tty1, pins the output mode, masks `getty@tty1` and switches the
+  headless user unit off (native client) or on (browser client). Pick the kiosk
+  client at install time with `THEDOREY_KIOSK_CLIENT`:
+  - `native` (default) — the app's own webview from the desktop package. One
+    process.
+  - `browser` — Chromium pointing at the LAN gateway, with the headless server
+    package as the engine. Use `scripts/install-kiosk-browser.sh` to install
+    Chromium, `cage`, `wlr-randr`, `grim`, `curl` and the kiosk in one command.
+  `scripts/setup-kiosk.sh` also handles the TV remote: the power key blanks the
+  screen while recordings keep running, and `--status`, `--check-screen`,
+  `--cycle` and `--remove` manage the box.
+- **Tauri shell app** — run `npm run app:dev` for live reload, or
+  `npm run app:build` / the GitHub Release installers for a packaged app. The
+  desktop window also serves the LAN gateway, so phones and TVs on the network
+  can use it at the same time.
+- **LAN browser access** — no client install, no app store. The Angular UI is
+  the same code in a browser tab, a PWA, the desktop window, or a kiosk. A TV
+  browser gets the 10-foot layout (4-way + OK + Back), and
+  `http://<host>:8780/remote` is the phone remote.
+- **Optional virtual desktops** — `sudo scripts/setup-xvfb-vnc.sh` adds an
+  off-screen X desktop (port 5900) and a VNC mirror of the kiosk TV screen
+  (port 5901, via `wayvnc`). It is additive and leaves the kiosk and gateway
+  alone.
+
 ## Usage scenarios
 
 - **Living-room HTPC / kiosk** — a Pi or mini PC boots straight into the app

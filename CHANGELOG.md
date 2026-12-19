@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- README section on deployment shapes: headless service, Wayland kiosk with
+  native or browser client, Tauri shell app, LAN browser access and optional
+  VNC desktops.
+
 ### Fixed
 
 - README promo video now uses a GitHub-hosted attachment, so GitHub shows an

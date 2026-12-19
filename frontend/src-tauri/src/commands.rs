@@ -2887,6 +2887,106 @@ pub async fn feed_summary_refresh(
     .map_err(|e| format!("summary task failed: {e}"))?
 }
 
+/// Stored articles of ONE subscribed feed, newest first (the RSS reader reads
+/// these first, so recent stories show without waiting for the network).
+#[tauri::command]
+pub fn feed_articles_list(
+    state: tauri::State<AppState>,
+    feed_url: String,
+    profile_id: Option<i64>,
+    limit: Option<i64>,
+) -> Result<Vec<crate::store::FeedArticle>, String> {
+    state.store.feed_articles_for_feed(
+        profile_id.unwrap_or(crate::store::DEFAULT_PROFILE_ID),
+        feed_url.trim(),
+        0,
+        limit.unwrap_or(100).clamp(1, 500),
+    )
+}
+
+/// Fetch ONE subscribed feed into the local store now (no model run). Used by
+/// the RSS reader to prefetch fresh stories when a feed is opened.
+#[tauri::command]
+pub async fn feed_articles_refresh(
+    app: crate::AppHandle,
+    state: tauri::State<'_, AppState>,
+    feed_url: String,
+    profile_id: Option<i64>,
+) -> Result<usize, String> {
+    let store = state.store.clone();
+    let profile = profile_id.unwrap_or(crate::store::DEFAULT_PROFILE_ID);
+    let catalog = crate::rss_catalog::catalog(&app).ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::feed_briefing::refresh_one(
+            &store,
+            profile,
+            feed_url.trim(),
+            catalog.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("feed refresh task failed: {e}"))?
+}
+
+/// How long stored RSS articles are kept.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedRetention {
+    /// What the shell deletes by right now, in days.
+    pub effective_days: u32,
+    /// About's saved choice, if any.
+    pub chosen_days: Option<u32>,
+    /// The deployment env var or built-in default.
+    pub default_days: u32,
+    pub env_set: bool,
+}
+
+fn feed_retention_state(store: &crate::store::Store) -> FeedRetention {
+    let chosen = store
+        .pref_get(crate::feed_briefing::RETENTION_DAYS_PREF)
+        .ok()
+        .flatten()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| (1..=crate::feed_briefing::MAX_RETENTION_DAYS).contains(n));
+    let default = crate::feed_briefing::env_retention_days();
+    FeedRetention {
+        effective_days: chosen.unwrap_or(default),
+        chosen_days: chosen,
+        default_days: default,
+        env_set: std::env::var("THEDOREY_FEED_RETENTION_DAYS").is_ok(),
+    }
+}
+
+#[tauri::command]
+pub fn feed_retention_get(state: tauri::State<AppState>) -> FeedRetention {
+    feed_retention_state(&state.store)
+}
+
+/// `None` clears About's choice (the env var / default apply again). Old
+/// articles outside the new window are deleted NOW.
+#[tauri::command]
+pub fn feed_retention_set(
+    state: tauri::State<'_, AppState>,
+    days: Option<u32>,
+) -> Result<FeedRetention, String> {
+    match days {
+        Some(n) if !(1..=crate::feed_briefing::MAX_RETENTION_DAYS).contains(&n) => {
+            return Err(format!(
+                "pick a whole number of days between 1 and {}",
+                crate::feed_briefing::MAX_RETENTION_DAYS
+            ))
+        }
+        Some(n) => state
+            .store
+            .pref_set(crate::feed_briefing::RETENTION_DAYS_PREF, &n.to_string())?,
+        None => state
+            .store
+            .pref_set(crate::feed_briefing::RETENTION_DAYS_PREF, "")?,
+    }
+    crate::feed_briefing::prune_all_profiles(&state.store);
+    Ok(feed_retention_state(&state.store))
+}
+
 /// Persist the spoken-voice choice (About → Spoken voice). The shell needs its
 /// own copy because it narrates briefings on a schedule, with no webview open.
 #[tauri::command]
@@ -6882,6 +6982,19 @@ pub async fn ollama_transcript_task(
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         crate::ollama::transcript_task(&kind, &text, arg.as_deref(), model.as_deref())
+    })
+    .await
+    .map_err(|e| format!("ollama task failed: {e}"))?
+}
+
+/// Answer a question about what is on the current page, using only the page
+/// context the frontend sends (TV guide show, Coming up lineup, Gaming follows,
+/// signal survey). Interactive budget, so a press never queues behind a
+/// background pass.
+#[tauri::command]
+pub async fn ollama_ask_context(context: String, question: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::ollama::ask_context(&context, &question)
     })
     .await
     .map_err(|e| format!("ollama task failed: {e}"))?

@@ -49,8 +49,47 @@ const PODCAST_MAX_EPISODES: usize = 5;
 /// Transcript characters per episode in the prompt (sampled, not truncated).
 const PODCAST_EPISODE_CHARS: usize = 1200;
 const MAX_PODCAST_PROMPT_CHARS: usize = 9000;
-/// Stored articles older than this are pruned (the digest keeps the gist).
-pub const ARTICLE_RETENTION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// How many days of articles are kept (About's choice >
+/// `THEDOREY_FEED_RETENTION_DAYS` > 30).
+pub const RETENTION_DAYS_PREF: &str = "feed_article_retention_days";
+pub const DEFAULT_RETENTION_DAYS: u32 = 30;
+pub const MAX_RETENTION_DAYS: u32 = 365;
+
+pub fn env_retention_days() -> u32 {
+    std::env::var("THEDOREY_FEED_RETENTION_DAYS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| (1..=MAX_RETENTION_DAYS).contains(n))
+        .unwrap_or(DEFAULT_RETENTION_DAYS)
+}
+
+/// The retention actually enforced right now, in days.
+pub fn retention_days(store: &Store) -> u32 {
+    store
+        .pref_get(RETENTION_DAYS_PREF)
+        .ok()
+        .flatten()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| (1..=MAX_RETENTION_DAYS).contains(n))
+        .unwrap_or_else(env_retention_days)
+}
+
+pub fn retention_ms(store: &Store) -> i64 {
+    i64::from(retention_days(store)) * 24 * 60 * 60 * 1000
+}
+
+/// Prune old articles for every profile (used after the setting changes).
+pub fn prune_all_profiles(store: &Store) -> usize {
+    let cutoff = crate::store::now_ms() - retention_ms(store);
+    let ids: Vec<i64> = store
+        .profiles_list()
+        .map(|rows| rows.into_iter().map(|p| p.id).collect())
+        .unwrap_or_else(|_| vec![crate::store::DEFAULT_PROFILE_ID]);
+    ids.into_iter()
+        .map(|id| store.feed_articles_prune(id, cutoff).unwrap_or(0))
+        .sum()
+}
+
 /// Headlines shown on a briefing card (links back to the provider).
 const CARD_HEADLINES: i64 = 5;
 /// Clock ranges a card prints per episode before it just counts the rest.
@@ -65,6 +104,8 @@ const FEED_SUMMARIES_NIGHTLY: usize = 8;
 const SCHEDULER_TICK: Duration = Duration::from_secs(15 * 60);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_EXCERPT_CHARS: usize = 600;
+/// Full article body kept for offline reading (HTML characters).
+const MAX_CONTENT_CHARS: usize = 20_000;
 const MAX_PROMPT_ARTICLES: usize = 24;
 const MAX_PROMPT_CHARS: usize = 7000;
 
@@ -670,13 +711,13 @@ pub fn status(
             let mut headlines = store.feed_articles_for_topic(
                 profile_id,
                 &digest.category,
-                since - ARTICLE_RETENTION_MS,
+                since - retention_ms(store),
                 CARD_HEADLINES,
             )?;
             if headlines.is_empty() && same_category(&digest.category, DEFAULT_TOPIC) {
                 headlines = store.feed_articles_untopiced(
                     profile_id,
-                    since - ARTICLE_RETENTION_MS,
+                    since - retention_ms(store),
                     CARD_HEADLINES,
                 )?;
             }
@@ -887,11 +928,49 @@ pub fn sync(
         }
     }
 
-    let _ = store.feed_articles_prune(profile_id, now - ARTICLE_RETENTION_MS);
+    let _ = store.feed_articles_prune(profile_id, now - retention_ms(store));
     // Briefings are pruned where both sources are known (regenerate_stale):
     // a podcast-only category is not in any feed's list and must survive this
     // sync.
     Ok(report)
+}
+
+/// Fetch ONE subscribed feed and store its newest items now (the reader's
+/// prefetch). Returns the number of article rows written. No model run.
+pub fn refresh_one(
+    store: &Store,
+    profile_id: i64,
+    feed_url: &str,
+    catalog: Option<&Catalog>,
+) -> Result<usize, String> {
+    let feed_url = feed_url.trim();
+    let subs = store.feeds_list(profile_id)?;
+    let sub = subs
+        .iter()
+        .find(|s| s.feed_url == feed_url)
+        .ok_or_else(|| "that feed is not subscribed".to_string())?;
+    let http = client()?;
+    let now = crate::store::now_ms();
+    let parsed = fetch_feed(&http, feed_url).and_then(|xml| parse_feed(&xml))?;
+    let category = category_for(catalog, feed_url, &sub.title, &parsed);
+    let rows: Vec<FeedArticle> = parsed
+        .items
+        .iter()
+        .filter_map(|item| article_from_item(feed_url, &sub.title, &category, item, now))
+        .collect();
+    if rows.is_empty() {
+        return Err("the feed has no items".into());
+    }
+    let newest = rows.iter().map(|r| r.published_ms).max().unwrap_or(now);
+    let written = store.feed_articles_upsert(profile_id, &rows)?;
+    let _ = store.feed_record_latest(
+        profile_id,
+        feed_url,
+        Some(&iso_from_ms(newest)),
+        &iso_from_ms(now),
+    );
+    let _ = store.feed_articles_prune(profile_id, now - retention_ms(store));
+    Ok(written)
 }
 
 /// Refresh articles and (optionally) the briefings that have new material.
@@ -1054,7 +1133,7 @@ pub fn regenerate_stale(
     // articles are older than the briefing window but still retained keeps
     // its card, exactly like before.
     let keep: Vec<String> = store
-        .feed_article_topics(profile_id, now - ARTICLE_RETENTION_MS)
+        .feed_article_topics(profile_id, now - retention_ms(store))
         .unwrap_or_default()
         .into_iter()
         .chain(material.iter().map(|group| group.category.clone()))
@@ -2507,6 +2586,14 @@ pub fn article_from_item(
                 Some(text)
             }
         },
+        content_html: {
+            let html = body.trim();
+            if html.is_empty() {
+                None
+            } else {
+                Some(truncate(html, MAX_CONTENT_CHARS))
+            }
+        },
         fetched_ms,
         image_url: if !item.image.is_empty() {
             Some(item.image.clone())
@@ -3008,6 +3095,7 @@ mod tests {
                 published: None,
                 published_ms: 0,
                 excerpt: Some("x".repeat(400)),
+                content_html: None,
                 fetched_ms: 0,
                 image_url: None,
                 author: None,
@@ -3531,6 +3619,7 @@ mod tests {
                     published: None,
                     published_ms: now - 3_600_000,
                     excerpt: Some("Prices fell.".into()),
+                    content_html: None,
                     fetched_ms: now - 3_600_000,
                     image_url: None,
                     author: None,
@@ -3839,6 +3928,7 @@ mod tests {
             published: None,
             published_ms: now - 60_000,
             excerpt: Some("The council voted to fund the bridge.".into()),
+            content_html: None,
             fetched_ms: now,
             image_url: None,
             author: None,

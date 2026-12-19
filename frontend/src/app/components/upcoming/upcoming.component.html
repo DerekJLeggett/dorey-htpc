@@ -32,6 +32,13 @@
     </div>
   </header>
 
+  <app-ai-ask
+    heading="AI recording picks"
+    [context]="aiContext()"
+    placeholder="e.g. Which science-fiction shows should I record?"
+    defaultQuestion="Which 3 of these should I record, and why?"
+  />
+
   @if (error()) {
     <p class="up-error" role="alert">{{ error() }}</p>
   } @else {

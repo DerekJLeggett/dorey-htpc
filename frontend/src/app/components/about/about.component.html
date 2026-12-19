@@ -1560,6 +1560,32 @@
     </div>
     }
 
+    <!-- Stored RSS articles: the shell prefetches subscribed feeds into
+         SQLite and deletes articles older than this number of days. -->
+    @if (feedRetention(); as retention) {
+    <div class="url-editor-row">
+      <label class="url-label" for="feed-retention-days">RSS articles kept (days)</label>
+      <div class="url-value-wrap">
+        <input id="feed-retention-days" class="url-input" type="number" min="1" max="365"
+          [value]="retention.chosenDays ?? retention.effectiveDays"
+          [disabled]="feedRetentionBusy()"
+          (change)="setFeedRetention($any($event.target).valueAsNumber)" />
+        @if (retention.chosenDays !== null) {
+        <button type="button" class="btn btn-sm" [disabled]="feedRetentionBusy()"
+          (click)="setFeedRetention(null)">Reset</button>
+        }
+      </div>
+      <p class="default-hint">
+        Stored RSS articles older than {{ retention.effectiveDays }} days are
+        deleted. Recent stories stay in local storage, so the RSS reader shows
+        them right away and still lists them when a feed is offline.
+        @if (retention.envSet) {
+        <span>THEDOREY_FEED_RETENTION_DAYS is also set for this box.</span>
+        }
+      </p>
+    </div>
+    }
+
     <!-- Recording storage: how much disk the library may spend, and how many
          episodes of a followed series are kept. Moved here from the library
          page, which is only the recordings now. -->

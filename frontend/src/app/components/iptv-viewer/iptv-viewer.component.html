@@ -345,6 +345,13 @@
     </div>
     }
     <div style="margin-bottom:1em;color:#ccc;white-space:pre-line;">{{ selectedShow()?.description }}</div>
+    <app-ai-ask
+      heading="Ask AI about this show"
+      [context]="selectedShowAiContext()"
+      placeholder="e.g. Is this worth recording?"
+      defaultQuestion="What is this show about, and is it worth watching?"
+      emptyHint="No show is selected."
+    />
     @if (hasCast(selectedShow()?.cast ?? selectedShow()?.['cast'])) {
     <div style="margin-bottom:1em;color:#fff;background:#222;padding:0.75em;border-radius:6px;">
       <button type="button" (click)="toggleCastCollapsed()" aria-expanded="{{ !castCollapsed() }}"

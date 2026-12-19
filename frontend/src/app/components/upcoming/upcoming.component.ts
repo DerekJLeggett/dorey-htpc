@@ -15,6 +15,8 @@ import type {
   UpcomingGuide,
   UpcomingTitle,
 } from '../../models/upcoming-guide.model';
+import { AiAskComponent } from '../ai-ask/ai-ask.component';
+import { upcomingAiContext } from '../../services/ai-context.util';
 import { NativeMediaService } from '../../services/native-media.service';
 import type { DvrSeriesSweepState } from '../../services/native-media.service';
 import { ruleSweepLine, ruleSweepStat } from '../../services/series-sweep.util';
@@ -93,7 +95,7 @@ type QueueTroubleRow = AttentionRow;
  */
 @Component({
   selector: 'app-upcoming',
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, AiAskComponent],
   templateUrl: './upcoming.component.html',
   styleUrl: './upcoming.component.css',
   // A grid of up to 300 tiles: an unrelated zone event (a clock, a bell, a
@@ -185,6 +187,9 @@ export class UpcomingComponent implements OnInit, OnDestroy {
   /** The page a "load more" press would ask for, fetched ahead of the press. */
   private prefetched: { key: string; guide: UpcomingGuide } | null = null;
   private prefetching: string | null = null;
+
+  /** What the AI panel sees: the titles currently on this page. */
+  readonly aiContext = computed(() => upcomingAiContext(this.titles()));
 
   readonly total = computed(() => this.guide()?.totalTitles ?? 0);
   readonly canLoadMore = computed(() => !!this.guide()?.truncated);

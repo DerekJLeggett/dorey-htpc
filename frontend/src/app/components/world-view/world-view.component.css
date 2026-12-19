@@ -256,6 +256,57 @@
   color: var(--text-secondary);
 }
 
+/* The selected flight's card: the airline logo beside the route and airframe
+   facts, so a callsign becomes a flight a person can read. */
+.world-flight {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.45rem;
+  background: var(--bg-primary);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.world-flight__logo {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 0.3rem;
+  padding: 0.2rem;
+}
+
+.world-flight__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.world-flight__line {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.world-flight__route {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.world-flight__photo {
+  max-width: 100%;
+  max-height: 7rem;
+  object-fit: contain;
+  border-radius: 0.3rem;
+}
+
 /* A phone gets the panel across the top rather than a tall column down one
    side: the map underneath is the thing being looked at, and thumb-sized
    controls stay where they are. */

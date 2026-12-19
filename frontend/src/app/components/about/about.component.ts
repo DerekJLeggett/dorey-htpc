@@ -1984,6 +1984,7 @@ export class AboutComponent implements OnDestroy {
       this.refreshCacheLimits(),
       this.refreshOtaAndWorkers(),
       this.refreshPodcastKeep(),
+      this.refreshFeedRetention(),
       // Whether the shell already holds an Auto.dev key (never the key).
       this.refreshCarKey(),
       // The same question for Arizona DOT's key: the world map's cameras and
@@ -2230,6 +2231,49 @@ export class AboutComponent implements OnDestroy {
       this.recordingDirNotice.set(`Could not save the podcast episode limit: ${err}`);
     } finally {
       this.podcastKeepBusy.set(false);
+    }
+  }
+
+  // ---- RSS article retention ----------------------------------------------
+  //
+  // The shell prefetches subscribed feeds into SQLite and deletes stored
+  // articles older than the chosen number of days.
+  readonly feedRetention = signal<{
+    effectiveDays: number;
+    chosenDays: number | null;
+    defaultDays: number;
+    envSet: boolean;
+  } | null>(null);
+  readonly feedRetentionBusy = signal(false);
+
+  private async refreshFeedRetention(): Promise<void> {
+    const retention = await (this.nativeMedia.feedRetentionGet?.() ?? Promise.resolve(null)).catch(
+      () => null,
+    );
+    this.feedRetention.set(retention);
+  }
+
+  /** `null` clears the choice (the env var / default apply again). */
+  async setFeedRetention(value: number | null): Promise<void> {
+    if (this.feedRetentionBusy()) {
+      return;
+    }
+    if (value !== null && (!Number.isInteger(value) || value < 1 || value > 365)) {
+      this.recordingDirNotice.set('Pick a whole number of days between 1 and 365.');
+      return;
+    }
+    this.feedRetentionBusy.set(true);
+    try {
+      const retention = await this.nativeMedia.feedRetentionSet?.(value);
+      if (retention) {
+        this.feedRetention.set(retention);
+      } else {
+        await this.refreshFeedRetention();
+      }
+    } catch (err) {
+      this.recordingDirNotice.set(`Could not save the RSS article retention: ${err}`);
+    } finally {
+      this.feedRetentionBusy.set(false);
     }
   }
 

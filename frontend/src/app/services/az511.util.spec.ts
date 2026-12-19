@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Az511Alert, Az511Camera, Az511WeatherStation } from '../models/az511.model';
+import type {
+  Az511Alert,
+  Az511Camera,
+  Az511TrafficEvent,
+  Az511WeatherStation,
+} from '../models/az511.model';
 import {
   ALERT_HEADLINE_MAX,
   activeAlerts,
@@ -18,6 +23,12 @@ import {
   cameraPopupHtml,
   camerasWithin,
   distanceMiles,
+  EVENT_LAYER_ID,
+  EVENT_SOURCE_ID,
+  eventCollection,
+  eventLayers,
+  eventLine,
+  eventPopupHtml,
   matchRouteTrip,
   matchRouteTrips,
   milesText,
@@ -554,6 +565,67 @@ describe('matching a spoken trip name', () => {
       { west: 170, south: -10, east: -170, north: 10 },
     );
     expect(wrapping.map((row) => row.id)).toEqual([9]);
+  });
+});
+
+describe('AZ 511 traffic incidents', () => {
+  const event = (overrides: Partial<Az511TrafficEvent> = {}): Az511TrafficEvent => ({
+    id: 42,
+    roadway: 'I-10',
+    direction: 'Eastbound',
+    description: 'Crash blocking the right lane',
+    lat: 33.4484,
+    lon: -112.074,
+    lanes: 'Right lane',
+    reported_ms: 1_752_253_380_000,
+    updated_ms: 1_752_253_380_000,
+    ends_ms: null,
+    closure: false,
+    ...overrides,
+  });
+
+  it('draws one point per incident that has a real coordinate', () => {
+    const collection = eventCollection([
+      event(),
+      event({ id: 43, closure: true }),
+      event({ id: 44, lat: Number.NaN }),
+    ]);
+    expect(collection.type).toBe('FeatureCollection');
+    expect(collection.features.length).toBe(2);
+    const [first, second] = collection.features;
+    expect(first.geometry.coordinates).toEqual([-112.074, 33.4484]);
+    expect(first.properties?.['id']).toBe(42);
+    expect(first.properties?.['closure']).toBe(0);
+    expect(second.properties?.['closure']).toBe(1);
+  });
+
+  it('paints closures red and other incidents amber', () => {
+    const layer = eventLayers()[0];
+    expect(layer.id).toBe(EVENT_LAYER_ID);
+    expect(layer.source).toBe(EVENT_SOURCE_ID);
+    const paint = JSON.stringify((layer as { paint?: unknown }).paint);
+    expect(paint).toContain('#dc2626');
+    expect(paint).toContain('#f59e0b');
+    expect(paint).toContain('closure');
+  });
+
+  it('words the road, or names the event when the feed has no road', () => {
+    expect(eventLine(event())).toBe('I-10 · Eastbound');
+    expect(eventLine(event({ direction: 'Unknown' }))).toBe('I-10');
+    expect(eventLine(event({ roadway: '', direction: '' }))).toBe('Traffic event 42');
+  });
+
+  it('builds an escaped popup with the description, lanes and closure label', () => {
+    const html = eventPopupHtml(
+      event({ description: '<b>Crash</b>', lanes: 'All lanes', closure: true }),
+    );
+    expect(html).toContain('I-10 · Eastbound');
+    expect(html).toContain('Road closed');
+    expect(html).toContain('&lt;b&gt;Crash&lt;/b&gt;');
+    expect(html).not.toContain('<b>Crash</b>');
+    expect(html).toContain('All lanes');
+    expect(html).toContain('AZ 511 traffic event');
+    expect(eventPopupHtml(event())).toContain('Traffic incident');
   });
 });
 

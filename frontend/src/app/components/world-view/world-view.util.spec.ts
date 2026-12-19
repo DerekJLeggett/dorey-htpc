@@ -389,6 +389,62 @@ describe('3D world view', () => {
     expect(html).toContain('squawk &lt;b&gt;');
   });
 
+  it('adds the airline, logo and route to the popup when the lookup landed', () => {
+    const craft: Aircraft = {
+      hex: 'a1b2c3',
+      flight: 'UAL123',
+      lat: 0,
+      lon: 0,
+      altitudeFt: 35000,
+      ground: false,
+      speedKts: 420,
+      track: 90,
+      squawk: null,
+      seenSecs: 0.2,
+      rssi: null,
+    };
+    const html = aircraftPopupHtml(craft, {
+      callsign: 'UAL123',
+      airline: {
+        name: 'United <b>Airlines</b>',
+        icao: 'UAL',
+        iata: 'UA',
+        country: 'United States',
+        logoUrl: 'https://images.kiwi.com/airlines/64x64/UA.png',
+      },
+      origin: {
+        iataCode: 'LHR',
+        icaoCode: 'EGLL',
+        name: 'London Heathrow Airport',
+        municipality: 'London',
+        country: 'United Kingdom',
+      },
+      destination: {
+        iataCode: 'IAD',
+        icaoCode: 'KIAD',
+        name: 'Washington Dulles International Airport',
+        municipality: 'Washington',
+        country: 'United States',
+      },
+      aircraft: {
+        registration: 'N12345',
+        type: '777-200',
+        manufacturer: 'Boeing',
+        photoUrl: null,
+      },
+      fetchedMs: 1,
+    });
+    expect(html).toContain('images.kiwi.com/airlines/64x64/UA.png');
+    // A directory string is escaped like the radio strings.
+    expect(html).toContain('United &lt;b&gt;Airlines&lt;/b&gt;');
+    expect(html).not.toContain('United <b>');
+    expect(html).toContain('LHR → IAD');
+    expect(html).toContain('London → Washington');
+    expect(html).toContain('N12345 · Boeing 777-200');
+    // No lookup answer leaves the popup as the radio facts alone.
+    expect(aircraftPopupHtml(craft, null)).not.toContain('images.kiwi.com');
+  });
+
   it('grows one bounded trail per aircraft, and drops the ones that left', () => {
     const at = (hex: string, lon: number, lat: number): Aircraft => ({
       hex,

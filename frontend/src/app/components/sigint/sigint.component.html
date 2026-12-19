@@ -33,6 +33,13 @@
         <p class="sigint-headline">{{ headline() }}</p>
         <p class="sigint-meta">{{ meta() }}</p>
 
+        <app-ai-ask
+          heading="Ask AI about this survey"
+          [context]="aiContext()"
+          placeholder="e.g. Which signals are new since the last survey?"
+          defaultQuestion="Explain this survey in plain language and say what changed."
+        />
+
         <section class="sigint-card" aria-labelledby="sigint-spectrum-heading">
           <div class="sigint-card-head">
             <h2 id="sigint-spectrum-heading">Spectrum</h2>

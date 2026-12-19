@@ -115,3 +115,45 @@ export interface AdsbReport {
   updatedMs: number | null;
   note: string;
 }
+
+/** One airport on a flight route (adsbdb). */
+export interface AircraftAirport {
+  iataCode: string | null;
+  icaoCode: string | null;
+  name: string | null;
+  municipality: string | null;
+  country: string | null;
+}
+
+/** The airline a callsign belongs to, with its logo image URL. */
+export interface AircraftAirline {
+  name: string;
+  icao: string | null;
+  iata: string | null;
+  country: string | null;
+  /** Logo image URL; null when the airline has no two-letter code. */
+  logoUrl: string | null;
+}
+
+/** The airframe lookup: what the hex says the aircraft is. */
+export interface AircraftDetails {
+  registration: string | null;
+  type: string | null;
+  manufacturer: string | null;
+  photoUrl: string | null;
+}
+
+/**
+ * Extra facts for one tracked flight, from adsbdb.com (a public router and
+ * airline directory, keyed by callsign and hex). ADS-B carries only the
+ * callsign, so airline, route and airframe are looked up beside the radio.
+ */
+export interface FlightInfo {
+  callsign: string;
+  airline: AircraftAirline | null;
+  origin: AircraftAirport | null;
+  destination: AircraftAirport | null;
+  aircraft: AircraftDetails | null;
+  /** Epoch ms when the lookup landed. */
+  fetchedMs: number;
+}

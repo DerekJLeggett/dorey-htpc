@@ -29,6 +29,9 @@ describe('SubscriptionFeedViewComponent feed summary', () => {
     lastInvokeError: () => lastError,
     feedSummaries: vi.fn(async () => [] as FeedSummary[]),
     feedSummaryRefresh: vi.fn(async () => null as FeedSummary | null),
+    // The component injects the local subscription store for the feed's title
+    // and logo when it renders stored articles.
+    feedsList: vi.fn(async () => []),
     // An expanded article mounts `app-source-synopsis`, which reads this.
     sourceAnalysis: vi.fn(async () => null),
   };
@@ -91,7 +94,7 @@ describe('SubscriptionFeedViewComponent feed summary', () => {
     expect(component.summary()).toBeNull();
     await component.summariseNow();
 
-    expect(native.feedSummaryRefresh).toHaveBeenCalledWith('https://daily.test/rss');
+    expect(native.feedSummaryRefresh).toHaveBeenCalledWith('https://daily.test/rss', 1);
     expect(component.summary()).toEqual(fresh);
     expect(component.summaryError()).toBeNull();
   });

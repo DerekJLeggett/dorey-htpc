@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 
+import { AiAskComponent } from '../ai-ask/ai-ask.component';
 import type { SigintReport } from '../../models/sigint.model';
 import { NativeBridgeService } from '../../services/native-bridge.service';
 import {
@@ -36,6 +37,7 @@ import {
  */
 @Component({
   selector: 'app-sigint',
+  imports: [AiAskComponent],
   templateUrl: './sigint.component.html',
   styleUrl: './sigint.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -59,6 +61,24 @@ export class SigintComponent implements OnInit {
   readonly changeLine = computed(() => changedSentence(this.report()));
   readonly rows = computed(() => signalRows(this.report()));
   readonly chartLabel = computed(() => chartSummary(this.report()));
+
+  /** What the AI panel sees: the survey's own headline, changes and signals. */
+  readonly aiContext = computed(() => {
+    const report = this.report();
+    if (!report || !report.count) {
+      return '';
+    }
+    const lines = [this.headline(), this.meta(), this.changeLine()];
+    for (const group of this.changes()) {
+      for (const row of group.rows) {
+        lines.push(`${group.label}: ${row}`);
+      }
+    }
+    for (const row of this.rows().slice(0, 40)) {
+      lines.push(`${row.frequency} | ${row.service} | ${row.bandwidth} | ${row.level}`);
+    }
+    return lines.filter((line) => !!line && !!line.trim()).join('\n');
+  });
 
   ngOnInit(): void {
     void this.load();

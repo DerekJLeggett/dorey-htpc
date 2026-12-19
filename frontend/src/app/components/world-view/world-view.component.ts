@@ -46,14 +46,25 @@ import {
 import type {
   Az511Alert,
   Az511Camera,
+  Az511TrafficEvent,
   Az511WeatherStation,
 } from '../../models/az511.model';
-import type { Aircraft, AdsbStatus } from '../../models/adsb.model';
+import type { Aircraft, AdsbStatus, FlightInfo } from '../../models/adsb.model';
+import { FlightInfoService } from '../../services/flight-info.service';
+import {
+  aircraftDetailsText,
+  flightRouteCodes,
+  flightRouteNames,
+  isAirlineCallsign,
+  normalizeCallsign,
+} from '../../services/flight-info.util';
 import {
   CAMERA_CLUSTER_COUNT_LAYER_ID,
   CAMERA_CLUSTER_LAYER_ID,
   CAMERA_LAYER_ID,
   CAMERA_SOURCE_ID,
+  EVENT_LAYER_ID,
+  EVENT_SOURCE_ID,
   ROUTE_LAYER_ID,
   ROUTE_SOURCE_ID,
   WEATHER_LAYER_ID,
@@ -70,6 +81,9 @@ import {
   camerasInView,
   camerasWithin,
   distanceMiles,
+  eventCollection,
+  eventLayers,
+  eventPopupHtml,
   milesText,
   NEAR_LIMIT,
   nearestCameras,
@@ -263,6 +277,7 @@ export class WorldViewComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly bridge = inject(NativeBridgeService);
   private readonly profiles = inject(ProfileService);
+  private readonly flightInfoService = inject(FlightInfoService);
 
   private map: MapLibreMap | null = null;
   // The water cycle on the basemap's own water fill: the phase a tile shows,
@@ -351,6 +366,52 @@ export class WorldViewComponent {
   /** A follow target: every poll re-centres on it until the map is let go. */
   readonly followHex = signal<string | null>(null);
   readonly aircraftOptionLabel = aircraftOptionLabel;
+
+  // Flight details: ADS-B carries the callsign, not the airline or the route.
+  // The directory answer is kept by callsign, with null meaning "asked and
+  // not found"; `selectedHex` is the aircraft whose details are on the panel.
+  readonly selectedHex = signal<string | null>(null);
+  readonly flightInfo = signal<Record<string, FlightInfo | null>>({});
+  readonly selectedAircraft = computed(() => {
+    const hex = this.selectedHex();
+    if (!hex) return null;
+    return this.aircraft().find((craft) => craft.hex === hex) ?? null;
+  });
+  readonly selectedFlightCard = computed(() => {
+    const craft = this.selectedAircraft();
+    if (!craft) return null;
+    const key = normalizeCallsign(craft.flight);
+    const map = this.flightInfo();
+    const info = map[key] ?? null;
+    const checked = Object.prototype.hasOwnProperty.call(map, key);
+    let note = '';
+    if (!info) {
+      if (!craft.flight) {
+        note = 'No callsign heard, so there is no airline or route to look up.';
+      } else if (!isAirlineCallsign(craft.flight)) {
+        note = 'This callsign is not an airline flight, so there is no scheduled route.';
+      } else if (checked) {
+        note = 'This callsign is not in the flight directory.';
+      } else {
+        note = 'Looking up the airline and route…';
+      }
+    }
+    return {
+      label: aircraftLabel(craft),
+      hex: craft.hex,
+      airline: info?.airline?.name ?? null,
+      logoUrl: info?.airline?.logoUrl ?? null,
+      codes: flightRouteCodes(info),
+      names: flightRouteNames(info),
+      airframe: aircraftDetailsText(info?.aircraft ?? null),
+      photoUrl: info?.aircraft?.photoUrl ?? null,
+      note,
+    };
+  });
+  /** Callsigns already asked for, so a poll never repeats a lookup. */
+  private readonly requestedFlights = new Set<string>();
+  private aircraftPopup: maplibregl.Popup | null = null;
+  private aircraftPopupHex: string | null = null;
   /** One trail per heard aircraft, bounded by `TRAIL_MAX_POINTS`. */
   private trails: Record<string, [number, number][]> = {};
   /** The poll while the tracker is on; null when it is off. */
@@ -392,8 +453,20 @@ export class WorldViewComponent {
   // is shell-side; this page only learns whether one is configured.
   readonly cameras = signal<Az511Camera[]>([]);
   readonly weather = signal<Az511WeatherStation[]>([]);
+  /** Live incidents — crashes, closures, roadwork — placed where they are. */
+  readonly events = signal<Az511TrafficEvent[]>([]);
+  readonly eventsError = signal<string | null>(null);
   readonly camsOn = signal(false);
   readonly weatherOn = signal(false);
+  readonly eventsOn = signal(false);
+  readonly eventsNote = computed(() => {
+    const error = this.eventsError();
+    if (error) return error;
+    const count = this.events().length;
+    return count
+      ? `${count} traffic incident${count === 1 ? '' : 's'} on the map — press one for the road, lanes and time reported.`
+      : 'AZ 511 reports no traffic incidents right now.';
+  });
   readonly trafficBusy = signal(false);
   readonly keyConfigured = signal(false);
   readonly trafficKey = signal('');
@@ -487,10 +560,11 @@ export class WorldViewComponent {
   readonly trafficCount = computed(() => {
     const cameras = this.cameras().length;
     const stations = this.weather().length;
-    if (!cameras && !stations) return '';
+    const incidents = this.events().length;
+    if (!cameras && !stations && !incidents) return '';
     return `${cameras} camera${cameras === 1 ? '' : 's'} · ${stations} weather station${
       stations === 1 ? '' : 's'
-    } loaded from az511.com.`;
+    } · ${incidents} incident${incidents === 1 ? '' : 's'} loaded from az511.com.`;
   });
   readonly coordsLabel = computed(() => {
     const here = this.coords();
@@ -1160,10 +1234,12 @@ export class WorldViewComponent {
       // A replaced key must not be answered from the previous one's cache.
       this.cameras.set([]);
       this.weather.set([]);
+      this.events.set([]);
+      this.eventsError.set(null);
       this.alerts.set([]);
       this.trafficNote.set(
         configured
-          ? 'Key saved. Press Cameras or Road weather to put them on the map.'
+          ? 'Key saved. Press Cameras, Road weather or Incidents to put them on the map.'
           : 'Key cleared.',
       );
     } catch (error) {
@@ -1182,9 +1258,10 @@ export class WorldViewComponent {
     }
     this.trafficBusy.set(true);
     const notes: string[] = [];
-    const [cameras, weather, alerts] = await Promise.allSettled([
+    const [cameras, weather, events, alerts] = await Promise.allSettled([
       this.bridge.az511Cameras(),
       this.bridge.az511Weather(),
+      this.bridge.az511Events(),
       this.bridge.az511Alerts(),
     ]);
     if (cameras.status === 'fulfilled' && cameras.value) {
@@ -1196,6 +1273,12 @@ export class WorldViewComponent {
       this.weather.set(weather.value);
     } else if (weather.status === 'rejected') {
       notes.push(String(weather.reason));
+    }
+    if (events.status === 'fulfilled' && events.value) {
+      this.events.set(events.value);
+      this.eventsError.set(null);
+    } else if (events.status === 'rejected') {
+      this.eventsError.set(String(events.reason));
     }
     // A notice that cannot be read is NOT the road's condition, so a refused
     // alerts feed adds no sentence to a note about what loaded.
@@ -1218,6 +1301,7 @@ export class WorldViewComponent {
       void this.refreshCameraPhotos();
     }
     if (this.weatherOn()) this.drawWeather();
+    if (this.eventsOn()) this.drawEvents();
     return usable;
   }
 
@@ -1392,6 +1476,28 @@ export class WorldViewComponent {
     return url;
   }
 
+  async toggleEvents(): Promise<void> {
+    if (this.eventsOn()) {
+      this.removeTrafficLayers(
+        EVENT_SOURCE_ID,
+        eventLayers().map((layer) => layer.id),
+      );
+      this.eventsOn.set(false);
+      return;
+    }
+    if (!this.events().length && !(await this.refreshTraffic())) return;
+    this.drawEvents();
+    this.eventsOn.set(true);
+  }
+
+  private drawEvents(): void {
+    const map = this.map;
+    if (!map || !this.ready()) return;
+    this.putTrafficSource(EVENT_SOURCE_ID, eventCollection(this.events()));
+    for (const layer of eventLayers()) if (!map.getLayer(layer.id)) map.addLayer(layer);
+    this.bindTrafficClick();
+  }
+
   private drawWeather(): void {
     const map = this.map;
     if (!map || !this.ready()) return;
@@ -1444,6 +1550,7 @@ export class WorldViewComponent {
     const map = this.map;
     if (!map) return;
     const layers = [
+      EVENT_LAYER_ID,
       CAMERA_LAYER_ID,
       CAMERA_CLUSTER_LAYER_ID,
       CAMERA_CLUSTER_COUNT_LAYER_ID,
@@ -1469,6 +1576,19 @@ export class WorldViewComponent {
           .catch(() => undefined);
       }
       return;
+    }
+    const eventHit = hits.find((hit) => hit.layer?.id === EVENT_LAYER_ID);
+    if (eventHit) {
+      const incident = this.events().find(
+        (row) => row.id === Number(eventHit.properties?.['id']),
+      );
+      if (incident) {
+        new maplibregl.Popup({ maxWidth: '360px' })
+          .setLngLat(event.lngLat)
+          .setHTML(eventPopupHtml(incident))
+          .addTo(map);
+        return;
+      }
     }
     const cameraHit = hits.find((hit) => hit.layer?.id === CAMERA_LAYER_ID);
     const weatherHit = hits.find((hit) => hit.layer?.id === WEATHER_LAYER_ID);
@@ -1994,6 +2114,22 @@ export class WorldViewComponent {
     const visible = this.visibleAircraft();
     this.drawAircraft(visible);
     this.trackFollowed();
+    this.enrichFlights();
+  }
+
+  /** Ask the directory once per airline callsign in view, off the poll's path. */
+  private enrichFlights(): void {
+    for (const craft of this.visibleAircraft()) {
+      const key = normalizeCallsign(craft.flight);
+      if (!isAirlineCallsign(key) || this.requestedFlights.has(key)) continue;
+      if (Object.prototype.hasOwnProperty.call(this.flightInfo(), key)) continue;
+      if (this.requestedFlights.size >= 200) return;
+      this.requestedFlights.add(key);
+      void this.flightInfoService.lookup(craft.hex, key).then((info) => {
+        this.flightInfo.update((map) => ({ ...map, [key]: info }));
+        this.refreshAircraftPopup();
+      });
+    }
   }
 
   private drawAircraft(list: Aircraft[]): void {
@@ -2283,6 +2419,12 @@ export class WorldViewComponent {
     this.aircraft.set([]);
     this.trails = {};
     this.followHex.set(null);
+    this.selectedHex.set(null);
+    this.flightInfo.set({});
+    this.requestedFlights.clear();
+    this.aircraftPopup?.remove();
+    this.aircraftPopup = null;
+    this.aircraftPopupHex = null;
     this.removeTrafficLayers(
       AIRCRAFT_TRAIL_SOURCE_ID,
       trailLayers().map((layer) => layer.id),
@@ -2320,11 +2462,40 @@ export class WorldViewComponent {
     const craft = this.aircraft().find((row) => row.hex === hex);
     const map2 = this.map;
     if (!craft || !map2) return;
-    new maplibregl.Popup({ maxWidth: '260px' })
+    this.selectedHex.set(hex);
+    this.aircraftPopup?.remove();
+    const info = this.flightInfo()[normalizeCallsign(craft.flight)] ?? null;
+    const popup = new maplibregl.Popup({ maxWidth: '300px' })
       .setLngLat(event.lngLat)
-      .setHTML(aircraftPopupHtml(craft))
+      .setHTML(aircraftPopupHtml(craft, info))
       .addTo(map2);
+    this.aircraftPopup = popup;
+    this.aircraftPopupHex = hex;
+    popup.on('close', () => {
+      if (this.aircraftPopup === popup) {
+        this.aircraftPopup = null;
+        this.aircraftPopupHex = null;
+      }
+    });
   };
+
+  /** Redraw the open popup when the selected flight's lookup lands. */
+  private refreshAircraftPopup(): void {
+    const hex = this.aircraftPopupHex;
+    const popup = this.aircraftPopup;
+    if (!hex || !popup) return;
+    const craft = this.aircraft().find((row) => row.hex === hex);
+    if (!craft) return;
+    popup.setHTML(
+      aircraftPopupHtml(craft, this.flightInfo()[normalizeCallsign(craft.flight)] ?? null),
+    );
+  }
+
+  /** A broken external logo or photo hides itself instead of a broken icon. */
+  onLogoError(event: Event): void {
+    const image = event.target as HTMLImageElement | null;
+    if (image) image.hidden = true;
+  }
 
   /** Frame the highest aircraft: the one a person is most likely to spot. */
   centreOnAircraft(): void {
@@ -2364,6 +2535,7 @@ export class WorldViewComponent {
       return;
     }
     this.followHex.set(wanted);
+    this.selectedHex.set(wanted);
     this.centreOnCraft(craft);
     this.adsbNote.set(
       `Following ${aircraftLabel(craft)} — the map keeps it centred until you stop.`,

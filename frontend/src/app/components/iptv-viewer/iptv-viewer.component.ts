@@ -1,5 +1,7 @@
 import { Component, ChangeDetectionStrategy, untracked } from '@angular/core';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
+import { AiAskComponent } from '../ai-ask/ai-ask.component';
+import { tvShowAiContext } from '../../services/ai-context.util';
 import { ChannelInfoCardComponent } from '../channel-info-card/channel-info-card.component';
 import { DatePipe, CommonModule } from '@angular/common';
 import { signal, computed, inject, viewChild } from '@angular/core';
@@ -153,7 +155,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 @Component({
   selector: 'app-iptv-viewer',
   standalone: true,
-  imports: [CommonModule, DatePipe, ProxiedArtworkDirective, ChannelInfoCardComponent, VideoControlsComponent],
+  imports: [CommonModule, DatePipe, ProxiedArtworkDirective, ChannelInfoCardComponent, VideoControlsComponent, AiAskComponent],
   templateUrl: './iptv-viewer.component.html',
   styleUrls: ['./iptv-viewer.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -5007,6 +5009,10 @@ export class IptvViewerComponent {
   showDetailsModal = signal(false);
   selectedShow = signal<EpgEntry | null>(null);
   selectedShowChannel = signal<ChannelEpgTimelineDto | null>(null);
+  /** What the AI panel sees: the selected show's own guide facts. */
+  selectedShowAiContext = computed(() =>
+    tvShowAiContext(this.selectedShow(), this.selectedShowChannel()?.channelName ?? null),
+  );
 
   // Artwork signals
   artworkImages = signal<string[]>([]);

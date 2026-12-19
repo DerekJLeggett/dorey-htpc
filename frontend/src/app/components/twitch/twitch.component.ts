@@ -13,6 +13,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { AiAskComponent } from '../ai-ask/ai-ask.component';
+import { gamingAiContext } from '../../services/ai-context.util';
 import { NativeBridgeService } from '../../services/native-bridge.service';
 import { NativeMediaService } from '../../services/native-media.service';
 import { ProfileService } from '../../services/profile.service';
@@ -76,7 +78,7 @@ import type { DesktopApp } from '../../models/desktop-app.model';
 @Component({
   selector: 'app-twitch',
   standalone: true,
-  imports: [CommonModule, FormsModule, ProxiedArtworkDirective, RouterLink],
+  imports: [CommonModule, FormsModule, ProxiedArtworkDirective, RouterLink, AiAskComponent],
   templateUrl: './twitch.component.html',
   styleUrls: ['./twitch.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -137,6 +139,11 @@ export class TwitchComponent implements OnInit, OnDestroy {
 
   /** The signed-in account's own games, read on open (one Steam call). */
   readonly library = signal<SteamLibrary | null>(null);
+
+  /** What the AI panel sees: follows, the Steam library and top games. */
+  readonly aiContext = computed(() =>
+    gamingAiContext(this.follows(), this.library(), this.topGames()),
+  );
   readonly libraryBusy = signal(false);
   readonly libraryNote = signal<string | null>(null);
   /** The library row a person opened: its news and who is streaming it. */

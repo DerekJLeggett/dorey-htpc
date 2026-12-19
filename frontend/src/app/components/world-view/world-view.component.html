@@ -188,6 +188,41 @@
         </button>
       </div>
 
+      <!-- The selected flight's directory facts: ADS-B carries the callsign,
+         so the airline, logo, route and airframe come from adsbdb.com. -->
+      @if (selectedFlightCard(); as card) {
+        <div class="world-flight" id="adsb-flight">
+          @if (card.logoUrl) {
+            <img class="world-flight__logo" [src]="card.logoUrl" alt="" width="44"
+              height="44" loading="lazy" (error)="onLogoError($event)" />
+          }
+          <div class="world-flight__body">
+            @if (card.airline) {
+              <strong>{{ card.airline }}</strong>
+            } @else {
+              <strong>{{ card.label }}</strong>
+            }
+            <p class="world-flight__line">{{ card.label }} · <code>{{ card.hex }}</code></p>
+            @if (card.codes) {
+              <p class="world-flight__route">{{ card.codes }}</p>
+            }
+            @if (card.names) {
+              <p class="world-flight__line">{{ card.names }}</p>
+            }
+            @if (card.airframe) {
+              <p class="world-flight__line">{{ card.airframe }}</p>
+            }
+            @if (card.photoUrl) {
+              <img class="world-flight__photo" [src]="card.photoUrl"
+                alt="Photograph of this aircraft" loading="lazy" (error)="onLogoError($event)" />
+            }
+            @if (card.note) {
+              <p class="world-flight__line">{{ card.note }}</p>
+            }
+          </div>
+        </div>
+      }
+
       <p class="world-note">
         The same RTL-SDR the tuner uses hears aircraft at 1090 MHz; the shell
         starts <code>readsb</code> (or <code>dump1090-fa</code> /
@@ -255,6 +290,11 @@
           {{ weatherOn() ? '🌡 Road weather on' : '🌡 Road weather' }}
         </button>
         <button type="button" class="world-btn"
+          [disabled]="!ready() || trafficBusy() || !keyConfigured()"
+          [attr.aria-pressed]="eventsOn()" (click)="toggleEvents()">
+          {{ eventsOn() ? '🚧 Incidents on' : '🚧 Incidents' }}
+        </button>
+        <button type="button" class="world-btn"
           [disabled]="trafficBusy() || !keyConfigured()"
           (click)="refreshTraffic()">Refresh</button>
       </div>
@@ -262,6 +302,9 @@
          none are (a state zoom groups 644 cameras into a dozen counts). -->
       @if (camsOn() && photoNote()) {
         <p class="world-note" id="az511-photo-note" role="status">{{ photoNote() }}</p>
+      }
+      @if (eventsOn()) {
+        <p class="world-note" id="az511-events-note" role="status">{{ eventsNote() }}</p>
       }
 
       <!-- An alert names counties, not a point, so it is a sentence here rather
@@ -447,15 +490,17 @@
         <p class="world-note">{{ count }}</p>
       }
       <p class="world-note">
-        Cameras and road-weather stations: Arizona DOT via
+        Cameras, road-weather stations and live incidents: Arizona DOT via
         <a href="https://www.az511.gov/developers/doc" target="_blank" rel="noopener">az511.com</a>.
         Once the map is zoomed in past 11, each camera in view shows its MOST
         RECENT still pinned at its own position — a press on a still opens the
         road, the readings and the picture in one popup. A camera press still
         opens its picture; a weather press shows air and surface temperature,
         wind and the level of grip; a group of cameras carries a count and zooms
-        in when pressed. The API allows ten calls a minute, so both answers are
-        cached for five minutes.
+        in when pressed. Incidents (crashes, closures, roadwork) are pinned where
+        they are — red when the road is shut, amber otherwise — and a press
+        shows the description, lanes and time reported. The API allows ten calls
+        a minute, so all answers are cached for five minutes.
       </p>
     </details>
   </section>

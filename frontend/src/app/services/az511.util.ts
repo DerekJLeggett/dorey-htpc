@@ -14,7 +14,11 @@ import type {
   LayerSpecification,
 } from 'maplibre-gl';
 
-import type { Az511Camera, Az511WeatherStation } from '../models/az511.model';
+import type {
+  Az511Camera,
+  Az511TrafficEvent,
+  Az511WeatherStation,
+} from '../models/az511.model';
 
 // ---------------------------------------------------------------------------
 // Alerts: the agency's own notices, which name regions and never a point
@@ -103,10 +107,12 @@ export function alertUntilText(endMs: number | null | undefined): string | null 
 
 export const CAMERA_SOURCE_ID = 'az511-cameras';
 export const WEATHER_SOURCE_ID = 'az511-weather';
+export const EVENT_SOURCE_ID = 'az511-events';
 export const CAMERA_LAYER_ID = `${CAMERA_SOURCE_ID}-dots`;
 export const CAMERA_CLUSTER_LAYER_ID = `${CAMERA_SOURCE_ID}-clusters`;
 export const CAMERA_CLUSTER_COUNT_LAYER_ID = `${CAMERA_SOURCE_ID}-cluster-count`;
 export const WEATHER_LAYER_ID = `${WEATHER_SOURCE_ID}-dots`;
+export const EVENT_LAYER_ID = `${EVENT_SOURCE_ID}-dots`;
 
 /** A cluster carries `point_count`; a real camera never does. */
 const IS_CLUSTER = ['has', 'point_count'] as unknown as FilterSpecification;
@@ -724,6 +730,76 @@ export function camerasInView(
       squaredOffset(right, centreLat, centreLon),
   );
   return inside.slice(0, Math.max(0, limit));
+}
+
+export function eventCollection(events: Az511TrafficEvent[]): FeatureCollection<Point> {
+  return {
+    type: 'FeatureCollection',
+    features: (events ?? [])
+      .filter((event) => Number.isFinite(event.lat) && Number.isFinite(event.lon))
+      .map((event) =>
+        point(event.lon, event.lat, {
+          id: event.id,
+          roadway: event.roadway,
+          direction: event.direction,
+          closure: event.closure ? 1 : 0,
+        }),
+      ),
+  };
+}
+
+/** `I-10 · Eastbound`, or `Traffic event 12` when the feed named no road. */
+export function eventLine(event: Az511TrafficEvent): string {
+  const pieces = [event.roadway, event.direction].filter(
+    (piece) => !!piece && piece.trim() && piece.trim().toLowerCase() !== 'unknown',
+  );
+  return pieces.length ? pieces.join(' · ') : `Traffic event ${event.id}`;
+}
+
+/** Red for a road that is shut, amber for every other incident. */
+export function eventLayers(): LayerSpecification[] {
+  const closed = ['==', ['get', 'closure'], 1] as unknown as ExpressionSpecification;
+  return [
+    {
+      id: EVENT_LAYER_ID,
+      type: 'circle',
+      source: EVENT_SOURCE_ID,
+      paint: {
+        'circle-radius': ['case', closed, 10, 7] as unknown as ExpressionSpecification,
+        'circle-color': ['case', closed, '#dc2626', '#f59e0b'] as unknown as ExpressionSpecification,
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': 2,
+      },
+    },
+  ];
+}
+
+/**
+ * A traffic event's popup: what happened, where, how many lanes and when it
+ * was last reported. The feed's words are escaped, never trusted as HTML.
+ */
+export function eventPopupHtml(event: Az511TrafficEvent): string {
+  const label = event.closure ? 'Road closed' : 'Traffic incident';
+  const tone = event.closure ? 'poor' : 'fair';
+  const rows: string[] = [];
+  if (event.lanes) rows.push(event.lanes);
+  const updated = freshness(event.updated_ms ?? event.reported_ms);
+  if (updated !== 'time not recorded') rows.push(`Updated ${updated}`);
+  const until = alertUntilText(event.ends_ms);
+  if (until) rows.push(until);
+  const description = event.description.trim()
+    ? `<p class="az511-popup__meta">${escapeHtml(event.description)}</p>`
+    : '';
+  const details = rows.length
+    ? `<p class="az511-popup__meta">${escapeHtml(rows.join(' · '))}</p>`
+    : '';
+  return `<div class="az511-popup">
+    <strong>${escapeHtml(eventLine(event))}</strong>
+    <p class="az511-popup__grip az511-popup__grip--${tone}">${label}</p>
+    ${description}
+    ${details}
+    <p class="az511-popup__note">AZ 511 traffic event · Arizona DOT</p>
+  </div>`;
 }
 
 export function weatherCollection(

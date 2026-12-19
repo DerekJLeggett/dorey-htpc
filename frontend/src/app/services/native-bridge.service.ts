@@ -1172,6 +1172,16 @@ export class NativeBridgeService {
   }
 
   /**
+   * Answer a question about what is on the current page (desktop or LAN shell
+   * only). The page sends its own visible facts; the shell grounds the local
+   * model on that context and nothing else.
+   */
+  async ollamaAskContext(context: string, question: string): Promise<string> {
+    const core = await import('@tauri-apps/api/core');
+    return (await core.invoke('ollama_ask_context', { context, question })) as string;
+  }
+
+  /**
    * Structured post-recording analysis over a transcript (desktop only).
    * `analysis` returns overview + topics + ads/music + timestamped moments;
    * long captures are sampled and map-reduced shell-side.

@@ -142,6 +142,10 @@ pub const DISPATCHED: &[&str] = &[
     "feed_briefing_refresh",
     "feed_summaries",
     "feed_summary_refresh",
+    "feed_articles_list",
+    "feed_articles_refresh",
+    "feed_retention_get",
+    "feed_retention_set",
     "tts_voice_pref_set",
     "tts_rate_get",
     "tts_rate_pref_set",
@@ -368,6 +372,7 @@ pub const DISPATCHED: &[&str] = &[
     "tts_voices",
     "ollama_summarize_recording",
     "ollama_transcript_task",
+    "ollama_ask_context",
     "ollama_analyze_recording",
     "ollama_diagnose_recording",
     "recording_failure_diagnosis",
@@ -1122,6 +1127,14 @@ fn shard_2(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             ser(tauri::async_runtime::block_on(crate::commands::ollama_transcript_task(kind, text, arg, model)))
 
         }
+        "ollama_ask_context" => {
+            let context: String = take(body, "context", cmd)?;
+
+            let question: String = take(body, "question", cmd)?;
+
+            ser(tauri::async_runtime::block_on(crate::commands::ollama_ask_context(context, question)))
+
+        }
         "ollama_url_get" => {
             Ok(serde_json::to_value(crate::commands::ollama_url_get()).map_err(|e| e.to_string())?)
 
@@ -1254,6 +1267,11 @@ fn shard_3(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             let icon: String = take(body, "icon", cmd)?;
 
             ser(crate::commands::profile_create(state, name, icon))
+
+        }
+        "feed_retention_get" => {
+            let state: tauri::State<AppState> = app.state();
+            Ok(serde_json::to_value(crate::commands::feed_retention_get(state)).map_err(|e| e.to_string())?)
 
         }
         "radio_ota_live_record_start" => {
@@ -1639,6 +1657,16 @@ fn shard_5(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             ser(crate::commands::radio_subscription_remove(state, station_uuid, profile_id))
 
         }
+        "feed_articles_refresh" => {
+            let state: tauri::State<'_, AppState> = app.state();
+            let app: AppHandle = app.clone();
+            let feed_url: String = take(body, "feedUrl", cmd)?;
+
+            let profile_id: Option<i64> = take(body, "profileId", cmd)?;
+
+            ser(tauri::async_runtime::block_on(crate::commands::feed_articles_refresh(app, state, feed_url, profile_id)))
+
+        }
         "radio_ota_hd_record_start" => {
             let state: tauri::State<AppState> = app.state();
             let app: AppHandle = app.clone();
@@ -1966,6 +1994,13 @@ fn shard_7(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             let profile_id: Option<i64> = take(body, "profileId", cmd)?;
 
             ser(crate::commands::feed_record_latest(state, feed_url, latest_item_date, fetched_at, profile_id))
+
+        }
+        "feed_retention_set" => {
+            let state: tauri::State<'_, AppState> = app.state();
+            let days: Option<u32> = take(body, "days", cmd)?;
+
+            ser(crate::commands::feed_retention_set(state, days))
 
         }
         "radio_ota_hd_subchannels" => {
@@ -2659,6 +2694,17 @@ fn shard_10(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             let profile_id: Option<i64> = take(body, "profileId", cmd)?;
 
             ser(crate::commands::feed_summaries(state, profile_id))
+
+        }
+        "feed_articles_list" => {
+            let state: tauri::State<AppState> = app.state();
+            let feed_url: String = take(body, "feedUrl", cmd)?;
+
+            let profile_id: Option<i64> = take(body, "profileId", cmd)?;
+
+            let limit: Option<i64> = take(body, "limit", cmd)?;
+
+            ser(crate::commands::feed_articles_list(state, feed_url, profile_id, limit))
 
         }
         "radio_ota_logos_all" => {

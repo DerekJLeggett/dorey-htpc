@@ -23,7 +23,8 @@
  *    Overture (see docs/WORLD-VIEW.md for the command) served over http(s).
  */
 import type { Feature, FeatureCollection, GeoJSON, Geometry } from 'geojson';
-import type { Aircraft } from '../../models/adsb.model';
+import type { Aircraft, FlightInfo } from '../../models/adsb.model';
+import { aircraftDetailsText, flightRouteCodes, flightRouteNames } from '../../services/flight-info.util';
 import type {
   ExpressionSpecification,
   LayerSpecification,
@@ -683,8 +684,10 @@ function escapeHtml(value: string): string {
 /**
  * A pressed aircraft's popup. Everything here comes from a radio message, so
  * the callsign and the squawk are ESCAPED: a transmitter is not trusted input.
+ * `flight` is the optional directory answer (airline, logo, route, airframe)
+ * shown above the radio facts; it is escaped the same way.
  */
-export function aircraftPopupHtml(craft: Aircraft): string {
+export function aircraftPopupHtml(craft: Aircraft, flight: FlightInfo | null = null): string {
   const rows: string[] = [];
   if (craft.ground) rows.push('On the ground');
   else if (craft.altitudeFt !== null) rows.push(`${Math.round(craft.altitudeFt)} ft`);
@@ -692,9 +695,27 @@ export function aircraftPopupHtml(craft: Aircraft): string {
   if (craft.track !== null) rows.push(`${Math.round(craft.track)}°`);
   if (craft.squawk) rows.push(`squawk ${escapeHtml(craft.squawk)}`);
   const meta = rows.length ? `<div>${rows.join(' · ')}</div>` : '';
+  const logo = flight?.airline?.logoUrl
+    ? `<img src="${escapeHtml(flight.airline.logoUrl)}" alt="" width="36" height="36" ` +
+      `style="width:36px;height:36px;object-fit:contain;flex:none">`
+    : '';
+  const airline = flight?.airline?.name
+    ? `<div><strong>${escapeHtml(flight.airline.name)}</strong></div>`
+    : '';
+  const codes = escapeHtml(flightRouteCodes(flight));
+  const names = escapeHtml(flightRouteNames(flight));
+  const route = codes || names ? `<div>${codes}</div><div>${names}</div>` : '';
+  const airframe = escapeHtml(aircraftDetailsText(flight?.aircraft ?? null));
+  const airframeLine = airframe ? `<div>${airframe}</div>` : '';
+  const header = logo
+    ? `<div style="display:flex;gap:8px;align-items:flex-start">${logo}<div>` +
+      `<strong>${escapeHtml(aircraftLabel(craft))}</strong>${airline}</div></div>`
+    : `<strong>${escapeHtml(aircraftLabel(craft))}</strong>${airline}`;
   return (
-    `<strong>${escapeHtml(aircraftLabel(craft))}</strong>` +
+    header +
     `<div><code>${escapeHtml(craft.hex)}</code></div>` +
+    route +
+    airframeLine +
     meta
   );
 }

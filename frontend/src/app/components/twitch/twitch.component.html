@@ -10,6 +10,14 @@
     }
   </header>
 
+  <app-ai-ask
+    heading="AI gaming picks"
+    [context]="aiContext()"
+    placeholder="e.g. What should I watch tonight?"
+    defaultQuestion="What should I watch or play tonight, and why?"
+    emptyHint="Follow a channel or load your Steam library first, then ask the local model what to play or watch."
+  />
+
   <!-- A plain browser has no shell to mint the app token with, which is a
        different answer from "not configured yet". -->
   @if (shellless()) {

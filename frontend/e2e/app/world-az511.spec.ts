@@ -31,6 +31,16 @@ interface Az511Alert {
   high_importance: boolean;
 }
 
+interface Az511TrafficEvent {
+  id: number;
+  roadway: string;
+  direction: string;
+  description: string;
+  lat: number;
+  lon: number;
+  closure: boolean;
+}
+
 async function ipc<T>(
   request: APIRequestContext,
   cmd: string,
@@ -463,6 +473,50 @@ test.describe('AZ 511 on the world map', () => {
         `“${shown}” is not one of the shell’s own notices`,
       ).toBe(true);
     }
+  });
+
+  test('pins live incidents on the map and opens one on a press', async ({ page, request }) => {
+    test.slow();
+    const status = await ipc<Az511Status>(request, 'az511_status');
+    test.skip(!status.configured, 'this box has no AZ 511 key');
+    const events = (await ipc<Az511TrafficEvent[]>(request, 'az511_events')) ?? [];
+    const usable = events.filter(
+      (event) => Number.isFinite(event.lat) && Number.isFinite(event.lon),
+    );
+    expect(usable.length, 'the feed has placed incidents to draw').toBeGreaterThan(0);
+
+    await page.goto('/world');
+    await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: 60_000 });
+    await page.locator('summary', { hasText: 'AZ 511 traffic' }).click();
+    const button = page.locator('.world-more button', { hasText: 'Incidents' }).first();
+    await expect(button).toBeEnabled({ timeout: 30_000 });
+    await button.click();
+
+    const note = page.locator('#az511-events-note');
+    await expect(note).toBeVisible({ timeout: 60_000 });
+    await expect(note).toContainText(`${usable.length} traffic incident`);
+    await expect(
+      page.locator('.world-more .world-note').filter({ hasText: /incidents? loaded from az511/ }),
+    ).toContainText(`${usable.length} incident`);
+
+    // Put one known incident at the map's centre, then press it: the dot is
+    // there and its popup answers with the road and the reason.
+    const target = usable.find((event) => event.closure) ?? usable[0];
+    await centreOn(page, target.lat.toFixed(5), target.lon.toFixed(5));
+    await page.waitForTimeout(2500);
+    const canvas = page.locator('.maplibregl-canvas');
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    await canvas.click({ position: { x: box!.width / 2, y: box!.height / 2 } });
+    const popup = page.locator('.maplibregl-popup');
+    await expect(popup).toBeVisible({ timeout: 10_000 });
+    await expect(popup).toContainText('AZ 511 traffic event');
+    await expect(popup).toContainText(/Road closed|Traffic incident/);
+    expect(normalise(await popup.locator('strong').innerText()).length).toBeGreaterThan(0);
+
+    // Press again turns the incident layer off.
+    await button.click();
+    await expect(note).toHaveCount(0);
   });
 
   test('?az511=1 opens the traffic panel on arrival', async ({ page }) => {

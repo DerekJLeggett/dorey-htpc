@@ -810,6 +810,34 @@ export interface FeedSummary {
   newestMs: number;
 }
 
+/** One stored RSS article row (mirrors Rust `store::FeedArticle`). */
+export interface StoredFeedArticle {
+  articleId: string;
+  feedUrl: string;
+  provider: string;
+  category: string;
+  title: string;
+  topic: string;
+  titleLocal: string | null;
+  link: string | null;
+  published: string | null;
+  publishedMs: number;
+  excerpt: string | null;
+  contentHtml?: string | null;
+  fetchedMs: number;
+  imageUrl: string | null;
+  author: string | null;
+  tags: string;
+}
+
+/** How long stored RSS articles are kept (the shell's own answer). */
+export interface FeedRetention {
+  effectiveDays: number;
+  chosenDays: number | null;
+  defaultDays: number;
+  envSet: boolean;
+}
+
 /**
  * The library's claim checks in one read (mirrors Rust
  * `store::ClaimCheckSummary`). `unverified` is an answer — nothing in this
@@ -3289,6 +3317,55 @@ export class NativeMediaService {
       this.lastInvokeError.set(String(err ?? 'the summary could not be written'));
       return null;
     }
+  }
+
+  /**
+   * Stored articles of one feed, newest first (the reader's local copy).
+   */
+  async feedArticles(feedUrl: string, profileId?: number): Promise<StoredFeedArticle[]> {
+    if (!this.available) {
+      return [];
+    }
+    try {
+      return (
+        (await this.invoke<StoredFeedArticle[]>('feed_articles_list', { feedUrl, profileId })) ?? []
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  /** Fetch one subscribed feed into the local store now (no model run). */
+  async feedArticlesRefresh(feedUrl: string, profileId?: number): Promise<number | null> {
+    if (!this.available) {
+      return null;
+    }
+    try {
+      return (
+        (await this.invoke<number>('feed_articles_refresh', { feedUrl, profileId })) ?? null
+      );
+    } catch (err) {
+      this.lastInvokeError.set(String(err ?? 'the feed could not be refreshed'));
+      return null;
+    }
+  }
+
+  async feedRetentionGet(): Promise<FeedRetention | null> {
+    if (!this.available) {
+      return null;
+    }
+    try {
+      return (await this.invoke<FeedRetention>('feed_retention_get')) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async feedRetentionSet(days: number | null): Promise<FeedRetention | null> {
+    if (!this.available) {
+      return null;
+    }
+    return this.invoke<FeedRetention>('feed_retention_set', { days });
   }
 
   async feedBriefingStatus(profileId?: number): Promise<FeedBriefingStatus | null> {

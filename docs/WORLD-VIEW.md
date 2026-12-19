@@ -40,10 +40,13 @@ decoder (`readsb`, `dump1090-fa` or `dump1090`) on the same RTL-SDR the tuner
 uses and reads its `aircraft.json`. Only aircraft with a recent position are
 drawn, coloured by altitude.
 
-## Traffic cameras and road weather
+## Traffic cameras, incidents and road weather
 
 With an Arizona 511 developer key (set `AZ511_API_KEY`), the map can show 511
-cameras and road-weather stations. Without a key the panel says it is not
+cameras, road-weather stations and live traffic incidents (crashes, closures,
+roadwork). Incidents are red when the road is closed and amber otherwise; a
+press shows the description, lanes and time reported. AZ 511 alerts are listed
+as regional notices in the panel. Without a key the panel says it is not
 configured.
 
 ## Limits

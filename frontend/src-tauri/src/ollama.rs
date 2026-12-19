@@ -3129,6 +3129,67 @@ pub fn transcript_task(
     )
 }
 
+/// Page context cap for the "Ask AI" panel: one page's visible facts, not a
+/// transcript, so a small window is enough and keeps the prompt fast.
+const ASSISTANT_CONTEXT_CHARS: usize = 6000;
+
+/// System prompt for a page-level answer. Grounded on purpose: the panel is
+/// shown beside TV guide, Coming up, Gaming and signal survey facts, and the
+/// model must not add facts those pages do not carry.
+const ASSISTANT_SYSTEM: &str = "You are the AI assistant built into a home \
+entertainment center. Answer the user's question using only the CONTEXT provided. \
+Never invent facts that are not in the context; if the answer is not there, say so \
+briefly. Reply in plain text, 2 to 4 short sentences, no preamble.";
+
+/// The user prompt for one page question: the page's own facts plus the
+/// question. Split out so the bounded shape is testable without a model.
+fn assistant_prompt(context: &str, question: &str) -> String {
+    format!(
+        "CONTEXT:\n{}\n\nQUESTION:\n{}",
+        cap_chars(context.trim(), ASSISTANT_CONTEXT_CHARS),
+        question.trim()
+    )
+}
+
+/// Answer a question about what is on the current page (TV guide show, Coming
+/// up lineup, Gaming follows, signal survey) with the local model, on the
+/// interactive `tools` budget so a press never queues behind background work.
+/// Blank context or question is a user error, reported before any model call.
+pub fn ask_context(context: &str, question: &str) -> Result<String, String> {
+    let question = question.trim();
+    if question.is_empty() {
+        return Err("type a question first".into());
+    }
+    if context.trim().is_empty() {
+        return Err("there is nothing on this page to ask about yet".into());
+    }
+    let user = assistant_prompt(context, question);
+    chat_interactive(ASSISTANT_SYSTEM, &user, None)
+}
+
+#[cfg(test)]
+mod ask_context_tests {
+    use super::*;
+
+    #[test]
+    fn a_blank_question_or_context_is_refused_before_any_model_call() {
+        assert!(ask_context("Title: News", "   ").is_err());
+        assert!(ask_context("   ", "What is on now?").is_err());
+    }
+
+    #[test]
+    fn page_context_is_capped_and_carries_the_question() {
+        let long = "x".repeat(ASSISTANT_CONTEXT_CHARS + 500);
+        let prompt = assistant_prompt(&long, " What should I watch? ");
+        assert!(prompt.contains("QUESTION:\nWhat should I watch?"));
+        assert!(
+            prompt.len() < ASSISTANT_CONTEXT_CHARS + 200,
+            "page context must stay bounded: {}",
+            prompt.len()
+        );
+    }
+}
+
 /// Chunk size for recording summaries and the cap on chunks per run (long
 /// captures are sampled evenly so a multi-hour recording stays bounded).
 const CHUNK_CHARS: usize = 6000;

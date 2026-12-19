@@ -155,6 +155,9 @@ pub struct FeedArticle {
     pub published_ms: i64,
     /// Plain-text excerpt (HTML stripped, bounded).
     pub excerpt: Option<String>,
+    /// The story's HTML body, as the feed carried it (bounded).
+    #[serde(default)]
+    pub content_html: Option<String>,
     pub fetched_ms: i64,
     /// Lead image URL from the feed (shown through the artwork proxy).
     #[serde(default)]
@@ -463,6 +466,7 @@ CREATE TABLE IF NOT EXISTS feed_articles (
   published TEXT,
   published_ms INTEGER NOT NULL,
   excerpt TEXT,
+  content_html TEXT,
   fetched_ms INTEGER NOT NULL,
   -- High-level topic the home page files this story under ('' until the
   -- classifier has read it). NOT the provider's category above: an Nvidia
@@ -1237,6 +1241,7 @@ impl Store {
             ("feed_articles", "image_url", "TEXT"),
             ("feed_articles", "author", "TEXT"),
             ("feed_articles", "tags", "TEXT NOT NULL DEFAULT ''"),
+            ("feed_articles", "content_html", "TEXT"),
             ("podcast_episodes", "topic", "TEXT NOT NULL DEFAULT ''"),
             // NULL on purpose: an older install's mentions are "not asked" and
             // the entities worker files them; a stored answer is '' when no
@@ -4340,9 +4345,9 @@ impl Store {
                 .prepare(
                     "INSERT INTO feed_articles
                        (profile_id, article_id, feed_url, provider, category, title,
-                        link, published, published_ms, excerpt, fetched_ms,
+                        link, published, published_ms, excerpt, content_html, fetched_ms,
                         image_url, author, tags)
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
                      ON CONFLICT(profile_id, article_id) DO UPDATE SET
                        provider = excluded.provider,
                        category = excluded.category,
@@ -4353,6 +4358,7 @@ impl Store {
                        -- make an article look newer than it really is.
                        published_ms = MAX(feed_articles.published_ms, excluded.published_ms),
                        excerpt = COALESCE(excluded.excerpt, feed_articles.excerpt),
+                       content_html = COALESCE(excluded.content_html, feed_articles.content_html),
                        fetched_ms = excluded.fetched_ms,
                        image_url = COALESCE(excluded.image_url, feed_articles.image_url),
                        author = COALESCE(excluded.author, feed_articles.author),
@@ -4372,6 +4378,7 @@ impl Store {
                     row.published,
                     row.published_ms,
                     row.excerpt,
+                    row.content_html,
                     row.fetched_ms,
                     row.image_url,
                     row.author,
@@ -6946,6 +6953,7 @@ fn article_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<FeedArticle> {
         published: r.get("published")?,
         published_ms: r.get("published_ms")?,
         excerpt: r.get("excerpt")?,
+        content_html: r.get("content_html")?,
         fetched_ms: r.get("fetched_ms")?,
         image_url: r.get("image_url")?,
         author: r.get("author")?,
@@ -10433,6 +10441,7 @@ mod tests {
             published: None,
             published_ms,
             excerpt: Some("Excerpt".into()),
+            content_html: None,
             fetched_ms: published_ms,
             image_url: None,
             author: None,

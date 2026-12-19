@@ -1,6 +1,6 @@
 [package]
 name = "thedorey"
-version = "0.2.1032"
+version = "0.2.1034"
 description = "TheDorey — IPTV, radio, podcasts and RSS client for the thedorey stack"
 authors = ["TheDorey contributors <maintainer@example.com>"]
 license = "MIT"

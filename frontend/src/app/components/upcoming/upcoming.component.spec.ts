@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { UpcomingGuide, UpcomingTitle } from '../../models/upcoming-guide.model';
 import { NativeMediaService } from '../../services/native-media.service';
+import { NativeBridgeService } from '../../services/native-bridge.service';
 import { IptvRecordingSchedulerService } from '../../services/iptv-recording-scheduler.service';
 import type { TunerConflictGroup } from '../../services/tuner-conflict.util';
 import { UpcomingComponent } from './upcoming.component';
@@ -104,6 +105,8 @@ function render(media: Record<string, unknown> = {}, scheduler: Record<string, u
       // The trouble panel links to the library, so the component imports
       // RouterLink: a router provider is part of rendering it at all.
       provideRouter([]),
+      // The shared AI panel injects the bridge; no model in unit tests.
+      { provide: NativeBridgeService, useValue: { isDesktop: false } },
       {
         provide: NativeMediaService,
         useValue: {

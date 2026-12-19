@@ -4,8 +4,14 @@ import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.direct
 import { SourceSynopsisComponent } from '../source-synopsis/source-synopsis.component';
 import { FeedItem } from '../../services/feed-content.service';
 import { BrowserFeedContentService } from '../../services/browser-feed-content.service';
-import { FeedSummary, NativeMediaService } from '../../services/native-media.service';
+import {
+  FeedSummary,
+  NativeMediaService,
+  StoredFeedArticle,
+} from '../../services/native-media.service';
 import { RssReaderStateService } from '../../services/rss-reader-state';
+import { ProfileService } from '../../services/profile.service';
+import { LocalFeedSubscriptionService } from '../../services/local-feed-subscription.service';
 
 @Component({
   selector: 'app-subscription-feed-view',
@@ -42,6 +48,8 @@ export class SubscriptionFeedViewComponent implements OnInit, OnChanges {
    * same way the TV, radio and podcast pages summarize their own material.
    */
   private readonly media = inject(NativeMediaService);
+  private readonly profiles = inject(ProfileService);
+  private readonly localSubs = inject(LocalFeedSubscriptionService);
   readonly summary = signal<FeedSummary | null>(null);
   readonly summaryLoading = signal(false);
   readonly summaryError = signal<string | null>(null);
@@ -75,7 +83,7 @@ export class SubscriptionFeedViewComponent implements OnInit, OnChanges {
     if (!feed || !this.canSummarize) {
       return;
     }
-    const rows = await this.media.feedSummaries();
+    const rows = await this.media.feedSummaries(this.profiles.activeProfileId());
     this.summary.set(rows.find((row) => row.feedUrl === feed) ?? null);
   }
 
@@ -88,7 +96,7 @@ export class SubscriptionFeedViewComponent implements OnInit, OnChanges {
     this.summaryLoading.set(true);
     this.summaryError.set(null);
     try {
-      const row = await this.media.feedSummaryRefresh(feed);
+      const row = await this.media.feedSummaryRefresh(feed, this.profiles.activeProfileId());
       if (row) {
         this.summary.set(row);
       } else {
@@ -103,7 +111,8 @@ export class SubscriptionFeedViewComponent implements OnInit, OnChanges {
 
   loadFeedContent() {
     void this.loadSummary();
-    if (this.feedId == null || !this.feedId.trim()) {
+    const feed = this.feedId?.trim();
+    if (!feed) {
       this.feedItems.set([]);
       this.channelTitle.set(null);
       this.channelDescription.set(null);
@@ -114,27 +123,110 @@ export class SubscriptionFeedViewComponent implements OnInit, OnChanges {
     }
     this.loading.set(true);
     this.error.set(null);
-    void this.feedContentService.fetchFeed(this.feedId).then(
-      (data) => {
-        this.feedItems.set(data.items || []);
-        this.channelTitle.set(data.channelTitle || null);
-        this.channelDescription.set(data.channelDescription || null);
-        this.channelLogo.set(data.channelLogo || null);
-        this.channelInfoLoaded.emit({ title: data.channelTitle || null, logo: data.channelLogo || null });
-        // The article that was open before the page viewer took the screen is
-        // open again, now that the list it belongs to is here.
-        const remembered = this.readerState.articleLink();
-        if (remembered && (data.items || []).some((item) => item.link === remembered)) {
-          this.selectedItemLink.set(remembered);
-          this.expandedLink.set(remembered);
-        }
-        this.loading.set(false);
-      },
-      () => {
-        this.error.set('Failed to load feed content');
-        this.loading.set(false);
-      },
+    void this.loadFeed(feed);
+  }
+
+  /** Show the shell's stored copy first; fall back to a live fetch when empty. */
+  private async loadFeed(feed: string): Promise<void> {
+    const stored = await this.loadStored(feed);
+    if (this.feedId?.trim() !== feed) {
+      return;
+    }
+    if (stored) {
+      this.loading.set(false);
+      void this.prefetchFeed(feed);
+      return;
+    }
+    try {
+      const data = await this.feedContentService.fetchFeed(feed);
+      if (this.feedId?.trim() !== feed) {
+        return;
+      }
+      this.feedItems.set(data.items || []);
+      this.channelTitle.set(data.channelTitle || null);
+      this.channelDescription.set(data.channelDescription || null);
+      this.channelLogo.set(data.channelLogo || null);
+      this.channelInfoLoaded.emit({ title: data.channelTitle || null, logo: data.channelLogo || null });
+      this.restoreRememberedArticle();
+      this.loading.set(false);
+      void this.prefetchFeed(feed);
+    } catch {
+      if (this.feedId?.trim() !== feed) {
+        return;
+      }
+      this.error.set('Failed to load feed content');
+      this.loading.set(false);
+    }
+  }
+
+  private async loadStored(feed: string): Promise<boolean> {
+    if (!this.canSummarize || !this.media.feedArticles) {
+      return false;
+    }
+    const rows = await this.media
+      .feedArticles(feed, this.profiles.activeProfileId())
+      .catch(() => [] as StoredFeedArticle[]);
+    if (!rows || rows.length === 0 || this.feedId?.trim() !== feed) {
+      return false;
+    }
+    this.applyStored(feed, rows);
+    return true;
+  }
+
+  /** Fetch fresh stories from the shell in the background and show them. */
+  private async prefetchFeed(feed: string): Promise<void> {
+    if (!this.canSummarize || !this.media.feedArticlesRefresh) {
+      return;
+    }
+    const profile = this.profiles.activeProfileId();
+    const written = await this.media.feedArticlesRefresh(feed, profile).catch(() => null);
+    if (written === null || this.feedId?.trim() !== feed) {
+      return;
+    }
+    const rows = await this.media.feedArticles(feed, profile).catch(() => [] as StoredFeedArticle[]);
+    if (!rows || rows.length === 0 || this.feedId?.trim() !== feed) {
+      return;
+    }
+    this.applyStored(feed, rows);
+  }
+
+  private applyStored(feed: string, rows: StoredFeedArticle[]): void {
+    this.feedItems.set(
+      rows.map((row) => ({
+        title: row.titleLocal || row.title,
+        description: row.excerpt ?? '',
+        link: row.link ?? '',
+        pubDate: row.published ?? undefined,
+        author: row.author ?? undefined,
+        category: row.tags?.split(',')[0]?.trim() || undefined,
+        contentEncoded: row.contentHtml ?? undefined,
+        imageUrl: row.imageUrl ?? undefined,
+      })),
     );
+    const sub = this.localSubs.subscriptions().find((s) => s.feedUrl === feed);
+    if (sub) {
+      this.channelTitle.set(sub.title || null);
+      this.channelDescription.set(sub.description ?? null);
+      this.channelLogo.set(sub.logoUrl ?? null);
+      this.channelInfoLoaded.emit({ title: sub.title || null, logo: sub.logoUrl ?? null });
+    } else {
+      const provider = rows[0]?.provider?.trim() || null;
+      if (provider && !this.channelTitle()) {
+        this.channelTitle.set(provider);
+        this.channelInfoLoaded.emit({ title: provider, logo: null });
+      }
+    }
+    this.restoreRememberedArticle();
+  }
+
+  private restoreRememberedArticle(): void {
+    // The article that was open before the page viewer took the screen is
+    // open again, now that the list it belongs to is here.
+    const remembered = this.readerState.articleLink();
+    if (remembered && this.feedItems().some((item) => item.link === remembered)) {
+      this.selectedItemLink.set(remembered);
+      this.expandedLink.set(remembered);
+    }
   }
 
   selectArticle(item: FeedItem) {

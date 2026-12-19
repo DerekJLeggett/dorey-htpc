@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - README promo video now uses a GitHub-hosted attachment, so GitHub shows an
   inline video player.
+- Header tab colours now switch without a fade, so the accessibility gate no
+  longer catches a low-contrast midpoint during route load.
 
 ## [0.2.1032] - 2026-12-18
 

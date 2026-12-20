@@ -17,6 +17,24 @@ const pose = (atMs: number, over: Partial<PoseSample> = {}): PoseSample => ({
 });
 
 describe('PoseTrack', () => {
+  it('snaps across a lap reset and resumes smoothing on the new lap', () => {
+    const track = new PoseTrack(70);
+    track.push(pose(1000, {lat: 33.4574}));
+    track.push(pose(1050));
+    expect(track.sample(1050)?.lat).toBe(33.4484);
+    track.push(pose(1100, {lat: 33.44842}));
+    expect(track.sample(1075, 0)?.lat).toBeCloseTo(33.44841, 8);
+  });
+
+  it('projects the signed rebound and sideways speed during a snapshot gap', () => {
+    const track = new PoseTrack();
+    const start = pose(1000, { speedMph: -8, bearing: 0, lateralMps: 3 });
+    track.push(start);
+    const projected = track.sample(1050, 0)!;
+    expect(projected.lat).toBeLessThan(start.lat);
+    expect(projected.lon).toBeGreaterThan(start.lon);
+  });
+
   it('draws a 20 Hz room between its snapshots', () => {
     const track = new PoseTrack();
     // Due north, so the travel is latitude and the numbers read.

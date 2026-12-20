@@ -239,9 +239,16 @@ async function groundSettled(): Promise<void> {
  * The two verges beside the road, as fractions of the MAP CANVAS (so the read
  * needs no layout and no composite): a left band beyond the HUD's column and a
  * right band above the pads.
+ *
+ * The left band starts at 0.38, not 0.52: the hood camera now aims 19 m ahead
+ * from a 2 m eye (see `CITY_HOOD`), which puts the shore (sand, then sea) in
+ * rows 38-62 % of the frame. MEASURED on 0.2.1037 with the flat terrain mesh
+ * dropped: the left 20 % of this band is 56 % sand and 5 % sea over 1,900
+ * tones, while the old 52-76 % band held only the sidewalk and the near kerb
+ * (5.7 % sand).
  */
 const BANDS = [
-  { name: 'left', x: 0, y: 0.52, width: 0.2, height: 0.24 },
+  { name: 'left', x: 0, y: 0.38, width: 0.2, height: 0.24 },
   { name: 'right', x: 0.8, y: 0.42, width: 0.2, height: 0.33 },
 ];
 
@@ -421,7 +428,10 @@ test('paints sand at a beach, and tones it for dusk instead of drawing noon afte
   expect(day.tones, 'the beach band has no texture in it').toBeGreaterThan(400);
 
   await setHour('dusk', BEACH_PRESET);
-  const dusk = await measuredBand('left', (stats) => stats.tones > 400);
+  const dusk = await measuredBand(
+    'left',
+    (stats) => stats.tones > 400 && stats.luminance < day.luminance * 0.95,
+  );
   // MEASURED, day -> dusk on the same band: luminance 108.2 -> 89.2 (a 13 %
   // drop) and warmth (R - B) 21 -> 41. Before the tint the two frames were
   // pixel-identical.
@@ -457,7 +467,10 @@ test('paints a meadow at a park, and tones that for dusk too', async () => {
   expect(day.tones, 'the meadow band has no texture in it').toBeGreaterThan(500);
 
   await setHour('dusk', PARK_PRESET);
-  const dusk = await measuredBand('right', (stats) => stats.tones > 500);
+  const dusk = await measuredBand(
+    'right',
+    (stats) => stats.tones > 500 && stats.luminance < day.luminance * 0.95,
+  );
   // MEASURED, day -> dusk: luminance 90.3 -> 68.7 (a 24 % drop), warmth -4 -> 31.
   expect(dusk.luminance, 'the meadow was not toned for dusk').toBeLessThan(
     day.luminance * 0.95,

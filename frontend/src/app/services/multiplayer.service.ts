@@ -36,6 +36,8 @@ export interface MultiplayerMap {
 export type MultiplayerMode = 'drive' | 'fly' | 'race';
 
 export interface MultiplayerPlayer {
+  lateralMps?: number;
+  impactMps?: number;
   id: string;
   name: string;
   lat: number;
@@ -114,6 +116,9 @@ export interface MultiplayerPolice {
 }
 
 export interface MultiplayerInput {
+  throttleAmount?: number;
+  brakeAmount?: number;
+  grip?: number;
   throttle: boolean;
   brake: boolean;
   steering: number;
@@ -121,11 +126,8 @@ export interface MultiplayerInput {
   /** Climb and descend: Up/Down while flying, unused by a car. */
   rise: boolean;
   lower: boolean;
-  /**
-   * The page's building veto: the step this input would take enters a
-   * footprint. A room has no map, so the page is the only half that can see
-   * one; the room's answer is to hold the car, never to move it.
-   */
+  /** Predicted car centre at contact and the outward surface normal. */
+  wallContact?: { lat: number; lon: number; nx: number; ny: number };
   wall: boolean;
   /**
    * The bearing the driver asks the roof turret for, in degrees.
@@ -401,6 +403,9 @@ export class MultiplayerService {
 
   setInput(input: MultiplayerInput): void {
     this.input = {
+      throttleAmount: input.throttleAmount,
+      brakeAmount: input.brakeAmount,
+      grip: input.grip,
       throttle: Boolean(input.throttle),
       brake: Boolean(input.brake),
       steering: Number.isFinite(input.steering)
@@ -410,11 +415,22 @@ export class MultiplayerService {
       rise: Boolean(input.rise),
       lower: Boolean(input.lower),
       wall: Boolean(input.wall),
+      wallContact: input.wall ? input.wallContact : undefined,
       aim: Number.isFinite(input.aim) ? Number(input.aim) : null,
       auto: Boolean(input.auto),
       prefer: input.prefer === 'foe' ? 'foe' : 'near',
-      jump: Boolean(input.jump),
+      // A one-frame press can fall entirely between two socket sends.
+      jump: this.input.jump || Boolean(input.jump),
     };
+  }
+
+  /** Keyup may go to a different window. Send the release before background throttling. */
+  releaseControls(): void {
+    this.input = {
+      ...this.input, throttle: false, brake: false, steering: 0, fire: false,
+      rise: false, lower: false, jump: false, auto: false,
+    };
+    this.sendInput();
   }
 
   leave(): void {
@@ -507,7 +523,8 @@ export class MultiplayerService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ROOM_PREVIEW_TIMEOUT_MS);
     try {
-      const response = await fetch(`${endpoint.replace(/^ws/, 'http')}/status`, {
+      const base = endpoint.replace(/^ws/, 'http').replace(/\/+$/, '');
+      const response = await fetch(`${base}/status`, {
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -622,19 +639,13 @@ export class MultiplayerService {
     if (this.sendTimer) {
       clearInterval(this.sendTimer);
     }
-    this.sendTimer = setInterval(() => {
-      if (this.socket?.readyState !== WebSocket.OPEN) {
-        return;
-      }
-      this.sequence += 1;
-      this.socket.send(
-        JSON.stringify({
-          kind: 'input',
-          ...this.input,
-          seq: this.sequence,
-        }),
-      );
-    }, 33);
+    this.sendTimer = setInterval(() => this.sendInput(), 33);
+  }
+
+  private sendInput(): void {
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify({ kind: 'input', ...this.input, seq: ++this.sequence }));
+    this.input.jump = false;
   }
 
   private onClose(socket: WebSocket | null): void {

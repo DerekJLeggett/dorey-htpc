@@ -29,6 +29,7 @@ import {
   ROAD_SURFACE,
   SIDEWALK,
   roadGrainImage,
+  roadWearCollection,
   GROUND_TEXTURE,
   WATER_PATTERN_MS,
   DEFAULT_GROUND_LIGHT,
@@ -78,6 +79,7 @@ import {
   CIVIC_SOURCE,
   overtureBuildingColorExpression,
   cameraCenter,
+  cameraGroundReach,
   cityCameraView,
   clampLookPitch,
   cornerText,
@@ -113,6 +115,7 @@ import {
   OVERPASS_HOSTS,
   OVERPASS_POST_HOSTS,
   offsetPoint,
+  carBodyPoints,
   overheadLegend,
   overheadSigns,
   overheadView,
@@ -235,6 +238,22 @@ describe('bearingBetween', () => {
 });
 
 describe('offsetPoint', () => {
+  it('samples both flanks and the middle of each bumper as the car rotates', () => {
+    for (const bearing of [0, 45, 90, 180, 270]) {
+      const points = carBodyPoints(0, 0, bearing);
+      const angle = bearing * Math.PI / 180;
+      const body = points.map(({ lat, lon }) => [
+        Math.round((lat * Math.cos(angle) + lon * Math.sin(angle)) * 11132000),
+        Math.round((lon * Math.cos(angle) - lat * Math.sin(angle)) * 11132000),
+      ].join(','));
+      for (const along of [-215, 0, 215]) {
+        for (const side of [-85, 0, 85]) {
+          expect(body).toContain([along, side].join(','));
+        }
+      }
+    }
+  });
+
   it('moves north by the metres asked for', () => {
     const moved = offsetPoint(33, -112, 111.32, 0);
     expect(moved.lat).toBeCloseTo(33.001, 5);
@@ -458,19 +477,19 @@ describe('the city camera', () => {
     // report — "I am still taller than the buildings".
     const eyeM = (zoom: number, pitch: number, stagePx: number): number =>
       (stagePx / 2 / Math.tan((36.87 * Math.PI) / 360)) *
-      ((156543 * Math.cos((33 * Math.PI) / 180)) / 2 ** zoom) *
+      ((78271.5 * Math.cos((33 * Math.PI) / 180)) / 2 ** zoom) *
       Math.cos((pitch * Math.PI) / 180);
     for (const stage of [420, LOOK.referenceStagePx, 1200]) {
       const view = cityCameraView('hood', 0, stage);
-      expect(eyeM(view.zoom, view.pitch, stage)).toBeGreaterThan(3);
-      expect(eyeM(view.zoom, view.pitch, stage)).toBeLessThan(5);
+      expect(eyeM(view.zoom, view.pitch, stage)).toBeGreaterThan(1.5);
+      expect(eyeM(view.zoom, view.pitch, stage)).toBeLessThan(2.6);
     }
     // The tilt IS the top of free look, so pushing the stick fully up (or
     // switching free look on) moves nothing: one driving framing.
     expect(CITY_HOOD.pitch).toBe(LOOK.maxPitch);
     const hood = cityCameraView('hood');
     expect(hood.zoom).toBeGreaterThan(21);
-    expect(hood.lookAheadM).toBeGreaterThanOrEqual(48);
+    expect(cameraGroundReach(33, hood.zoom, hood.pitch, LOOK.referenceStagePx) - hood.lookAheadM).toBeCloseTo(4, 0);
     // A taller stage needs a closer zoom for the same eye, and the cap is
     // MapLibre's own near plane rather than an accident of arithmetic.
     expect(cityCameraView('hood', 0, 1200).zoom).toBeGreaterThan(
@@ -525,7 +544,7 @@ describe('free look', () => {
     // (stage/2 / tan(fov/2)) · metres-per-pixel · cos(pitch).
     const eyeM = (zoom: number, pitch: number, stagePx: number): number =>
       (stagePx / 2 / Math.tan((36.87 * Math.PI) / 360)) *
-      ((156543 * Math.cos((33 * Math.PI) / 180)) / 2 ** zoom) *
+      ((78271.5 * Math.cos((33 * Math.PI) / 180)) / 2 ** zoom) *
       Math.cos((pitch * Math.PI) / 180);
     // An 800 px stage answers the documented level (~21.7), and a phone's stage
     // gets a LOWER zoom for the same height rather than the same zoom for a
@@ -535,8 +554,8 @@ describe('free look', () => {
     expect(eyeZoom(420, CITY_HOOD.pitch)).toBeLessThan(desk);
     for (const stage of [420, 800, 1200]) {
       const eye = eyeM(eyeZoom(stage, CITY_HOOD.pitch), CITY_HOOD.pitch, stage);
-      expect(eye).toBeGreaterThan(3);
-      expect(eye).toBeLessThan(5);
+      expect(eye).toBeGreaterThan(1.5);
+      expect(eye).toBeLessThan(2.6);
     }
     // The cap is MapLibre's near plane — a tall stage cannot push past it, and
     // a tiny one cannot fall under the floor.
@@ -838,8 +857,8 @@ describe('roaming OpenStreetMap', () => {
     const facade = facadePatternImage();
     const sign = streetSignImage();
     const light = trafficSignImage('traffic_signals');
-    expect(facade.width).toBe(64);
-    expect(facade.height).toBe(64);
+    expect(facade.width).toBe(256);
+    expect(facade.height).toBe(256);
     expect(facade.data.length).toBe(facade.width * facade.height * 4);
     expect(facade.data.some((value, index) => index % 4 === 3 && value === 255)).toBe(true);
     expect(sign.width).toBeGreaterThan(sign.height);
@@ -847,7 +866,7 @@ describe('roaming OpenStreetMap', () => {
     expect(light.data.some((value, index) => index % 4 === 1 && value > 100)).toBe(true);
   });
 
-  it('lights three quarters of the facade after dark, not a quarter', () => {
+  it('lights more windows after dark', () => {
     const litPixels = (image: ReturnType<typeof facadePatternImage>) => {
       let count = 0;
       for (let at = 0; at < image.data.length; at += 4) {
@@ -3073,17 +3092,29 @@ describe('the carriageway, and the pavement beside it', () => {
   it('gives each surface an opaque grain of its own colour, the same tile every load', () => {
     for (const kind of ['asphalt', 'concrete'] as const) {
       const tile = roadGrainImage(kind);
-      expect(tile.width).toBe(32);
-      expect(tile.height).toBe(32);
-      expect(tile.data).toHaveLength(32 * 32 * 4);
-      for (let at = 3; at < tile.data.length; at += 4) {
-        expect(tile.data[at]).toBe(255);
-      }
+      expect(tile.width).toBe(128);
+      expect(tile.height).toBe(128);
+      expect(tile.data).toHaveLength(128 * 128 * 4);
+      expect(tile.data.every((v, i) => i % 4 !== 3 || v === 255)).toBe(true);
       // A range of tones, not a flat plate wearing the word "texture".
       expect(new Set(tile.data.filter((_, index) => index % 4 === 0)).size).toBeGreaterThan(1);
       expect(roadGrainImage(kind).data).toEqual(tile.data);
     }
     expect(roadGrainImage('asphalt').data).not.toEqual(roadGrainImage('concrete').data);
+  });
+
+  it('keeps road grain registered through lighting changes and marks both lanes', () => {
+    const day = roadGrainImage('asphalt');
+    const night = roadGrainImage('asphalt', 'night');
+    expect(night.data[0]).toBeCloseTo(day.data[0] * 0.42, -1);
+    expect(night.data[2]).toBeGreaterThan(night.data[0]);
+    const wear = roadWearCollection([{ lat: 0, lon: 0 }, { lat: 0.001, lon: 0 }]);
+    expect(wear.features.length).toBe(8);
+    for (const feature of wear.features) {
+      const ring = feature.geometry.coordinates[0];
+      expect(ring[0]).toEqual(ring[ring.length - 1]);
+      expect(ring.every(([lon]) => Math.abs(lon * 111320) <= 4.61)).toBe(true);
+    }
   });
 
   it('lays a raised strip down both sides of the road and never in it', () => {

@@ -13,6 +13,9 @@ import {
   untracked,
 } from '@angular/core';
 import * as maplibregl from 'maplibre-gl';
+import { streetTextures } from './drive-textures';
+import { DriveMeshOptimizer } from './drive-meshopt';
+import { type buildingLighting, buildingLightingSteps, shadowBuilder, SHADOW_RADIUS_M } from './building-shadows';
 import type { FeatureCollection, LineString, MultiLineString, Point, Polygon } from 'geojson';
 
 import type { StreetImage } from '../../models/mapillary.model';
@@ -73,6 +76,7 @@ import {
   DRIVE,
   FLIGHT_STRAFE_MPS,
   JUMP,
+  VEHICLE,
   PRESETS,
   SLIP_HOLD_START,
   SLIP_STILL_MPH,
@@ -132,6 +136,7 @@ import {
   LANE_MARKING,
   SIDEWALK,
   carriagewayCollection,
+  roadWearCollection,
   laneMarkingCollection,
   roadGrainImage,
   roadKindOf,
@@ -163,6 +168,7 @@ import {
   shelterCollection,
   shelterSummary,
   cameraCenter,
+  cameraGroundReach,
   cityCameraView,
   clampLookPitch,
   cornerText,
@@ -180,6 +186,8 @@ import {
   lookReturnStep,
   lookStep,
   stickAxis,
+  CAR_BODY,
+  carBodyPoints,
   offsetPoint,
   overpassAttempts,
   overpassBusy,
@@ -345,6 +353,7 @@ import {
 import type {
   MultiplayerMode,
   MultiplayerPlayer,
+  MultiplayerInput,
   MultiplayerShot,
   MultiplayerSplat,
 } from '../../services/multiplayer.service';
@@ -377,7 +386,7 @@ import {
 } from './boss-model';
 import { bossFootfall } from './boss-stride';
 import {
-  soloBotBlockedAt,
+  hitSoloBot,
   soloBotRows,
   spawnSoloBots,
   stepSoloBots,
@@ -557,12 +566,36 @@ const GROUND_CACHE_MS = 2000;
  * hill. Above this the route keeps its terrain.
  */
 const FLAT_TERRAIN_M = 12;
+/** Lowest DEM zoom whose relief is trusted to judge a street (see `settleTerrain`). */
+const TERRAIN_TILE_MIN_Z = 10;
+
+/** The lng/lat box of an arrived DEM tile, or null when its zoom is too coarse. */
+function terrainTileBox(
+  coord: { canonical?: { z: number; x: number; y: number } } | undefined,
+): { west: number; south: number; east: number; north: number } | null {
+  const tile = coord?.canonical;
+  if (!tile || tile.z < TERRAIN_TILE_MIN_Z) {
+    return null;
+  }
+  const n = 2 ** tile.z;
+  const west = (tile.x / n) * 360 - 180;
+  const east = ((tile.x + 1) / n) * 360 - 180;
+  const north = (Math.atan(Math.sinh(Math.PI * (1 - (2 * tile.y) / n))) * 180) / Math.PI;
+  const south = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile.y + 1)) / n))) * 180) / Math.PI;
+  return { west, south, east, north };
+}
 /** Page-generated pavements along the driven route (see `sidewalkCollection`). */
 const SIDEWALK_SOURCE = 'drive-sidewalks';
 const SIDEWALK_LAYER = 'drive-sidewalks-3d';
 /** The carriageway under them (see `carriagewayCollection`). */
 const CARRIAGEWAY_SOURCE = 'drive-carriageway';
 const CARRIAGEWAY_LAYER = 'drive-carriageway-fill';
+const ROAD_WEAR = 'drive-road-wear';
+const CAST_SHADOWS = 'drive-building-shadows';
+const ROOF_DETAILS = 'drive-roof-details';
+const SHADOW_MASK_SIZE = 1024;
+const WALL_SHADE = 'drive-roof-wall-shade';
+const EXTRA_FACADES = ['glass', 'brick'] as const;
 /** The painted lane line on that band (see `laneMarkingCollection`). */
 const LANE_SOURCE = 'drive-lane-line';
 const LANE_LAYER = 'drive-lane-line';
@@ -672,21 +705,6 @@ const SLIDE_TURNS = [18, -18, 36, -36, 54, -54] as const;
 
 
 /**
- * The car's own outline, as tested against building footprints and traffic.
- *
- * A 4.6 m car used to be sampled as a 1.9 m LINE across its centre — no length
- * at all — so the nose buried itself ~2.3 m into a wall before anything
- * "entered" a footprint, and a corner hit at an angle could slip between the
- * samples entirely (bench 2026-12-07: the chip appeared only when the car's
- * centre reached the wall, at 73 mph). The corners are pulled a little inside
- * the real bumpers, so brushing a kerb is still a brush rather than a crash.
- */
-const CAR_BODY = {
-  halfLengthM: 2.15,
-  halfWidthM: 0.85,
-} as const;
-
-/**
  * One solid footprint, with its bounding box so a test can skip it cheaply.
  *
  * Walls are read from the tile SOURCES, not from what the map has drawn:
@@ -701,6 +719,27 @@ interface CollisionWall {
   maxLon: number;
   minLat: number;
   maxLat: number;
+}
+
+interface WallFootprint extends CollisionWall {
+  properties: Record<string, unknown>;
+}
+
+// MapLibre projects every vertex on the first geometry read. Index native
+// Mercator building tiles by their inexpensive vector bounds first. Only
+// nearby collisions and shadow casters need the full polygon.
+function skylineBounds(feature: unknown, tile: {x: number; y: number; z: number}) {
+  const raw = (feature as {_vectorTileFeature?: {
+    type: number; extent: number; bbox?: () => number[];
+  }})._vectorTileFeature;
+  if (raw?.type !== 3 || !raw.bbox || !raw.extent) return null;
+  const [left, top, right, bottom] = raw.bbox();
+  if (![left, top, right, bottom].every(Number.isFinite)) return null;
+  const scale = 2 ** tile.z;
+  const lon = (x: number) => (tile.x + x / raw.extent) / scale * 360 - 180;
+  const lat = (y: number) => Math.atan(Math.sinh(Math.PI *
+    (1 - 2 * (tile.y + y / raw.extent) / scale))) * 180 / Math.PI;
+  return {minLon: lon(left), maxLon: lon(right), minLat: lat(bottom), maxLat: lat(top)};
 }
 
 /** How far around the car the wall cache reaches, in metres. */
@@ -744,22 +783,6 @@ function wallExtent(geometry: {
   return Number.isFinite(minLon) ? { minLon, maxLon, minLat, maxLat } : null;
 }
 
-/** The car's centre and its four corners, in the order `enteredFootprint` pairs. */
-function carBodyPoints(
-  lat: number,
-  lon: number,
-  bearing: number,
-): { lat: number; lon: number }[] {
-  const points: { lat: number; lon: number }[] = [{ lat, lon }];
-  for (const along of [CAR_BODY.halfLengthM, -CAR_BODY.halfLengthM]) {
-    const end = offsetPoint(lat, lon, along, bearing);
-    for (const side of [-CAR_BODY.halfWidthM, CAR_BODY.halfWidthM]) {
-      points.push(offsetPoint(end.lat, end.lon, side, bearing + (side >= 0 ? 90 : -90)));
-    }
-  }
-  return points;
-}
-
 /**
  * Overture buildings, when this box was given a PMTiles file.
  *
@@ -772,6 +795,7 @@ function carBodyPoints(
  */
 /** The basemap's own extrusions, by the id OpenFreeMap's `liberty` style uses. */
 const BASEMAP_BUILDING_LAYER = 'building-3d';
+const SKYLINE_SOURCE = 'drive-skyline';
 const BASEMAP_ROOF_LAYER = 'drive-basemap-roofs';
 const OVERTURE_BUILDING_LAYER = `${OVERTURE_SOURCE_ID}-buildings`;
 const OVERTURE_ROOF_LAYER = 'drive-overture-roofs';
@@ -1035,6 +1059,11 @@ interface Vehicle3dState {
   uModel: WebGLUniformLocation | null;
   uColor: WebGLUniformLocation | null;
   uLight: WebGLUniformLocation | null;
+  uSky: WebGLUniformLocation | null;
+  uSedan: WebGLUniformLocation | null;
+  uBuildingShade: WebGLUniformLocation | null;
+  uSunTint: WebGLUniformLocation | null;
+  uAmbient: WebGLUniformLocation | null;
   /**
    * The view matrix's three rows (3 × 4), or null while the projection could
    * not be decomposed.
@@ -1623,6 +1652,9 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   readonly slipShown = signal(0);
   /** That angle in the HUD's words, while the car is really sliding. */
   readonly slipText = computed(() => slipLine(this.slipShown()));
+  readonly slipMarker = computed(() =>
+    50 + 46 * Math.max(-1, Math.min(1, this.slipShown() / VEHICLE.slipDeg)),
+  );
   private slipHold: SlipHold = { ...SLIP_HOLD_START };
   /**
    * The stunt chain: points a drift, an air and a near miss chain together.
@@ -2027,6 +2059,15 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   /** The chips, and the hour this drive is at. */
   readonly times = TIME_OF_DAY;
   readonly timeOfDay = signal<TimeOfDay>(storedTimeOfDay());
+  private readonly vehicleSun = computed(() => {
+    const sun = sunFromLook(timeOfDayLook(this.timeOfDay()));
+    const azimuth = sun.azimuthDeg * Math.PI / 180;
+    const elevation = sun.altitudeDeg * Math.PI / 180;
+    const horizontal = Math.cos(elevation);
+    return new Float32Array([
+      horizontal * Math.sin(azimuth), -horizontal * Math.cos(azimuth), Math.sin(elevation),
+    ]);
+  });
   readonly facadeTone = signal<FacadeTone>(storedFacadeTone());
   /** Following the box's clock and its weather, rather than a chosen hour. */
   readonly autoConditions = signal(storedAutoConditions());
@@ -3361,6 +3402,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   private terrainDropped = false;
   /** The route the relief was last measured for. */
   private terrainRouteKey = '';
+  /** DEM tiles that have arrived on this map, as lng/lat boxes (see `settleTerrain`). */
+  private terrainTiles: Array<{ west: number; south: number; east: number; north: number }> = [];
+  /** The poll that retries `settleTerrain` until the route's relief is known. */
+  private terrainTimer: ReturnType<typeof setInterval> | null = null;
   /**
    * The roadside boards drawn in the city view, by sign id.
    *
@@ -3399,7 +3444,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    * render loop a pose 120 ms behind the newest one, which is the standard way
    * a client hides a snapshot rate.
    */
-  private readonly selfTrack = new PoseTrack();
+  private readonly selfTrack = new PoseTrack(WALL_CACHE_REFRESH_M);
   /** The newest splat already announced, so one hit is said once. */
   private lastSplatId = 0;
   /** Whether the foe was aloft last time, so a rising is a TRANSITION. */
@@ -3418,6 +3463,11 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   /** When each car was wrecked, which is what the roll is priced from. */
   private readonly wrecks = new Map<string, number>();
   private collisionLayers: string[] = [];
+  private readonly collisionSources = new Set<string>();
+  // Source events invalidate only the changed set. Moving the car through
+  // the same native tile needs a bounds check, not another vector decode.
+  private readonly wallFootprints = new Map<string, Map<string, WallFootprint[]>>();
+  private readonly skylineFootprints = new Map<string, WallFootprint[]>();
   /** Footprints around the car, read from the tile sources (see `CollisionWall`). */
   private wallCache: { lat: number; lon: number; atMs: number; walls: CollisionWall[] } | null =
     null;
@@ -3481,6 +3531,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
           lon: self.lon,
           bearing: self.bearing,
           speedMph: self.speedMph,
+          lateralMps: self.lateralMps,
           altitude: self.altitude,
         });
         if (!this.running() && self.health > 0) {
@@ -3686,6 +3737,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // other moment keeps the normal spatial navigation.
     document.addEventListener('keydown', this.onKeyDown, true);
     document.addEventListener('keyup', this.onKeyUp, true);
+    window.addEventListener('blur', this.releaseDriveInput);
     // A kiosk has nobody to press "Night" at nine: when the page was left on
     // auto, the hour is applied before the first frame and re-read on a slow
     // timer so a drive that runs into the evening follows the sun.
@@ -3763,6 +3815,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.alive = false;
     document.removeEventListener('keydown', this.onKeyDown, true);
     document.removeEventListener('keyup', this.onKeyUp, true);
+    window.removeEventListener('blur', this.releaseDriveInput);
     if (this.raf) {
       cancelAnimationFrame(this.raf);
       this.raf = 0;
@@ -3957,9 +4010,6 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.roomPreview.set(null);
     await this.multiplayer.join(name, route, mode);
     this.kick();
-    // The first spoken question pays a model download; a person in a battle is
-    // about to ask one, so fetch it now instead of inside the press.
-    this.battle.warm();
   }
 
   /**
@@ -4700,6 +4750,19 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     return value;
   }
 
+  private readonly releaseDriveInput = (): void => {
+    this.clearPads();
+    this.fire.set(false);
+    this.clickFire = false;
+    this.jump.set(false);
+    this.touchThrottle.set(0);
+    this.touchBrake.set(0);
+    this.touchSteer.set(0);
+    this.touchLookX.set(0);
+    this.touchLookY.set(0);
+    this.multiplayer.releaseControls();
+  };
+
   private clearPads(): void {
     this.throttle.set(false);
     this.brake.set(false);
@@ -4710,6 +4773,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   }
 
   private resetVehiclePose(): void {
+    this.hopAltitude.set(0);
+    this.hopMps = 0;
     const first = routePoint(this.sequence(), this.cumulative(), 0);
     if (!first) {
       this.driveLat.set(null);
@@ -4938,6 +5003,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   readonly menuLabel = '← Menu';
 
   openControls(tab: 'keys' | 'pad' = 'keys'): void {
+    this.releaseDriveInput();
     this.controlsTab.set(tab);
     this.controlsOpen.set(true);
     this.cancelRemap();
@@ -5739,21 +5805,22 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         }
       }
       this.lastFire = firing;
-      // A room has no buildings, so the page is the one that looks: the veto
-      // travels with the input frame and the room holds the car (see
-      // `roomWallAhead`). The drawn pose still comes from the room.
-      const walled = this.roomWallAhead(now);
+      const wall = this.roomWallAhead(now);
       // The same request the room is told — its wheel winds on from it, so the
       // slip the page shows has to be built from the same input.
       const roomSteer = input.steering || this.steerDirection() || this.touchSteer();
       this.multiplayer.setInput({
         throttle: throttle > 0.05,
         brake: brakePedal > 0.05,
+        throttleAmount: throttle,
+        brakeAmount: brakePedal,
+        grip: this.roadState().grip,
         steering: roomSteer,
         fire: firing,
         rise: flightRise > 0.05,
         lower: flightLower > 0.05,
-        wall: walled,
+        wall: !!wall,
+        wallContact: typeof wall === 'object' ? wall : undefined,
         // A FLIER's gun is fixed forward: it is an attack helicopter, not a
         // car with a roof turret, so the barrel aims down the nose and the
         // room's radar is left out of it. The ball then leaves along the way
@@ -5767,18 +5834,18 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       // the camera moves at the display's rate instead of the room's.
       const drawn = this.selfTrack.sample(now);
       if (drawn) {
-        this.speed.set(walled ? 0 : drawn.speedMph);
+        this.speed.set(drawn.speedMph);
         this.driveLat.set(drawn.lat);
         this.driveLon.set(drawn.lon);
         this.driveBearing.set(drawn.bearing);
         this.flightAltitude.set(drawn.altitude ?? 0);
-        // The room's own slide, in the HUD's words. The room carries the angle
-        // with this page's own formula (`slipDeg(steer, mps)` in host/room.mjs),
-        // so the same numbers name it here. It is FEEDBACK and no more: a room
-        // owns its score, which is why the solo chain never steps in one.
+        // Older rooms only expose forward speed, so estimate slip there.
+        const lateral = drawn.lateralMps;
         const roomSlip = this.pilotActive()
           ? 0
-          : slipAngle(roomSteer, drawn.speedMph * DRIVE.mphToMetresPerSec);
+          : lateral !== undefined && Number.isFinite(lateral)
+            ? Math.atan2(-lateral, Math.abs(drawn.speedMph) * DRIVE.mphToMetresPerSec) * 180 / Math.PI
+            : slipAngle(roomSteer, drawn.speedMph * DRIVE.mphToMetresPerSec);
         this.slipDeg.set(roomSlip);
         this.stepSlipNotice(roomSlip, now, Math.abs(drawn.speedMph) >= SLIP_STILL_MPH);
       }
@@ -5787,14 +5854,19 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       if (this.soloEdgeMs() !== null) {
         this.soloEdgeMs.set(null);
       }
-      // The chip that explains a stopped car. The room's own speed catches up
-      // on the next snapshot; this keeps the HUD true in the meantime.
-      if (walled) {
+      const impact = this.multiplayer.self()?.impactMps ?? 0;
+      if (impact >= WALL.scrapeMps) {
+        if (this.collision() !== 'traffic') {
+          this.battle.reportCollision('traffic');
+          this.crashSound('traffic', impact / DRIVE.mphToMetresPerSec);
+        }
+        this.collision.set('traffic');
+      } else if (wall) {
         if (this.collision() !== 'building') {
           this.battle.reportCollision('building', this.reverseControl());
         }
         this.collision.set('building');
-      } else if (this.collision() === 'building') {
+      } else if (this.collision() === 'building' || this.collision() === 'traffic') {
         this.collision.set(null);
       }
       this.stepPropPhysics(dt);
@@ -5805,7 +5877,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       return;
     }
     const previousMetres = this.travelled();
-    const direction = input.steering || this.steerDirection();
+    const direction = input.steering || this.steerDirection() || this.touchSteer();
     this.steering.set(direction);
     // The car's own frame (see `stepVehicle`): the wheel winds on, the nose
     // comes round at a rate the speed allows, and the car CARRIES a few degrees
@@ -5813,6 +5885,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // compass follow; `moveBearing` is the way the wheels are actually taking
     // it, which is why a full-lock corner at speed runs wide instead of
     // pivoting on the spot.
+    const airborne = this.hopAltitude() > 0 || this.hillAltitude() > 0;
     const frame = stepVehicle(
       {
         speedMph: this.speed(),
@@ -5820,7 +5893,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         steer: this.steerLock(),
         lateralMps: this.lateralMps,
       },
-      { throttle, brake: brakePedal, steering: direction },
+      { throttle, brake: brakePedal, steering: direction, airborne },
       dt,
       DRIVE.maxMph,
       this.roadState().grip,
@@ -5834,7 +5907,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.lateralMps = frame.lateralMps;
     // The kicker: a press at speed, then the arc. A room's hop belongs to the
     // room (it is where the hits are decided), so this is the solo car's own.
-    if (jumping && this.hopAltitude() <= 0 && Math.abs(frame.speedMph) >= JUMP.minMph) {
+    if (jumping && !airborne && Math.abs(frame.speedMph) >= JUMP.minMph) {
       this.hopMps = JUMP.launchMps;
     }
     const hop = stepHop(this.hopAltitude(), this.hopMps, dt);
@@ -5902,13 +5975,14 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // of its middle or its nose: at full speed the matching bumper can sit
     // BETWEEN those two probes, so the middle of the step is asked as well.
     const halfway = offsetPoint(currentLat, currentLon, stepM / 2, frame.moveBearing);
-    const trafficHit =
-      !blocked &&
-      Math.abs(mph) > 1 &&
+    const canHitCar = !blocked && Math.max(this.hopAltitude(), this.hillAltitude()) < 1.5;
+    const botHit = canHitCar && this.soloBots.length
+      ? hitSoloBot(this.soloBots, { ...frame, lat: currentLat, lon: currentLon }, halfway)
+        ?? hitSoloBot(this.soloBots, { ...frame, lat: currentLat, lon: currentLon }, candidate)
+      : null;
+    const trafficHit = botHit || (canHitCar && Math.abs(mph) > 1 &&
       (this.trafficBlockedAt(candidate, frame.moveBearing) ||
-        this.trafficBlockedAt(halfway, frame.moveBearing) ||
-        soloBotBlockedAt(this.soloBots, candidate) ||
-        soloBotBlockedAt(this.soloBots, halfway));
+        this.trafficBlockedAt(halfway, frame.moveBearing)));
     // A wall has a SURFACE: take the edge that was entered, keep the part of the
     // velocity along it and send the rest back. Only when that finds nothing to
     // work with (a corner it cannot resolve, a tile that has not landed) does the
@@ -5921,11 +5995,11 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         ? this.slideAround(currentLat, currentLon, stepM, nextBearing, now)
         : null;
     if (trafficHit) {
-      this.speed.set(0);
-      this.lateralMps = 0;
+      this.speed.set(botHit?.speedMph ?? 0);
+      this.lateralMps = botHit?.lateralMps ?? 0;
       if (this.collision() !== 'traffic') {
         this.battle.reportCollision('traffic');
-        this.crashSound('traffic', mph);
+        this.crashSound('traffic', botHit ? botHit.impactMps / DRIVE.mphToMetresPerSec : mph);
       }
       this.collision.set('traffic');
       // A car that starts on top of traffic is not an offence: only a collision
@@ -7736,6 +7810,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    * `interactive: false` on purpose: the page owns the D-pad, and a map that
    * eats a drag on a TV or a phone is a trap.
    */
+  private readonly meshOptimizer = new DriveMeshOptimizer();
+
   private ensureCity(): void {
     if (this.cityMap || this.cityError()) {
       return;
@@ -7755,17 +7831,49 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       const map = new maplibregl.Map({
         container: host,
         style: BASEMAP_STYLE,
+        // At street zoom the drive draws its own signs, places and vehicles.
+        // Keep the map's general-purpose labels for the overview only.
+        transformStyle: (_previous, style) => ({
+          ...style,
+          layers: style.layers.filter(layer => {
+            if (layer.type === 'symbol') return /^(place_|road_label|water_name)/.test(layer.id);
+            return !/(_casing|_hatching|_outline)$|^boundary_/.test(layer.id);
+          }).map(layer => layer.type === 'symbol'
+            ? { ...layer, maxzoom: Math.min(layer.maxzoom ?? 24, 19) }
+            : layer),
+        }),
         center: [lon, lat],
         zoom: camera.zoom,
         pitch: camera.pitch,
         bearing: point?.bearing ?? 0,
+        cancelPendingTileRequestsWhileZooming: false,
+        // At maxZoom 22 the default splits z14 vectors into z18 subtiles.
+        // Stop at z16 to retain block-level culling with fewer tile swaps.
+        zoomLevelsToOverscale: 6,
+        maxTileCacheZoomLevels: 10,
+        pixelRatio: Math.min(window.devicePixelRatio, 1.5),
         // A free look tips further than either driving view needs to.
         maxPitch: Math.max(CITY.maxPitch, CITY_HOOD.pitch, LOOK.maxPitch),
         interactive: false,
         attributionControl: { compact: true },
       });
       this.cityMap = map;
-      map.on('sourcedata', () => {
+      map.on('sourcedata', (event) => {
+        if (event.tile && event.tile.tileID.canonical.z >= 14 &&
+            (event.sourceId === SKYLINE_SOURCE || event.sourceId === CIVIC_SOURCE ||
+            event.sourceId === ROOF_DETAILS || event.sourceId === OVERTURE_SOURCE_ID)) {
+          this.meshOptimizer.buildings(event.tile);
+        }
+        if (event.sourceDataType === 'idle' || !this.collisionSources.has(event.sourceId)) return;
+        if (event.sourceId === SKYLINE_SOURCE || event.sourceId === OVERTURE_SOURCE_ID) {
+          this.newBuildingTiles = true;
+        }
+        if (event.sourceId === SKYLINE_SOURCE) {
+          const tile = event.tile?.tileID.canonical;
+          if (tile) this.skylineFootprints.delete(`${tile.z}/${tile.x}/${tile.y}`);
+          else this.skylineFootprints.clear();
+        }
+        this.wallFootprints.delete(event.sourceId);
         this.wallsDirty = true;
       });
       // The corridor's corner arcs are drawn as segments: a closer camera gets
@@ -7775,10 +7883,13 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
           this.refreshMapBoundary();
         }
       });
-      map.on('load', () => {
+      // Install the final layers before the first tile layout. Waiting for
+      // map load forces a second parse and can discard the first skyline.
+      map.once('style.load', () => {
         if (!this.alive || this.cityMap !== map) {
           return;
         }
+        this.prepareSkyline(map);
         this.addCityTerrain(map);
         this.addStreetDetails(map);
         if (this.overtureText()) {
@@ -8063,12 +8174,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
 
   /** Hide or show the basemap's own walls and their cap, without unmaking them. */
   private setBasemapBuildings(map: maplibregl.Map, on: boolean): void {
-    if (map.getLayer(BASEMAP_BUILDING_LAYER)) {
-      map.setPaintProperty(
-        BASEMAP_BUILDING_LAYER,
-        'fill-extrusion-opacity',
-        on ? 0.94 : 0,
-      );
+    for (const id of [BASEMAP_BUILDING_LAYER, FACADE_VARIETY_LAYER_ID, ...EXTRA_FACADES.map(t => 'drive-facade-' + t)]) {
+      if (map.getLayer(id)) map.setPaintProperty(id, 'fill-extrusion-opacity', on ? 1 : 0);
     }
     if (map.getLayer(BASEMAP_ROOF_LAYER)) {
       map.setPaintProperty(BASEMAP_ROOF_LAYER, 'fill-extrusion-opacity', on ? 1 : 0);
@@ -8079,9 +8186,23 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   /** What the car is stopped by, and which of them the HUD should name. */
   private noteCollisionLayers(map: maplibregl.Map): void {
     this.collisionLayers = this.extrusionLayers(map);
+    this.lightingAnchor = undefined;
+    this.wallFootprints.clear();
+    this.collisionSources.clear();
+    for (const id of this.collisionLayers) {
+      const layer = map.getLayer(id) as {source?: string} | undefined;
+      if (layer?.source) this.collisionSources.add(layer.source);
+    }
     this.wallCache = null;
     this.wallsDirty = true;
-    this.extrusionIds.set(this.collisionLayers.join(','));
+    // The HUD names every wall AND its roof cap; collision stops on the walls
+    // only, because a cap repeats the wall's own footprint.
+    const all = map.getStyle().layers?.filter((layer) => layer.type === 'fill-extrusion') ?? [];
+    this.extrusionIds.set(all.map((layer) => layer.id).join(','));
+    this.noteAppearance(map);
+  }
+
+  private noteAppearance(map: maplibregl.Map): void {
     try {
       const pattern = map.getPaintProperty(BASEMAP_BUILDING_LAYER, 'fill-extrusion-pattern');
       this.patternId.set(typeof pattern === 'string' ? pattern : '');
@@ -8175,12 +8296,62 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     return index >= 0 ? layers[index + 1]?.id : undefined;
   }
 
-  /** Every extrusion on the map, which is what the car is stopped by. */
+  /**
+   * Keep a native-resolution building tile through the whole camera climb.
+   * A street tile otherwise gets reparsed at each overscaled zoom alongside
+   * road labels and sprites. The building pass uses the same cached URLs,
+   * with no label or glyph dependencies and a slower LOD drop at the horizon.
+   */
+  private prepareSkyline(map: maplibregl.Map): void {
+    const style = map.getStyle();
+    const wall = style.layers.find(layer => layer.id === BASEMAP_BUILDING_LAYER);
+    if (wall?.type !== 'fill-extrusion' || !wall['source-layer']) return;
+    const original = style.sources[wall.source];
+    if (original?.type !== 'vector') return;
+    const before = this.afterLayer(map, wall.id);
+    map.addSource(SKYLINE_SOURCE, { ...original });
+    const skyline = map.getSource<maplibregl.VectorTileSource>(SKYLINE_SOURCE);
+    if (!skyline) return;
+    skyline.reparseOverscaled = false;
+    map.setSourceTileLodParams(5.5, 2.5, SKYLINE_SOURCE);
+    // Reserve the more detailed horizon for buildings. Base street labels
+    // and minor paths are unreadable at the far end of a pitched street.
+    map.setSourceTileLodParams(9, 1.7, wall.source);
+    const streets = map.getSource<maplibregl.VectorTileSource>(wall.source);
+    if (streets) streets.reparseOverscaled = false;
+    // A failed vector tile can stay in the errored state until it leaves
+    // the viewport. Retry only that tile, even when parked at the spawn.
+    const retries = new Map<string, number>();
+    const tileKey = (tile?: maplibregl.Tile) => tile?.tileID.canonical.key ?? 'metadata';
+    skyline.on('data', event => {
+      if (event.tile || event.sourceDataType === 'metadata') retries.delete(tileKey(event.tile));
+    });
+    skyline.on('error', event => {
+      const {tile} = event as {tile?: maplibregl.Tile};
+      const key = tileKey(tile);
+      const count = retries.get(key) ?? 0;
+      if (count >= 2 || (!tile && !original.url)) return;
+      retries.set(key, count + 1);
+      setTimeout(() => {
+        if (this.cityMap !== map || map.getSource(SKYLINE_SOURCE) !== skyline ||
+            retries.get(key) !== count + 1) return;
+        if (tile) map.refreshTiles(SKYLINE_SOURCE, [tile.tileID.canonical]);
+        else if (original.url) skyline.setUrl(original.url);
+      }, count ? 1800 : 450);
+    });
+    map.removeLayer(wall.id);
+    map.addLayer({
+      ...wall, source: SKYLINE_SOURCE,
+      minzoom: Math.min(wall.minzoom ?? 13, 13),
+    }, before);
+  }
+
+  /** Every solid extrusion on the map, including the basemap's walls. */
   private extrusionLayers(map: maplibregl.Map): string[] {
     return (
       map
         .getStyle()
-        .layers?.filter((layer) => layer.type === 'fill-extrusion')
+        .layers?.filter((layer) => layer.type === 'fill-extrusion' && !layer.id.includes('roof'))
         .map((layer) => layer.id) ?? []
     );
   }
@@ -8237,7 +8408,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.civicData = data;
     this.civicKey = JSON.stringify(data);
     if (!map.getSource(CIVIC_SOURCE)) {
-      map.addSource(CIVIC_SOURCE, { type: 'geojson', data });
+      this.addRoadMesh(map, CIVIC_SOURCE, data);
     }
     // Above the walls and their roof caps, under the labels.
     const before =
@@ -8309,31 +8480,38 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (!map.getLayer(HILLSHADE_LAYER_ID)) {
       // Under the labels: shading over text is what makes a 3D map unreadable.
       const firstLabel = map.getStyle().layers?.find((layer) => layer.type === 'symbol')?.id;
-      map.addLayer(hillshadeLayer(), firstLabel);
+      map.addLayer({...hillshadeLayer(), maxzoom: 19}, firstLabel);
     }
+    this.terrainTiles = [];
     map.setTerrain({ source: TERRAIN_SOURCE_ID, exaggeration: 1.2 });
     // The mesh is the page's most expensive pass, and on a flat street it
     // displaces nothing: measure the route once the DEM tiles are in and drop
-    // it where there is no relief (see `settleTerrain`). The DEM source says
-    // when it is loaded, which is exactly the moment the heights can be read;
-    // a fast poll is the fallback for a source that was already loaded.
+    // it where there is no relief (see `settleTerrain`). The source's own
+    // "loaded" flag waits for its last horizon tile — MEASURED (2026-12-19,
+    // 0.2.1036): the park's elevations answered at 44 s while
+    // `isSourceLoaded` stayed false until 120 s, and with the check waiting on
+    // that flag the mesh stood the camera under a 6 m park for that minute. So
+    // each DEM tile that arrives is remembered by its box, and the relief is
+    // judged over the covered stretch as soon as enough of the street is in.
+    map.on('data', (event) => {
+      if (event.dataType !== 'source' || event.sourceId !== TERRAIN_SOURCE_ID || !event.tile) {
+        return;
+      }
+      const box = terrainTileBox(event.coord);
+      if (!box) {
+        return;
+      }
+      this.terrainTiles.push(box);
+      if (this.terrainTiles.length > 96) {
+        this.terrainTiles.shift();
+      }
+    });
     map.on('sourcedata', (event) => {
       if (event.sourceId === TERRAIN_SOURCE_ID && event.isSourceLoaded) {
         this.settleTerrain(map);
       }
     });
-    const started = performance.now();
-    const timer = setInterval(() => {
-      if (
-        this.cityMap !== map ||
-        this.terrainChecked ||
-        performance.now() - started > 20_000
-      ) {
-        clearInterval(timer);
-        return;
-      }
-      this.settleTerrain(map);
-    }, 400);
+    this.watchTerrain(map);
     // The sky and the light belong to the chosen hour (see applyTimeOfDay),
     // which runs from addStreetDetails once the style's own layers exist.
   }
@@ -8353,48 +8531,98 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (this.terrainChecked || this.cityMap !== map) {
       return;
     }
-    // A DEM tile that has not arrived answers 0, not null: sampling before the
-    // tiles are in would read a hill as a flat street and drop its mesh. The
-    // whole map never settles while the camera moves, so this asks the DEM
-    // source alone.
-    if (!map.isSourceLoaded(TERRAIN_SOURCE_ID)) {
-      return;
-    }
     const points = this.sequence();
     if (points.length < 2) {
       return;
     }
+    // A DEM tile that has not arrived answers 0, not null: sampling before the
+    // tiles are in would read a hill as a flat street and drop its mesh. So a
+    // point only counts when the whole source reports loaded, or a tile whose
+    // box holds the point has arrived (see the tile list in `addCityTerrain`).
+    const wholeSource = map.isSourceLoaded(TERRAIN_SOURCE_ID);
     // `queryTerrainElevation` answers only where DEM tiles are loaded, and the
     // loaded ring is about the camera. Judge the part of the street the camera
     // can see: a 1.4 km downtown street is flat for its whole length even when
     // the tile it sits in reaches a mountain, and making every long route keep
     // the mesh costs exactly the frames this check exists to save.
-    const origin = points[0];
-    const near = points.filter(
-      (point) => haversineMetres(origin.lat, origin.lon, point.lat, point.lon) <= 800,
-    );
-    if (near.length < 2) {
+    // Walk the street by distance rather than over its vertices: a road read
+    // from imagery has a point every few metres, but a straight seeded roam can
+    // be three vertices a kilometre apart — sampling vertices alone found one
+    // point in view, gave up, and left a flat street wearing the terrain mesh.
+    const visibleM = 800;
+    const sampleEveryM = 40;
+    const samples: Array<{ metres: number; at: number }> = [];
+    let travelled = 0;
+    for (let index = 1; index < points.length && travelled <= visibleM; index += 1) {
+      const from = points[index - 1];
+      const to = points[index];
+      const span = haversineMetres(from.lat, from.lon, to.lat, to.lon);
+      if (!(span > 0.5)) {
+        continue;
+      }
+      for (let along = 0; along < span && travelled + along <= visibleM; along += sampleEveryM) {
+        const at = along / span;
+        const lon = from.lon + (to.lon - from.lon) * at;
+        const lat = from.lat + (to.lat - from.lat) * at;
+        if (!wholeSource && !this.terrainTileHolds(lon, lat)) {
+          continue;
+        }
+        const value = map.queryTerrainElevation([lon, lat]);
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          samples.push({ metres: value, at: travelled + along });
+        }
+      }
+      travelled += span;
+    }
+    if (samples.length < 2) {
       return;
     }
-    const step = Math.max(1, Math.floor(near.length / 24));
-    const heights: number[] = [];
-    for (let index = 0; index < near.length; index += step) {
-      const point = near[index];
-      const value = map.queryTerrainElevation([point.lon, point.lat]);
-      if (typeof value === 'number' && Number.isFinite(value)) {
-        heights.push(value);
-      }
-    }
-    // DEM tiles that have not arrived answer null; the next poll asks again.
-    if (heights.length < 2) {
+    const first = Math.min(...samples.map((sample) => sample.at));
+    const last = Math.max(...samples.map((sample) => sample.at));
+    const covered = Math.min(visibleM, travelled);
+    // A few metres of arrived ground say nothing about a hill ahead: judge at
+    // least 400 m of the street, or most of a shorter route.
+    if (last - first < Math.min(400, covered * 0.75)) {
       return;
     }
     this.terrainChecked = true;
-    const relief = Math.max(...heights) - Math.min(...heights);
+    const relief =
+      Math.max(...samples.map((sample) => sample.metres)) -
+      Math.min(...samples.map((sample) => sample.metres));
     if (relief < FLAT_TERRAIN_M) {
       map.setTerrain(null);
       this.terrainDropped = true;
     }
+  }
+
+  /** Whether an arrived DEM tile covers the point (see `terrainTiles`). */
+  private terrainTileHolds(lon: number, lat: number): boolean {
+    return this.terrainTiles.some(
+      (box) => lon >= box.west && lon <= box.east && lat >= box.south && lat <= box.north,
+    );
+  }
+
+  /**
+   * Poll `settleTerrain` until the route's relief is known.
+   *
+   * The poll does not wait on the DEM source's own `loaded` flag: that flag
+   * waits for the last horizon tile (see `addCityTerrain`), so on a slow box it
+   * can trail the street's tiles by more than a minute. It is cheap while no
+   * tile has arrived (the route walk alone) and stops as soon as the route is
+   * judged or the map goes away.
+   */
+  private watchTerrain(map: maplibregl.Map): void {
+    if (this.terrainTimer !== null) {
+      return;
+    }
+    this.terrainTimer = setInterval(() => {
+      if (this.cityMap !== map || this.terrainChecked) {
+        clearInterval(this.terrainTimer as ReturnType<typeof setInterval>);
+        this.terrainTimer = null;
+        return;
+      }
+      this.settleTerrain(map);
+    }, 400);
   }
 
   /**
@@ -8421,6 +8649,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       map.setTerrain({ source: TERRAIN_SOURCE_ID, exaggeration: 1.2 });
       this.terrainDropped = false;
     }
+    this.watchTerrain(map);
   }
 
   /**
@@ -8432,6 +8661,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     const hour = this.timeOfDay();
     const look = timeOfDayLook(hour);
     map.setLight(look.light);
+    this.updateStreetTextures(map, hour);
     // The hour's palette, flattened when the auto reading says overcast or
     // wet. A clear reading answers the hour's own sky unchanged.
     map.setSky(weatherSky(hour, this.weather()));
@@ -8457,58 +8687,43 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         // A layer this build will not repaint keeps the style's own cream.
       }
     }
-    if (map.hasImage(FACADE_PATTERN_ID)) {
-      map.updateImage(
-        FACADE_PATTERN_ID,
-        facadePatternImage(look.nightWindows, this.facadeTone()),
-      );
+    if (map.getLayer(CAST_SHADOWS)) {
+      map.setPaintProperty(CAST_SHADOWS, 'raster-opacity', this.shadowOpacity());
     }
-    if (map.hasImage(FACADE_PATTERN_B_ID)) {
-      map.updateImage(
-        FACADE_PATTERN_B_ID,
-        facadePatternImage(look.nightWindows, this.facadeTone(), 1),
-      );
-    }
-    for (const kind of STREET_FURNITURE_KINDS) {
-      const id = `${PROP_IMAGE_PREFIX}${kind}`;
-      if (map.hasImage(id)) {
-        map.updateImage(id, propSpriteImage(kind, hour === 'night'));
+    if (this.nightTextures !== look.nightWindows) {
+      this.nightTextures = look.nightWindows;
+      for (const tone of EXTRA_FACADES) {
+        const id = 'drive-facade-' + tone;
+        const material = this.facadeTone() === 'mixed' ? tone : this.facadeTone();
+        if (map.hasImage(id)) map.updateImage(id, facadePatternImage(look.nightWindows, material));
+      }
+      if (map.hasImage(FACADE_PATTERN_ID)) {
+        map.updateImage(
+          FACADE_PATTERN_ID,
+          facadePatternImage(look.nightWindows, this.facadeTone()),
+        );
+      }
+      if (map.hasImage(FACADE_PATTERN_B_ID)) {
+        map.updateImage(
+          FACADE_PATTERN_B_ID,
+          facadePatternImage(look.nightWindows, this.facadeTone(), 1),
+        );
+      }
+      for (const kind of STREET_FURNITURE_KINDS) {
+        const id = `${PROP_IMAGE_PREFIX}${kind}`;
+        if (map.hasImage(id)) {
+          map.updateImage(id, propSpriteImage(kind, hour === 'night'));
+        }
+      }
+      // A civic wall is a texture of its own, so the hour repaints it the way it
+      // repaints the facades: the stone darkens and the glyph stays a lit sign.
+      for (const kind of CIVIC_KINDS) {
+        const id = civicImageId(kind);
+        if (map.hasImage(id)) {
+          map.updateImage(id, civicWallImage(kind, hour === 'night'));
+        }
       }
     }
-    // A civic wall is a texture of its own, so the hour repaints it the way it
-    // repaints the facades: the stone darkens and the glyph stays a lit sign.
-    for (const kind of CIVIC_KINDS) {
-      const id = civicImageId(kind);
-      if (map.hasImage(id)) {
-        map.updateImage(id, civicWallImage(kind, hour === 'night'));
-      }
-    }
-    // The ground is the hour's as well: a night meadow is not a day meadow, and
-    // a sunlit crest on dark water would read as a lit puddle. DUSK has no
-    // palette of its own in the builders, so it is the hour the tint below is
-    // for (`groundLight`) — without it a dusk frame drew the noon meadow while
-    // the sun, the sky and the water had all moved.
-    const tint = groundLight(hour);
-    if (map.hasImage(GROUND_TEXTURE.grass)) {
-      map.updateImage(GROUND_TEXTURE.grass, tintGroundImage(grassFieldImage(hour === 'night'), tint));
-    }
-    if (map.hasImage(GROUND_TEXTURE.tufts)) {
-      map.updateImage(GROUND_TEXTURE.tufts, tintGroundImage(grassTuftImage(hour === 'night'), tint));
-    }
-    if (map.hasImage(GROUND_TEXTURE.sand)) {
-      map.updateImage(GROUND_TEXTURE.sand, tintGroundImage(sandFieldImage(hour === 'night'), tint));
-    }
-    if (map.hasImage(GROUND_TEXTURE.scrub)) {
-      map.updateImage(GROUND_TEXTURE.scrub, tintGroundImage(scrubFieldImage(hour === 'night'), tint));
-    }
-    // The glitter is a specular of THIS hour's sun: turning to dusk moves the
-    // sparkle across the water and spreads it, because the light is low.
-    const sun = sunFromLook(look);
-    GROUND_TEXTURE.water.forEach((id, index) => {
-      if (map.hasImage(id)) {
-        map.updateImage(id, tintGroundImage(waterPatternImage(index, hour === 'night', sun), tint));
-      }
-    });
     // And the bank: a night shore is dimmer, not a lit rim on dark water.
     if (map.getLayer(SHORE.washLayer)) {
       map.setPaintProperty(
@@ -8599,7 +8814,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.paintRoad(map);
     // Read the wall pattern and the ground layer back off the map: the two
     // facts a switch that did not repaint leaves behind.
-    this.noteCollisionLayers(map);
+    this.noteAppearance(map);
   }
 
   /**
@@ -8628,54 +8843,42 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /**
-   * Give the basemap's buildings two stones instead of one.
-   *
-   * A fill-extrusion pattern is a layer property, so every footprint on one
-   * layer wears the same image — which is what made a whole street read as a
-   * single building repeated. The buildings are split by height parity here:
-   * the base layer's filter keeps the even ones and a clone layer, drawn last,
-   * takes the odd ones with `FACADE_PATTERN_B_ID`. Each footprint is still
-   * drawn exactly once, and both halves follow the hour like the base does.
-   */
+  /** A constant pattern per layer keeps the extrusion atlas stable across tile loads. */
   private addFacadeVariety(map: maplibregl.Map): void {
-    if (map.getLayer(FACADE_VARIETY_LAYER_ID)) {
-      return;
-    }
     const base = BASEMAP_BUILDING_LAYER;
-    const layer = map.getStyle().layers?.find((entry) => entry.id === base);
-    if (!layer || layer.type !== 'fill-extrusion') {
-      return;
-    }
-    const odd: maplibregl.ExpressionSpecification = [
-      '==',
-      ['%', ['floor', ['to-number', ['coalesce', ['get', 'render_height'], 0]]], 2],
-      1,
+    const layer = map.getStyle().layers?.find(entry => entry.id === base);
+    if (!layer || layer.type !== 'fill-extrusion' || map.getLayer(FACADE_VARIETY_LAYER_ID)) return;
+    const existing = map.getFilter(base);
+    const choice: maplibregl.ExpressionSpecification = [
+      '%', ['abs', ['to-number', ['coalesce', ['id'], ['floor', buildingHeightExpression()]], 0]], 7,
     ];
-    try {
-      const existing = map.getFilter(base);
-      const split = (existing ? ['all', existing, ['!', odd]] : ['!', odd]) as unknown as maplibregl.FilterSpecification;
-      map.setFilter(base, split);
+    const variant: maplibregl.ExpressionSpecification = [
+      'case',
+      ['all', ['>=', buildingHeightExpression(), 28], ['<', choice, 5]], 2,
+      ['all', ['<', buildingHeightExpression(), 28], ['<', choice, 3]], 3,
+      ['%', ['floor', choice], 2],
+    ];
+    const filter = (index: number) => {
+      const match = ['==', variant, index];
+      return (existing ? ['all', existing, match] : match) as maplibregl.FilterSpecification;
+    };
+    const variants = [
+      [FACADE_VARIETY_LAYER_ID, FACADE_PATTERN_B_ID],
+      ...EXTRA_FACADES.map(t => ['drive-facade-' + t, 'drive-facade-' + t]),
+    ];
+    variants.forEach(([id, pattern], i) => {
       map.addLayer({
-        id: FACADE_VARIETY_LAYER_ID,
-        type: 'fill-extrusion',
-        source: layer.source,
-        ...('source-layer' in layer && layer['source-layer']
-          ? { 'source-layer': layer['source-layer'] }
-          : {}),
-        minzoom: layer.minzoom,
-        maxzoom: layer.maxzoom,
-        filter: odd,
+        ...layer, id, filter: filter(i + 1),
         paint: {
-          'fill-extrusion-pattern': FACADE_PATTERN_B_ID,
+          ...layer.paint,
+          'fill-extrusion-pattern': pattern,
           'fill-extrusion-height': buildingHeightExpression(),
-          'fill-extrusion-opacity': 0.94,
+          'fill-extrusion-opacity': 1,
           'fill-extrusion-vertical-gradient': true,
         },
-      });
-    } catch (error) {
-      this.cityError.set(reasonText(error, 'This engine cannot vary the building facades.'));
-    }
+      }, this.afterLayer(map, base));
+    });
+    map.setFilter(base, filter(0));
   }
 
   /**
@@ -8721,7 +8924,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     for (const kind of ['asphalt', 'concrete'] as const) {
       const id = ROAD_SURFACE[kind].image;
       if (!map.hasImage(id)) {
-        map.addImage(id, roadGrainImage(kind), { pixelRatio: 1 });
+        map.addImage(id, roadGrainImage(kind, this.timeOfDay()), { pixelRatio: 1 });
       }
     }
     for (const layer of map.getStyle().layers ?? []) {
@@ -8974,6 +9177,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       if (!target || (typeof document !== 'undefined' && document.hidden)) {
         return;
       }
+      // Avoid rebuilding the basemap's pattern atlas during a highway run.
+      if (Math.abs(this.speed()) > 55) return;
       this.waterPhase = (this.waterPhase + 1) % GROUND_TEXTURE.water.length;
       const id = GROUND_TEXTURE.water[this.waterPhase] ?? GROUND_TEXTURE.water[0];
       try {
@@ -9032,18 +9237,27 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
 
   /** Procedural facades, road paint and OSM street props. */
   private addStreetDetails(map: maplibregl.Map): void {
+    // Initial textures are installed by the layer builders below.
+    this.textureHour = this.timeOfDay();
+    this.prepareStreetTextures(map);
+    for (const tone of EXTRA_FACADES) {
+      const id = 'drive-facade-' + tone;
+      if (!map.hasImage(id)) {
+        map.addImage(id, facadePatternImage(this.timeOfDay() === 'night', tone), { pixelRatio: 2 });
+      }
+    }
     if (!map.hasImage(FACADE_PATTERN_ID)) {
       map.addImage(
         FACADE_PATTERN_ID,
         facadePatternImage(this.timeOfDay() === 'night', this.facadeTone()),
-        { pixelRatio: 1 },
+        { pixelRatio: 2 },
       );
     }
     if (!map.hasImage(FACADE_PATTERN_B_ID)) {
       map.addImage(
         FACADE_PATTERN_B_ID,
         facadePatternImage(this.timeOfDay() === 'night', this.facadeTone(), 1),
-        { pixelRatio: 1 },
+        { pixelRatio: 2 },
       );
     }
     if (!map.hasImage(STREET_SIGN_IMAGE_ID)) {
@@ -9087,7 +9301,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
 
     const building = 'building-3d';
     if (map.getLayer(building)) {
-      map.setPaintProperty(building, 'fill-extrusion-opacity', 0.94);
+      map.setPaintProperty(building, 'fill-extrusion-opacity', 1);
       // Walls shaded top to bottom rather than flat. This is MapLibre's own
       // paint property because there is no shader hook here: the extrusions are
       // the basemap's, drawn by MapLibre, not Three.js geometry (see AGENTS).
@@ -9106,10 +9320,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // buildings beside it. Drawn before `building-3d` so a footprint on the
     // boundary still wins.
     if (!map.getSource(GREEN_SOURCE)) {
-      map.addSource(GREEN_SOURCE, {
-        type: 'geojson',
-        data: greenAreaCollection(this.green()),
-      });
+      this.addRoadMesh(map, GREEN_SOURCE, greenAreaCollection(this.green()));
     }
     if (!map.getLayer('drive-green-fill')) {
       map.addLayer(
@@ -9135,10 +9346,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // Both are extrusions ABOVE the buildings, which is why they are appended
     // here with no `before`: a roof at 10 m has to sit over a two-storey wall.
     if (!map.getSource(PARK_TREE_SOURCE)) {
-      map.addSource(PARK_TREE_SOURCE, {
-        type: 'geojson',
-        data: parkTreeCollection(this.green()),
-      });
+      this.addRoadMesh(map, PARK_TREE_SOURCE, parkTreeCollection(this.green()));
     }
     if (!map.getLayer('drive-park-trees-3d')) {
       map.addLayer({
@@ -9164,10 +9372,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       });
     }
     if (!map.getSource(SHELTER_SOURCE)) {
-      map.addSource(SHELTER_SOURCE, {
-        type: 'geojson',
-        data: shelterCollection(this.shelters()),
-      });
+      this.addRoadMesh(map, SHELTER_SOURCE, shelterCollection(this.shelters()));
     }
     if (!map.getLayer('drive-bus-shelters-3d')) {
       map.addLayer({
@@ -9198,10 +9403,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // `natural=tree` nodes as octagonal canopies, no new query. The flat sprite
     // is filtered out from zoom 16 so the two never draw one tree twice.
     if (!map.getSource(STREET_TREE_SOURCE)) {
-      map.addSource(STREET_TREE_SOURCE, {
-        type: 'geojson',
-        data: treeCanopyCollection(this.streetFurniture),
-      });
+      this.addRoadMesh(map, STREET_TREE_SOURCE, treeCanopyCollection(this.streetFurniture));
     }
     if (!map.getLayer(STREET_TREE_LAYER)) {
       map.addLayer({
@@ -9222,10 +9424,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.applyRoadSurface(map);
 
     if (!map.getSource(STREET_FURNITURE_SOURCE)) {
-      map.addSource(STREET_FURNITURE_SOURCE, {
-        type: 'geojson',
-        data: streetFurnitureCollection(this.streetFurniture, this.knocked, this.propPoses),
-      });
+      this.addRoadMesh(map, STREET_FURNITURE_SOURCE,
+        streetFurnitureCollection(this.streetFurniture, this.knocked, this.propPoses));
     }
     // Under the props, so a lamp's own sprite stands in its pool of light.
     // Opacity is the hour's (0 by day), so the layer is always there to set.
@@ -9311,7 +9511,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         type: 'symbol',
         source: 'openmaptiles',
         'source-layer': 'transportation_name',
-        minzoom: 16,
+        minzoom: 14,
         filter: [
           'all',
           ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false],
@@ -9335,6 +9535,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         paint: {
           'text-color': '#ffffff',
           'text-halo-color': '#14532d',
+          'icon-opacity': ['interpolate', ['linear'], ['zoom'], 19, 0, 20, 1],
+          'text-opacity': ['interpolate', ['linear'], ['zoom'], 19, 0, 20, 1],
           'text-halo-width': 0.3,
         },
       });
@@ -9345,10 +9547,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // from the pavement. `image` is the brand's own mark when one was kept,
     // and the kind's badge otherwise, so neither expression has to guess.
     if (!map.getSource(POI_SOURCE)) {
-      map.addSource(POI_SOURCE, {
-        type: 'geojson',
-        data: poiCollection(this.pois(), this.poiLogos),
-      });
+      this.addRoadMesh(map, POI_SOURCE, poiCollection(this.pois(), this.poiLogos));
     }
     if (!map.getLayer(POI_HALO_LAYER)) {
       map.addLayer(
@@ -9768,32 +9967,57 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       lon: item.lon,
       headingDeg: hydrantHeading(item.id),
     }));
-    source?.setData(
-      streetFurnitureCollection(
-        this.streetFurniture,
-        this.knocked,
-        this.propPoses,
-        new Set(meshed.map((item) => item.id)),
-      ),
+    const furniture = streetFurnitureCollection(
+      this.streetFurniture,
+      this.knocked,
+      this.propPoses,
+      new Set(meshed.map((item) => item.id)),
     );
+    source?.setData(furniture);
     // A hydrant that was knocked over changes what the 3D layer draws (its mesh
     // goes, its sprite comes back), and a custom layer repaints only when told.
     this.cityMap?.triggerRepaint();
     const places = this.cityMap?.getSource(POI_SOURCE) as maplibregl.GeoJSONSource | undefined;
-    places?.setData(poiCollection(this.pois(), this.poiLogos));
+    const badges = poiCollection(this.pois(), this.poiLogos);
+    places?.setData(badges);
     this.refreshSignage();
     this.refreshCivic();
     const streetTrees = this.cityMap?.getSource(STREET_TREE_SOURCE) as
       | maplibregl.GeoJSONSource
       | undefined;
-    streetTrees?.setData(treeCanopyCollection(this.streetFurniture));
+    const canopy = treeCanopyCollection(this.streetFurniture);
+    streetTrees?.setData(canopy);
     const green = this.cityMap?.getSource(GREEN_SOURCE) as maplibregl.GeoJSONSource | undefined;
-    green?.setData(greenAreaCollection(this.green()));
+    const parks = greenAreaCollection(this.green());
+    green?.setData(parks);
     const trees = this.cityMap?.getSource(PARK_TREE_SOURCE) as maplibregl.GeoJSONSource | undefined;
-    trees?.setData(parkTreeCollection(this.green()));
+    const parkTrees = parkTreeCollection(this.green());
+    trees?.setData(parkTrees);
     const shelters = this.cityMap?.getSource(SHELTER_SOURCE) as maplibregl.GeoJSONSource | undefined;
-    shelters?.setData(shelterCollection(this.shelters()));
-    this.refreshCivic();
+    const stops = shelterCollection(this.shelters());
+    shelters?.setData(stops);
+    // MapLibre computes pitched tile coverage even for empty GeoJSON.
+    // Re-enable a source's layers as soon as a street supplies features.
+    const map = this.cityMap;
+    if (map && this.cityReady()) {
+      const counts = new Map<string, number>([
+        [STREET_FURNITURE_SOURCE, furniture.features.length],
+        [POI_SOURCE, badges.features.length],
+        [STREET_TREE_SOURCE, canopy.features.length],
+        [GREEN_SOURCE, parks.features.length],
+        [PARK_TREE_SOURCE, parkTrees.features.length],
+        [SHELTER_SOURCE, stops.features.length],
+        [CIVIC_SOURCE, this.civicData?.features.length ?? 0],
+      ]);
+      for (const id of map.getLayersOrder()) {
+        const layer = map.getLayer(id);
+        if (!layer?.source) continue;
+        const count = counts.get(layer.source);
+        if (count === undefined) continue;
+        const hidden = map.getLayoutProperty(id, 'visibility') === 'none';
+        if (hidden !== (count === 0)) map.setLayoutProperty(id, 'visibility', count ? 'visible' : 'none');
+      }
+    }
     this.refreshArenaScenery();
   }
 
@@ -9853,7 +10077,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       source.setData(data);
       return;
     }
-    map.addSource(ARENA_SOURCE, { type: 'geojson', data });
+    this.addRoadMesh(map, ARENA_SOURCE, data);
     map.addLayer({
       id: ARENA_LAYER,
       type: 'fill-extrusion',
@@ -10100,22 +10324,39 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // The road first, so the kerbs sit on top of it: a flat band under raised
     // strips is a street, and its surface is the way's own class rather than a
     // guess (`roadKindOf` on the first segment the roam or the save carried).
-    const band = carriagewayCollection(route, roadKindOf(this.roamSegments()[0]?.highway));
+    const surface = roadKindOf(this.roamSegments()[0]?.highway);
+    const band = carriagewayCollection(route, surface);
     const bandSource = map.getSource(CARRIAGEWAY_SOURCE) as maplibregl.GeoJSONSource | undefined;
     if (bandSource) {
       bandSource.setData(band);
     } else {
-      map.addSource(CARRIAGEWAY_SOURCE, { type: 'geojson', data: band });
+      this.addRoadMesh(map, CARRIAGEWAY_SOURCE, band);
       map.addLayer(
         {
           id: CARRIAGEWAY_LAYER,
           type: 'fill',
           source: CARRIAGEWAY_SOURCE,
           minzoom: 13,
-          paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 1 },
+          paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 1, 'fill-antialias': false },
         },
         beforeBuildings,
       );
+    }
+    const texture = ROAD_SURFACE[surface].image;
+    if (texture && !map.hasImage(texture)) {
+      map.addImage(texture, roadGrainImage(surface === 'concrete' ? 'concrete' : 'asphalt', this.timeOfDay()));
+    }
+    map.setPaintProperty(CARRIAGEWAY_LAYER, 'fill-pattern', texture ?? undefined);
+    const wear = roadWearCollection(route);
+    const wearSource = map.getSource(ROAD_WEAR) as maplibregl.GeoJSONSource | undefined;
+    if (wearSource) {
+      wearSource.setData(wear);
+    } else {
+      this.addRoadMesh(map, ROAD_WEAR, wear);
+      map.addLayer({
+        id: ROAD_WEAR, type: 'fill', source: ROAD_WEAR, minzoom: 16,
+        paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'opacity'], 'fill-antialias': false },
+      }, beforeBuildings);
     }
     // The lane line, priced in metres (see `laneMarkingCollection`): at the
     // speed this page is driven the dashes going past are most of what makes a
@@ -10126,7 +10367,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (markSource) {
       markSource.setData(marks);
     } else {
-      map.addSource(LANE_SOURCE, { type: 'geojson', data: marks });
+      this.addRoadMesh(map, LANE_SOURCE, marks);
       map.addLayer(
         {
           id: LANE_LAYER,
@@ -10150,7 +10391,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       source.setData(data);
       return;
     }
-    map.addSource(SIDEWALK_SOURCE, { type: 'geojson', data });
+    this.addRoadMesh(map, SIDEWALK_SOURCE, data);
     map.addLayer(
       {
         id: SIDEWALK_LAYER,
@@ -10196,7 +10437,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       this.refreshRaceGates();
       return;
     }
-    map.addSource(CITY_ROUTE_SOURCE, { type: 'geojson', data: route });
+    this.addRoadMesh(map, CITY_ROUTE_SOURCE, route);
     const layer: maplibregl.LineLayerSpecification = {
       id: CITY_ROUTE_LAYER,
       type: 'line',
@@ -10258,10 +10499,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (source) {
       source.setData(data as unknown as GeoJSON.GeoJSON);
     } else {
-      map.addSource(RACE_GATE_SOURCE, {
-        type: 'geojson',
-        data: data as unknown as GeoJSON.GeoJSON,
-      });
+      this.addRoadMesh(map, RACE_GATE_SOURCE, data as unknown as GeoJSON.GeoJSON);
       map.addLayer({
         id: RACE_GATE_LAYER,
         type: 'circle',
@@ -10296,7 +10534,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (map.getLayer(CITY_ROUTE_LAYER)) {
       map.setPaintProperty(CITY_ROUTE_LAYER, 'line-color', live ? '#fbbf24' : '#38bdf8');
       map.setPaintProperty(CITY_ROUTE_LAYER, 'line-width', live ? 7 : 4);
-      map.setPaintProperty(CITY_ROUTE_LAYER, 'line-opacity', live ? 0.95 : 0.75);
+      map.setPaintProperty(CITY_ROUTE_LAYER, 'line-opacity', live ? 0.95 :
+        ['interpolate', ['linear'], ['zoom'], 17, 0.75, 20, 0.12]);
       // The line has to sit ABOVE the page's own carriageway band, or nothing
       // draws it. `city-route-line` is added before the first SYMBOL layer
       // (index 61 in OpenFreeMap's `liberty`), while `drive-carriageway-fill`
@@ -10384,6 +10623,31 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    */
   private softwareWebgl: boolean | null = null;
 
+  private slowDriveMs = 0;
+  private cruiseRecoveryMs = 0;
+  private reducedWorldResolution = false;
+
+  /** Reduce only the WebGL buffer after sustained slow highway frames.
+   * Separate entry and recovery thresholds keep canvas resizes off the
+   * critical path during brief braking or individual tile uploads. */
+  private tuneWorldResolution(map: maplibregl.Map, elapsed: number): void {
+    if (elapsed <= 0 || elapsed > 250) return;
+    const speed = Math.abs(this.speed());
+    if (!this.reducedWorldResolution) {
+      this.slowDriveMs = speed >= 55
+        ? Math.max(0, this.slowDriveMs + (elapsed > 21 ? elapsed : -.35 * elapsed))
+        : 0;
+      if (this.slowDriveMs < 550) return;
+    } else {
+      this.cruiseRecoveryMs = speed < 35 || elapsed < 21 ? this.cruiseRecoveryMs + elapsed : 0;
+      if (this.cruiseRecoveryMs < 2400) return;
+    }
+    this.reducedWorldResolution = !this.reducedWorldResolution;
+    this.slowDriveMs = this.cruiseRecoveryMs = 0;
+    const native = Math.min(window.devicePixelRatio, 1.5);
+    map.setPixelRatio(this.reducedWorldResolution ? Math.min(1, native * .8) : native);
+  }
+
   private paintCity(force = false): void {
     const map = this.cityMap;
     const point = this.cityPoint();
@@ -10395,6 +10659,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (!force && now - this.lastCityPaint < CITY_PAINT_MIN_MS) {
       return;
     }
+    if (!force) this.tuneWorldResolution(map, now - this.lastCityPaint);
     this.lastCityPaint = now;
     // The road's traffic is on its own clock, and this is the frame that draws
     // it: refreshing here is what keeps a car from stepping while the page is
@@ -10408,14 +10673,20 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (!map.getSource(MULTIPLAYER_SOURCE)) {
       this.paintMultiplayer();
     }
-    this.setVehicleTraffic(this.trafficPlacements());
+    // layoutWorld also paints the traffic with the room's interpolated pose.
+    if (force) this.setVehicleTraffic(this.roadPlacements());
+    if (this.pilotActive() || this.inspectView) {
+      this.wallsNear(map, point.lat, point.lon, now);
+    }
     if (this.inspectView) {
       this.aimInspection(map, point, now);
       return;
     }
     // The climb is a ZOOM OUT and a tip towards a plan view, so a person can rise
     // over the street with Up and come back down onto it with Down.
-    const stage = map.getContainer().clientHeight;
+    // Reading layout after a HUD update can force a synchronous reflow.
+    // The map's resize observer already keeps its backing buffer in sync.
+    const stage = Math.round(map.getCanvas().height / map.getPixelRatio());
     // A flier's camera rides ITS height; a car's rides the view height Up and
     // Down move. Both are a zoom-out and a tip toward a plan view, never a
     // camera placed at an altitude (see the note below).
@@ -10431,7 +10702,6 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (this.cameraFrame() !== framing) {
       this.cameraFrame.set(framing);
     }
-    const center = cameraCenter(point, view);
     // A free look turns the COMPASS, never the car: the centre and the aim are
     // still the road's, and the zoom is the driving view's own — derived from
     // the stage (see `eyeZoom`), so a look keeps the driving view's height
@@ -10453,13 +10723,19 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // on the road, which is what this drive already trusts.
     const aimBearing = look?.bearing ?? point.bearing;
     const aimPitch = look?.pitch ?? view.pitch;
+    const reach = cameraGroundReach(point.lat, view.zoom, aimPitch, stage, map.getVerticalFieldOfView());
+    // Anchor the road camera to the car even when zoom is capped, the driver
+    // looks sideways or the latitude changes the ground scale.
+    const center = this.pilotActive()
+      ? cameraCenter(point, view)
+      : offsetPoint(point.lat, point.lon, Math.min(view.lookAheadM, reach - 4), aimBearing);
     // A camera 4 m off the road can stand INSIDE a building when the car turns
     // a corner: at this tilt the eye is a couple of metres behind the car, and
     // a facade there fills half the frame (bench 2026-12-11, a right turn at a
     // junction). The eye's ground point follows from the eye height and the
     // tilt, so the page tests it against the footprints it already caches and
     // walks the aim forward until the eye is on the street again.
-    const aimCenter = this.clearCameraCenter(map, center, aimBearing, aimPitch, now);
+    const aimCenter = this.clearCameraCenter(map, center, aimBearing, reach, now);
     // Seven decimals is ~1 cm. Six was ~11 cm, which at the hood camera's
     // ~0.04 m per pixel is a three-pixel step — so below about 7 mph the aim
     // only changed every few frames and the whole street advanced in little
@@ -10535,20 +10811,12 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    * A room's authority is a route, a tick and an input frame — no map data — so
    * the buildings are tested HERE, against the same rendered extrusions the
    * solo drive stops at, and the answer travels in the input frame as `wall`.
-   * The room holds the car for that tick and keeps its own position: a page
-   * still cannot move a car, only refuse to move one.
+   * The room resolves the impact using its own velocity and the surface normal.
    *
-   * The lookahead is the snapshot's age plus a tick each way, because the veto
-   * has to arrive BEFORE the step it forbids: at 120 mph a room tick is 2.7 m,
-   * and a veto that arrives one tick late has already let the car into the wall.
-   * The path is sampled every 2 m rather than only at its end, so a narrow
-   * building cannot be jumped over by a single query. Only a step that puts a
-   * CLEAR car into a footprint is refused (`wallRefusesStep`): a room can only
-   * hold, so a car already touching one — a corner clipped by its wide body, a
-   * tick of lag at the wall — would otherwise be welded there, with no reverse
-   * to back out and every forward step adding overlap.
+   * Sweep along the travel direction far enough to cover snapshot age and
+   * network delay. Ignore existing overlaps so a trapped car can escape.
    */
-  private roomWallAhead(now: number): boolean {
+  private roomWallAhead(now: number): boolean | MultiplayerInput['wallContact'] {
     const map = this.cityMap;
     const latest = this.selfTrack.latest();
     if (
@@ -10560,35 +10828,44 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     ) {
       return false;
     }
-    // Reverse looks the OTHER way. These samples run along the nose, so a car
-    // backing away from a building was vetoed by the very footprint it was
-    // leaving — and a room HOLDS a vetoed car, so it could never back out.
-    const heading = latest.speedMph < 0 ? latest.bearing + 180 : latest.bearing;
-    const mps = Math.abs(latest.speedMph) * 0.44704;
+    const lateral = latest.lateralMps ?? 0;
+    const forward = latest.speedMph * DRIVE.mphToMetresPerSec;
+    const heading = latest.bearing + (forward === 0 && lateral === 0 && this.brake()
+      ? 180
+      : Math.atan2(lateral, forward) * 180 / Math.PI);
+    const mps = Math.hypot(forward, lateral);
     const lead = Math.min(0.4, Math.max(0, now - latest.atMs) / 1000 + 0.15);
-    const aheadM = Math.max(CAR_BODY.halfLengthM + 1, mps * lead + CAR_BODY.halfLengthM);
-    // The body the car HAS, then the body the step would give it. A room can
-    // only HOLD a vetoed car, so the veto has to be about what the step ADDS.
-    const samples: { lat: number; lon: number }[][] = [];
-    for (let along = 0; along <= aheadM; along += 2) {
-      const spine = offsetPoint(latest.lat, latest.lon, along, heading);
-      samples.push(
-        [-CAR_BODY.halfWidthM, 0, CAR_BODY.halfWidthM].map((side) =>
-          offsetPoint(spine.lat, spine.lon, side, heading + (side >= 0 ? 90 : -90)),
-        ),
-      );
-    }
+    const aheadM = Math.max(0.15, mps * lead);
     try {
-      const walls = this.wallsNear(map, latest.lat, latest.lon, now);
+      // Reject distant walls once per sweep instead of at each body sample.
+      const radius = aheadM + CAR_BODY.halfLengthM + CAR_BODY.halfWidthM + 1;
+      const dy = radius / 110000;
+      const dx = dy / Math.cos(latest.lat * Math.PI / 180);
+      const walls = this.wallsNear(map, latest.lat, latest.lon, now).filter(wall =>
+        wall.maxLon >= latest.lon - dx && wall.minLon <= latest.lon + dx &&
+        wall.maxLat >= latest.lat - dy && wall.minLat <= latest.lat + dy);
+      if (!walls.length) return false;
       const inside = (point: { lat: number; lon: number }): boolean =>
         this.insideWalls(walls, point.lon, point.lat);
-      const [here, ...ahead] = samples;
+      const here = carBodyPoints(latest.lat, latest.lon, latest.bearing);
       const insideNow = here.filter(inside).length;
-      const insideAhead = ahead.reduce(
-        (count, body) => count + body.filter(inside).length,
-        insideNow,
-      );
-      return wallRefusesStep(insideNow, insideAhead);
+      const stops = sweepStops(aheadM);
+      for (let i = 1; i <= stops; i++) {
+        const next = offsetPoint(latest.lat, latest.lon, aheadM * i / stops, heading);
+        const body = carBodyPoints(next.lat, next.lon, latest.bearing);
+        const hits = body.filter(inside);
+        if (!wallRefusesStep(insideNow, hits.length)) continue;
+        const normal = opposingNormal(
+          hits.map(hit => nearestWallNormal(walls, hit.lon, hit.lat,
+            (lon, lat) => this.insideWalls(walls, lon, lat))),
+          { x: Math.sin(heading * Math.PI / 180), y: Math.cos(heading * Math.PI / 180) },
+        );
+        if (!normal) return true;
+        const { nx, ny, distanceM } = normal;
+        const contact = offsetPoint(next.lat, next.lon, distanceM, Math.atan2(nx, ny) * 180 / Math.PI);
+        return { ...contact, nx, ny };
+      }
+      return false;
     } catch {
       // A tile mid-refresh is not a wall; the next frame asks again.
       return false;
@@ -10605,14 +10882,50 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    */
   private wallsNear(map: maplibregl.Map, lat: number, lon: number, now: number): CollisionWall[] {
     const cache = this.wallCache;
+    let relocating = false;
     if (cache) {
-      const drifted = haversineMetres(cache.lat, cache.lon, lat, lon) > WALL_CACHE_REFRESH_M;
+      const distance = haversineMetres(cache.lat, cache.lon, lat, lon);
+      const drifted = distance > WALL_CACHE_REFRESH_M;
+      // A lap reset moves the car before the camera. Recheck coverage once
+      // MapLibre has selected the destination tiles, including cached ones.
+      if (distance > WALL_CACHE_RADIUS_M) {
+        relocating = true;
+        // Keep collision checks live but discard lighting jobs anchored to
+        // the old lap. Rebuild only after the destination is on screen.
+        this.cancelLighting();
+        map.once('render', () => {
+          if (this.cityMap !== map) return;
+          this.wallFootprints.clear();
+          this.wallCache = null;
+          this.lightingAnchor = undefined;
+        });
+      }
+      // Returning to cached tiles can change coverage without a source event.
+      if (drifted) this.wallFootprints.clear();
       const stale = this.wallsDirty && now - cache.atMs > WALL_CACHE_MIN_MS;
-      if (!drifted && !stale) {
+      const lightingDue = this.lightingAnchor && (this.lightingAnchor.hour !== this.timeOfDay() ||
+        (this.newBuildingTiles && now - this.lightingAnchor.atMs > 1200));
+      if (!drifted && !stale && !lightingDue) {
         return cache.walls;
       }
     }
     this.wallsDirty = false;
+    const hour = this.timeOfDay();
+    const margin = SHADOW_RADIUS_M / 111320;
+    const width = margin / Math.cos(lat * Math.PI / 180);
+    // Prepare about two seconds of extra detail ahead at highway speed.
+    // Collision checks stay centred on the actual vehicle.
+    const lead = clamp((Math.abs(this.speed()) - 25) * .95, 0, 90);
+    const focus = lead ? offsetPoint(lat, lon, lead, this.driveBearing()) : {lat, lon};
+    const anchor = this.lightingAnchor;
+    const casters: WallFootprint[] | null = !relocating && (!anchor || anchor.hour !== hour ||
+      haversineMetres(anchor.lat, anchor.lon, focus.lat, focus.lon) > 100 ||
+      (this.newBuildingTiles && now - anchor.atMs > 1200))
+      ? [] : null;
+    const shadowBounds = {
+      minLon: focus.lon-width, maxLon: focus.lon+width,
+      minLat: focus.lat-margin, maxLat: focus.lat+margin,
+    };
     const walls: CollisionWall[] = [];
     const seen = new Set<string>();
     const north = offsetPoint(lat, lon, WALL_CACHE_RADIUS_M, 0);
@@ -10640,29 +10953,84 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       if (map.getPaintProperty(id, 'fill-extrusion-opacity') === 0) {
         continue;
       }
-      const filter = map.getFilter(id) ?? undefined;
+      // The four material layers partition the cap's original footprint
+      // filter. Read the union once, before the split into materials.
+      const basemap = id === BASEMAP_BUILDING_LAYER || id === FACADE_VARIETY_LAYER_ID ||
+        id.startsWith('drive-facade-');
+      const filter = map.getFilter(basemap && map.getLayer(BASEMAP_ROOF_LAYER) ? BASEMAP_ROOF_LAYER : id) ?? undefined;
       const key = `${layer.source}|${layer.sourceLayer ?? ''}|${JSON.stringify(filter ?? null)}`;
       if (seen.has(key)) {
         continue;
       }
       seen.add(key);
-      let features: { geometry: { type: string; coordinates?: unknown } }[] = [];
-      try {
-        features = map.querySourceFeatures(layer.source, {
-          sourceLayer: layer.sourceLayer,
-          filter,
-        });
-      } catch {
-        try {
-          features = map.querySourceFeatures(layer.source, { sourceLayer: layer.sourceLayer });
-        } catch {
-          features = [];
-        }
+      let byFilter = this.wallFootprints.get(layer.source);
+      if (!byFilter) {
+        byFilter = new Map();
+        this.wallFootprints.set(layer.source, byFilter);
       }
-      for (const feature of features) {
-        const extent = wallExtent(feature.geometry);
+      let footprints = byFilter.get(key);
+      if (!footprints) {
+        let features: ReturnType<maplibregl.Map['querySourceFeatures']>;
+        try {
+          features = map.querySourceFeatures(layer.source, { sourceLayer: layer.sourceLayer, filter });
+        } catch {
+          try {
+            features = map.querySourceFeatures(layer.source, { sourceLayer: layer.sourceLayer });
+          } catch {
+            continue;
+          }
+        }
+        footprints = [];
+        // Geometry is a lazy vector-tile decode. Reuse the neighbouring
+        // tiles' polygons when just one new tile enters the camera.
+        const visited = new Set<string>();
+        const fresh = new Map<string, WallFootprint[]>();
+        for (const feature of features) {
+          const tile = (feature as {tile?: {z:number; x:number; y:number}}).tile;
+          let batch: WallFootprint[] | undefined;
+          if (tile && layer.source === SKYLINE_SOURCE) {
+            const tileId = `${tile.z}/${tile.x}/${tile.y}`;
+            const cached = this.skylineFootprints.get(tileId);
+            if (cached) {
+              if (!visited.has(tileId)) {
+                visited.add(tileId);
+                for (const wall of cached) footprints.push(wall);
+              }
+              continue;
+            }
+            batch = fresh.get(tileId);
+            if (!batch) {
+              batch = [];
+              fresh.set(tileId, batch);
+            }
+          }
+          const bounds = batch && tile ? skylineBounds(feature, tile) : null;
+          const extent = bounds ?? wallExtent(feature.geometry);
+          if (extent) {
+            const wall = {
+              ...extent, properties: feature.properties ?? {},
+              get geometry() { return feature.geometry; },
+            };
+            footprints.push(wall);
+            batch?.push(wall);
+          }
+        }
+        for (const [tileId, batch] of fresh) {
+          this.skylineFootprints.set(tileId, batch);
+          if (this.skylineFootprints.size > 32) {
+            const oldest = this.skylineFootprints.keys().next();
+            if (!oldest.done) this.skylineFootprints.delete(oldest.value);
+          }
+        }
+        byFilter.set(key, footprints);
+      }
+      const building = basemap || id === OVERTURE_BUILDING_LAYER;
+      for (const extent of footprints) {
+        if (casters && building && extent.maxLon >= shadowBounds.minLon && extent.minLon <= shadowBounds.maxLon &&
+            extent.maxLat >= shadowBounds.minLat && extent.minLat <= shadowBounds.maxLat) {
+          casters.push(extent);
+        }
         if (
-          !extent ||
           extent.maxLon < near.minLon ||
           extent.minLon > near.maxLon ||
           extent.maxLat < near.minLat ||
@@ -10670,11 +11038,166 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         ) {
           continue;
         }
-        walls.push({ geometry: feature.geometry, ...extent });
+        walls.push(extent);
       }
     }
     this.wallCache = { lat, lon, atMs: now, walls };
+    if (casters && map.getLayer(BASEMAP_BUILDING_LAYER)) {
+      this.lightingAnchor = {...focus, hour, atMs: now};
+      this.newBuildingTiles = false;
+      this.updateBuildingDetails(map, casters, focus.lon, focus.lat, shadowBounds);
+    }
     return walls;
+  }
+
+  private shadowOpacity(): number {
+    return this.timeOfDay() === 'night' ? 0.12 : this.timeOfDay() === 'dusk' ? 0.32 : 0.38;
+  }
+
+  private lightingAnchor?: { lat: number; lon: number; hour: TimeOfDay; atMs: number };
+  private newBuildingTiles = false;
+  private lightingFrame = 0;
+  private pendingLighting?: () => void;
+  private vehicleShade?: ReturnType<typeof buildingLighting>['vehicleShade'];
+  private shadedCars = 0;
+
+  private cancelLighting(): void {
+    cancelAnimationFrame(this.lightingFrame);
+    this.lightingFrame = 0;
+    this.pendingLighting = undefined;
+  }
+
+  private *prepareBuildingLighting(
+    casters: WallFootprint[], lon: number, lat: number, hour: TimeOfDay,
+    {minLon, maxLon, minLat, maxLat}: Omit<CollisionWall, 'geometry'>,
+  ) {
+    const shadows = shadowBuilder(lat, hour);
+    for (const wall of casters) {
+      shadows.add(wall.geometry, wall.properties);
+      yield;
+    }
+    const lighting = yield* buildingLightingSteps(shadows.buildings, lon, lat, hour);
+    // Build the silhouette incrementally, leaving the live texture intact.
+    const mask = new Path2D();
+    const scaleX = SHADOW_MASK_SIZE / (maxLon - minLon);
+    const scaleY = SHADOW_MASK_SIZE / (maxLat - minLat);
+    for (const points of shadows.quads) {
+      for (let i = 0; i < points.length; i++) {
+        const x = (points[i][0] - minLon) * scaleX;
+        const y = (maxLat - points[i][1]) * scaleY;
+        if (i === 0) mask.moveTo(x, y);
+        else mask.lineTo(x, y);
+      }
+      mask.closePath();
+      yield;
+    }
+    return {mask, lighting};
+  }
+
+  private updateBuildingDetails(
+    map: maplibregl.Map, casters: WallFootprint[], lon: number, lat: number,
+    bounds: Omit<CollisionWall, 'geometry'>,
+  ): void {
+    const hour = this.timeOfDay();
+    // Never block a collision step on roof tessellation. Keep the previous
+    // lighting live while the next district is built in short frame slices.
+    const steps = this.prepareBuildingLighting(casters, lon, lat, hour, bounds);
+    const finish = () => {
+      const next = this.pendingLighting;
+      this.pendingLighting = undefined;
+      this.lightingFrame = next ? requestAnimationFrame(next) : 0;
+    };
+    const advance = () => {
+      this.lightingFrame = 0;
+      if (this.cityMap !== map) return;
+      const deadline = performance.now() + 1;
+      let step = steps.next();
+      while (!step.done && performance.now() < deadline) step = steps.next();
+      if (!step.done) {
+        this.lightingFrame = requestAnimationFrame(advance);
+        return;
+      }
+      if (this.timeOfDay() !== hour) return finish();
+      const {mask, lighting} = step.value;
+      // Keep the canvas upload and GeoJSON worker transfer on separate frames.
+      this.lightingFrame = requestAnimationFrame(() => {
+        if (this.cityMap !== map) return;
+        if (this.timeOfDay() !== hour) return finish();
+        this.drawBuildingShadows(map, mask, bounds);
+        this.lightingFrame = requestAnimationFrame(() => {
+          if (this.cityMap !== map) return;
+          if (this.timeOfDay() === hour) this.installLighting(map, lighting);
+          finish();
+        });
+      });
+    };
+    if (this.lightingFrame) this.pendingLighting = advance;
+    else this.lightingFrame = requestAnimationFrame(advance);
+  }
+
+  private installLighting(map: maplibregl.Map, {data,vehicleShade}: ReturnType<typeof buildingLighting>): void {
+    const source = map.getSource(ROOF_DETAILS) as maplibregl.GeoJSONSource | undefined;
+    this.vehicleShade = vehicleShade;
+    if (source) {
+      source.setData(data);
+      const opacity = this.shadowOpacity();
+      if (map.getPaintProperty(WALL_SHADE, 'fill-extrusion-opacity') !== opacity) {
+        map.setPaintProperty(WALL_SHADE, 'fill-extrusion-opacity', opacity);
+      }
+      return;
+    }
+    // A zoom-17 tile spans several blocks at street level. Keep its mesh
+    // resident across zoom changes instead of rebuilding every few car lengths.
+    map.addSource(ROOF_DETAILS, { type: 'geojson', data, maxzoom: 17, tolerance: 0 });
+    const details = map.getSource<maplibregl.GeoJSONSource>(ROOF_DETAILS);
+    if (details) details.reparseOverscaled = false;
+    for (const id of [ROOF_DETAILS, WALL_SHADE]) {
+      map.addLayer({
+        id, source: ROOF_DETAILS, type: 'fill-extrusion', minzoom: 15,
+        filter: ['==', ['get', 'shade'], id === WALL_SHADE],
+        paint: {
+          'fill-extrusion-height': ['get', 'top'],
+          'fill-extrusion-base': ['get', 'base'],
+          'fill-extrusion-color': ['get', 'color'],
+          'fill-extrusion-opacity': id === WALL_SHADE ? this.shadowOpacity() : 1,
+          'fill-extrusion-vertical-gradient': id !== WALL_SHADE,
+        },
+      });
+    }
+  }
+
+  /** Paint one opaque silhouette, then apply opacity once across the street.
+   * The canvas stays anchored to its geographic bounds between wall refreshes. */
+  private drawBuildingShadows(
+    map: maplibregl.Map,
+    mask: Path2D,
+    { minLon, maxLon, minLat, maxLat }: Omit<CollisionWall, 'geometry'>,
+  ): void {
+    const source = map.getSource(CAST_SHADOWS) as maplibregl.CanvasSource | undefined;
+    const canvas = source?.getCanvas() ?? document.createElement('canvas');
+    const size = SHADOW_MASK_SIZE;
+    if (!source) canvas.width = canvas.height = size;
+    // A CPU mask avoids waiting for the busy WebGL queue when the canvas
+    // source takes its snapshot. The upload happens only on district changes.
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    if (!ctx) return;
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = '#0a1426';
+    ctx.fill(mask);
+    const coordinates: Parameters<maplibregl.CanvasSource['setCoordinates']>[0] = [
+      [minLon, maxLat], [maxLon, maxLat], [maxLon, minLat], [minLon, minLat],
+    ];
+    if (source) {
+      source.setCoordinates(coordinates);
+      source.play();
+      source.pause();
+    } else {
+      map.addSource(CAST_SHADOWS, { type: 'canvas', canvas, coordinates, animate: false });
+      map.addLayer({
+        id: CAST_SHADOWS, source: CAST_SHADOWS, type: 'raster', minzoom: 16,
+        paint: { 'raster-opacity': this.shadowOpacity(), 'raster-fade-duration': 0 },
+      }, BASEMAP_BUILDING_LAYER);
+    }
   }
 
   /**
@@ -10694,7 +11217,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     map: maplibregl.Map,
     center: { lat: number; lon: number },
     bearing: number,
-    pitch: number,
+    behindM: number,
     now: number,
   ): { lat: number; lon: number } {
     if (this.pilotActive() || !this.cityReady()) {
@@ -10709,8 +11232,6 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (!walls.length) {
       return center;
     }
-    const tilt = (Math.min(85, Math.max(0, pitch)) * Math.PI) / 180;
-    const behindM = LOOK.eyeHeightM * Math.tan(tilt);
     for (let pushM = 0; pushM <= 12; pushM += 2) {
       const aim = pushM
         ? offsetPoint(center.lat, center.lon, pushM, bearing)
@@ -11179,6 +11700,17 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     });
   }
 
+  /** Reuse road geometry at hood zoom. A native z18 tile spans roughly
+   * 130 metres in Phoenix and still resolves the 12 cm lane paint. */
+  private addRoadMesh(map: maplibregl.Map, id: string, data: GeoJSON.GeoJSON): void {
+    // At z16 the mesh grid is still finer than a lane stripe. Larger
+    // tiles reduce worker requests and tile crossings at highway speeds.
+    map.addSource(id, { type: 'geojson', data, maxzoom: 16, tolerance: 0 });
+    const mesh = map.getSource<maplibregl.GeoJSONSource>(id);
+    if (mesh) mesh.reparseOverscaled = false;
+  }
+
+  private lastLabelUpload = -Infinity;
   private paintMultiplayer(): void {
     const map = this.cityMap;
     if (!map || !this.cityReady()) {
@@ -11196,6 +11728,17 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         ? this.multiplayer.players()
         : [...this.multiplayer.players(), ...soloBotRows(this.soloBots)];
     const traffic = this.roadPlacements();
+    const source = map.getSource(MULTIPLAYER_SOURCE) as maplibregl.GeoJSONSource | undefined;
+    const now = performance.now();
+    if (source) {
+      this.setVehiclePlayers(players, selfId);
+      this.setVehicleTraffic(traffic);
+      this.setVehiclePaint(this.visibleShots(), this.multiplayer.splats());
+      map.triggerRepaint();
+      // The model pass reads live poses. Only the name tags need GeoJSON.
+      if (this.vehicle3d && now - this.lastLabelUpload < 80) return;
+    }
+    this.lastLabelUpload = now;
     const data: FeatureCollection<Point> = {
       type: 'FeatureCollection',
       features: players.map((player) => ({
@@ -11212,19 +11755,12 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         geometry: { type: 'Point', coordinates: [player.lon, player.lat] },
       })),
     };
-    const source = map.getSource(MULTIPLAYER_SOURCE) as maplibregl.GeoJSONSource | undefined;
     if (source) {
       source.setData(data);
-      // A custom layer reads nothing from a GeoJSON source: it is handed the
-      // rows and draws them itself (see `renderVehicleModels`).
-      this.setVehiclePlayers(players, selfId);
-      this.setVehicleTraffic(traffic);
-      this.setVehiclePaint(this.visibleShots(), this.multiplayer.splats());
       this.addMultiplayerAirLayer(map, !this.vehicle3d);
-      map.triggerRepaint();
       return;
     }
-    map.addSource(MULTIPLAYER_SOURCE, { type: 'geojson', data });
+    this.addRoadMesh(map, MULTIPLAYER_SOURCE, data);
     // The model is the car. The dot is the fallback for a CPU rasteriser, and a
     // ground marker under a model would be two claims about one position.
     const withModels = this.addVehicleModels(map);
@@ -11248,7 +11784,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
           ['==', ['get', 'mode'], 'fly'],
           [
             'concat',
-            '🚁 ',
+            'AIR ',
             ['get', 'name'],
             ' · ',
             ['to-string', ['round', ['get', 'altitude']]],
@@ -11459,18 +11995,18 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       if (!program) {
         return null;
       }
-      const mesh = vehicleMesh();
-      const simple = simpleVehicleMesh();
-      const truck = monsterTruckMesh();
-      const police = policeMesh();
+      const mesh = this.meshOptimizer.vehicle(vehicleMesh());
+      const simple = this.meshOptimizer.vehicle(simpleVehicleMesh());
+      const truck = this.meshOptimizer.vehicle(monsterTruckMesh());
+      const police = this.meshOptimizer.vehicle(policeMesh());
       const dust = bossFootfallMesh();
       const light = policeLightMesh();
       const turret = paintballTurretMesh();
       const ball = paintballMesh();
       const hydrant = hydrantMesh();
       const ship = ussArizonaMesh();
-      const plane = planeMesh();
-      const rotor = helicopterRotorMesh();
+      const plane = this.meshOptimizer.vehicle(planeMesh());
+      const rotor = this.meshOptimizer.vehicle(helicopterRotorMesh());
       const upload = (
         target: number,
         data: Float32Array | Uint16Array | Uint8Array,
@@ -11588,6 +12124,11 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         uModel: gl.getUniformLocation(program, 'uModel'),
         uColor: gl.getUniformLocation(program, 'uColor'),
         uLight: gl.getUniformLocation(program, 'uLight'),
+        uSky: gl.getUniformLocation(program, 'uSky'),
+        uSedan: gl.getUniformLocation(program, 'uSedan'),
+        uBuildingShade: gl.getUniformLocation(program, 'uBuildingShade'),
+        uSunTint: gl.getUniformLocation(program, 'uSunTint'),
+        uAmbient: gl.getUniformLocation(program, 'uAmbient'),
         view: null,
         uUnlit: gl.getUniformLocation(program, 'uUnlit'),
         uGloss: gl.getUniformLocation(program, 'uGloss'),
@@ -11662,6 +12203,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       ms: Math.round(ms * 100) / 100,
       detail: this.lodDetail,
       simple: this.lodSimple,
+      shadedCars: this.shadedCars,
       // The detail mesh is the baked saloon plus the blob's two triangles; the
       // far tier is five boxes. Published because "the LOD is on" is only worth
       // anything beside what it saved.
@@ -11686,7 +12228,16 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     const people = players.filter((player) => !isBossId(player.id));
     // A plane is not a car: its model at the ground position would drive along
     // the road under it. Fliers are drawn by `MULTIPLAYER_AIR_LAYER` instead.
-    this.vehicle3d.players = people.filter((player) => player.mode !== 'fly');
+    // The dashboard represents the local car in the street view. Its roof
+    // and turret otherwise fill the windscreen. Shared spawns can also put
+    // another car in exactly the same seat until one of the drivers moves.
+    const seat = !this.inspectView && !this.pilotActive() && this.viewAltitude() < 3
+      ? people.find(player => player.id === selfId && player.health > 0)
+      : undefined;
+    this.vehicle3d.players = people.filter(player =>
+      player.mode !== 'fly' && (!seat || (player !== seat &&
+        haversineMetres(seat.lat, seat.lon, player.lat, player.lon) > 1.8)),
+    );
     this.vehicle3d.planes = people.filter((player) => player.mode === 'fly');
     this.vehicle3d.foe = foe;
     this.vehicle3d.selfId = selfId;
@@ -12011,7 +12562,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     const absolute = new Float32Array(
       input.defaultProjectionData.mainMatrix as unknown as ArrayLike<number>,
     );
-    const worldLight = new Float32Array([0.45, 0.35, 0.82]);
+    const worldLight = this.vehicleSun();
     const fallback = { matrix: absolute, light: worldLight, view: null };
     const projection = input.projectionMatrix as unknown as ArrayLike<number>;
     const width = gl.drawingBufferWidth;
@@ -12058,10 +12609,11 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       view[4 + index] = second[index];
       view[8 + index] = third[index];
     }
+    const [east, south, up] = worldLight;
     const light = new Float32Array([
-      view[0] * 0.45 + view[1] * 0.35 + view[2] * 0.82,
-      view[4] * 0.45 + view[5] * 0.35 + view[6] * 0.82,
-      view[8] * 0.45 + view[9] * 0.35 + view[10] * 0.82,
+      view[0] * east + view[1] * south + view[2] * up,
+      view[4] * east + view[5] * south + view[6] * up,
+      view[8] * east + view[9] * south + view[10] * up,
     ]);
     return { matrix: new Float32Array(expected), light, view };
   }
@@ -12170,11 +12722,31 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // point on the map projects through; the model matrices use the frame.
     const absolute = input.defaultProjectionData.mainMatrix as unknown as number[];
     gl.uniformMatrix4fv(state.uMatrix, false, frame.matrix);
-    gl.uniform3fv(state.uLight, frame.light);
+    const [lx, ly, lz] = frame.light;
+    const lightScale = Math.hypot(lx, ly, lz) || 1;
+    gl.uniform3f(state.uLight, lx / lightScale, ly / lightScale, lz / lightScale);
+    // The third column transforms world up into the same space as the normals.
+    const view = frame.view;
+    if (view) {
+      const scale = Math.hypot(view[2], view[6], view[10]) || 1;
+      gl.uniform3f(state.uSky, view[2] / scale, view[6] / scale, view[10] / scale);
+    } else {
+      gl.uniform3f(state.uSky, 0, 0, 1);
+    }
     // The hour's sheen, set once for the layer: a noon car has sky to mirror, a
     // night one has the street's lamps and very little else.
     const hour = this.timeOfDay();
     gl.uniform1f(state.uGloss, hour === 'night' ? 0.1 : hour === 'dusk' ? 0.3 : 0.2);
+    if (hour === 'night') {
+      gl.uniform3f(state.uSunTint, 0.28, 0.36, 0.52);
+      gl.uniform3f(state.uAmbient, 0.48, 0.56, 0.74);
+    } else if (hour === 'dusk') {
+      gl.uniform3f(state.uSunTint, 1.15, 0.74, 0.46);
+      gl.uniform3f(state.uAmbient, 0.88, 0.82, 0.94);
+    } else {
+      gl.uniform3f(state.uSunTint, 1.04, 1.0, 0.93);
+      gl.uniform3f(state.uAmbient, 1, 1, 1);
+    }
     state.view = frame.view;
     // Cars, props and the roof marker are SHADED boxes; the paint block below
     // turns this off so a shot keeps its own colour on every face.
@@ -12204,11 +12776,19 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     let bound: 'detail' | 'simple' | null = null;
     this.lodDetail = 0;
     this.lodSimple = 0;
+    this.shadedCars = 0;
+    const shadeCar = (lat: number, lon: number, bearing: number, size: number, altitude = 0) => {
+      const shade = this.vehicleShade?.(lat, lon, bearing, size, altitude);
+      if (shade) gl.uniform4f(state.uBuildingShade, ...shade);
+      return shade?.some(value => value > 0);
+    };
     const startedMs = performance.now();
     for (const player of state.players) {
+      if (shadeCar(player.lat, player.lon, player.bearing, length, player.altitude)) this.shadedCars++;
       const tier = carTier(length, this.metresPerPixelAt(player.lat, player.lon));
       if (tier !== bound) {
         bound = tier;
+        gl.uniform1f(state.uSedan, tier === 'detail' ? 1 : 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, tier === 'detail' ? state.positions : state.simplePositions);
         gl.vertexAttribPointer(state.aPos, 3, gl.FLOAT, false, 0, 0);
         gl.bindBuffer(
@@ -12255,6 +12835,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         0,
       );
     }
+    gl.uniform1f(state.uSedan, 0);
     this.noteVehiclePerf(performance.now() - startedMs);
     // The roof turret, over each player's own car: a barrel aimed where the gun
     // is POINTED, which is not always where the car faces — the room turns it on
@@ -12276,6 +12857,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
           // A wrecked car has no turret: it is a shell until it respawns.
           continue;
         }
+        shadeCar(player.lat, player.lon, player.turret ?? player.bearing, length, player.altitude);
         this.setVehicleModel(gl, state, vehicleModelMatrix({
             lat: player.lat,
             lon: player.lon,
@@ -12289,6 +12871,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         gl.drawElements(gl.TRIANGLES, state.turretCount, gl.UNSIGNED_SHORT, 0);
       }
     }
+    gl.uniform4f(state.uBuildingShade, 0, 0, 0, 0);
     // Fliers, as PLANES: the world page's aeroplane at an honest 11 m span and
     // the room's altitude stacked on the terrain under it. Drawn after the cars
     // and before the road's traffic, whose block re-binds the car buffers.
@@ -12481,8 +13064,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       // push bar. It used to be a tinted saloon, which is why every police car
       // on the road was "a dark car with a light bar" rather than a cruiser.
       const body = car.police ? 'police' : trafficBodyAt(index);
+      shadeCar(car.lat, car.lon, car.headingDeg, body === 'truck' ? MONSTER_TRUCK_LENGTH_M : length);
       if (body !== boundBody) {
         boundBody = body;
+        gl.uniform1f(state.uSedan, body === 'truck' ? 0 : 1);
         const truck = body === 'truck';
         const police = body === 'police';
         gl.bindBuffer(
@@ -12536,9 +13121,12 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         0,
       );
     }
+    gl.uniform1f(state.uSedan, 0);
+    gl.uniform4f(state.uBuildingShade, 0, 0, 0, 0);
     // The roof bars, last: a cruiser's livery is the body above, and the
     // flashing red-and-blue is what makes it a police car at fourteen pixels.
     if (state.lightCount && state.traffic.some((car) => car.police)) {
+      gl.uniform1f(state.uSedan, 2);
       // A roof bar is one colour: the body's palette would make it wear the
       // last car's paint between flashes.
       this.setVehicleVertexColor(gl, state, false);
@@ -12568,6 +13156,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         );
         gl.drawElements(gl.TRIANGLES, state.lightCount, gl.UNSIGNED_SHORT, 0);
       }
+      gl.uniform1f(state.uSedan, 0);
     }
     // The street's own hydrants, standing UP. A sprite is anchored at its base
     // and has no height, so at the hood camera a hydrant was a picture lying on
@@ -12815,7 +13404,79 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   private waterPhase = 0;
   private waterTimer: ReturnType<typeof setInterval> | null = null;
 
+  private nightTextures?: boolean;
+  private textureHour?: TimeOfDay;
+  private textureWorker?: Worker;
+  private textureFrame = 0;
+  private readonly palettes = new Map<TimeOfDay, ReturnType<typeof streetTextures>>();
+
+  /** Prepare all three fixed palettes once, before the first clock change. */
+  private prepareStreetTextures(map: maplibregl.Map): void {
+    try {
+      const worker = new Worker(new URL('./drive-textures.worker', import.meta.url), {type: 'module'});
+      this.textureWorker = worker;
+      const stop = () => {
+        worker.terminate();
+        if (this.textureWorker === worker) this.textureWorker = undefined;
+      };
+      worker.onmessage = ({data}: MessageEvent<{hour: TimeOfDay; images: ReturnType<typeof streetTextures>}>) => {
+        if (this.textureWorker !== worker || this.cityMap !== map) return;
+        this.palettes.set(data.hour, data.images);
+        if (this.waitingForPalette === data.hour) this.updateStreetTextures(map, data.hour);
+        if (this.palettes.size === 3) stop();
+      };
+      worker.onerror = () => {
+        stop();
+        if (this.cityMap === map && this.waitingForPalette) {
+          this.updateStreetTextures(map, this.waitingForPalette);
+        }
+      };
+      for (const hour of ['dusk', 'day', 'night']) worker.postMessage(hour);
+    } catch {
+      // An embedded browser may disable workers. Generate on demand there.
+      this.textureWorker?.terminate();
+      this.textureWorker = undefined;
+    }
+  }
+
+  private waitingForPalette?: TimeOfDay;
+
+  private updateStreetTextures(map: maplibregl.Map, hour: TimeOfDay): void {
+    if (this.textureHour === hour && !this.waitingForPalette) return;
+    cancelAnimationFrame(this.textureFrame);
+    this.textureHour = hour;
+    let images = this.palettes.get(hour);
+    if (!images && this.textureWorker) {
+      this.waitingForPalette = hour;
+      return;
+    }
+    this.waitingForPalette = undefined;
+    if (!images) {
+      images = streetTextures(hour);
+      this.palettes.set(hour, images);
+    }
+    const palette = images;
+    let index = 0;
+    const advance = () => {
+      if (this.cityMap !== map || this.textureHour !== hour) return;
+      const end = Math.min(index + 2, palette.length);
+      while (index < end) {
+        const [id, image] = palette[index++];
+        if (map.hasImage(id)) map.updateImage(id, image);
+      }
+      if (index < palette.length) this.textureFrame = requestAnimationFrame(advance);
+    };
+    this.textureFrame = requestAnimationFrame(advance);
+  }
+
   private disposeCity(): void {
+    cancelAnimationFrame(this.textureFrame);
+    this.textureWorker?.terminate();
+    this.textureWorker = undefined;
+    this.textureHour = undefined;
+    this.waitingForPalette = undefined;
+    this.nightTextures = undefined;
+    this.palettes.clear();
     this.stopWater();
     if (this.cityLoadTimer) {
       clearTimeout(this.cityLoadTimer);
@@ -12823,12 +13484,21 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     }
     const map = this.cityMap;
     this.cityMap = null;
+    this.reducedWorldResolution = false;
+    this.slowDriveMs = this.cruiseRecoveryMs = 0;
     this.cityReady.set(false);
     this.vehicle3d = null;
     this.hydrantInstances = [];
     this.groundCache.clear();
     this.lastCityPaint = 0;
     this.collisionLayers = [];
+    this.skylineFootprints.clear();
+    this.wallFootprints.clear();
+    this.collisionSources.clear();
+    this.vehicleShade = undefined;
+    this.lightingAnchor = undefined;
+    this.newBuildingTiles = false;
+    this.cancelLighting();
     this.wallCache = null;
     this.wallsDirty = true;
     this.extrusionIds.set('');
@@ -12883,13 +13553,15 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // The landing bonus resets the peak as it pays it, so the height a thud is
     // priced by is read BEFORE the step that is about to charge for it.
     const airPeakM = this.stunt.airPeakM;
+    const airMetres = Math.max(this.hopAltitude(), this.hillAltitude());
     let step = stepStuntChain(
       this.stunt,
       {
         dtSec,
         speedMph: this.speed(),
-        slipDeg: this.slipDeg(),
-        airMetres: Math.max(this.hopAltitude(), this.hillAltitude()),
+        // A sideways jump carries momentum but the tyres aren't drifting.
+        slipDeg: airMetres > 0 ? 0 : this.slipDeg(),
+        airMetres,
         // A wall or a car ends the chain in the frame it stops the step, which
         // is the same fact the HUD's collision chip is showing.
         broken: this.collision() !== null,

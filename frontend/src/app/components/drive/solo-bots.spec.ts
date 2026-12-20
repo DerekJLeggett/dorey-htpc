@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   SOLO_BOT_PROFILES,
+  hitSoloBot,
   soloBotBlockedAt,
   soloBotRows,
   spawnSoloBots,
@@ -60,6 +61,18 @@ function offRoute(point: { lat: number; lon: number }, route: { lat: number; lon
 }
 
 describe('solo bots', () => {
+  it('transfers closing speed to a slower car only once', () => {
+    const [bot] = spawnSoloBots(straight(40), { count: 1, level: 'pro' });
+    bot.bearing = 0;
+    bot.speedMph = 20;
+    const driver = { ...bot, ...offsetPoint(bot.lat, bot.lon, -4, 0), speedMph: 60 };
+    const next = offsetPoint(driver.lat, driver.lon, 1, 0);
+    const hit = hitSoloBot([bot], driver, next)!;
+    expect(hit.speedMph + bot.speedMph).toBeCloseTo(80);
+    expect(hit.speedMph).toBeLessThan(bot.speedMph);
+    expect(hitSoloBot([bot], { ...driver, ...hit }, next)).toBeNull();
+  });
+
   it('seats a field near the driver, ahead of the car', () => {
     const route = straight(200);
     const bots = spawnSoloBots(route, { count: 3, near: route[40] });

@@ -960,12 +960,20 @@ attribute vec3 aColor;
 attribute float aShade;
 uniform mat4 uMatrix;
 uniform mat4 uModel;
+uniform mediump float uSedan;
 varying vec3 vNormal;
+varying vec3 vLocal;
+varying vec3 vEye;
 varying vec3 vColor;
 varying float vShade;
 void main() {
-  vec4 world = uModel * vec4(aPos, 1.0);
-  vNormal = mat3(uModel) * aNormal;
+  // Keep the baked coordinates for trim. The body and its separate roof bar
+  // share a 1.58 m roof height and 1.85 m cabin width at the 4.6 m scale.
+  vec3 scale = uSedan > 0.5 ? vec3(0.93, 1.0, 0.675) : vec3(1.0);
+  vec4 world = uModel * vec4(aPos * scale, 1.0);
+  vEye = normalize(-world.xyz);
+  vLocal = aPos;
+  vNormal = normalize(mat3(uModel) * (aNormal / scale));
   // The attribute is drawn NORMALISED (gl.UNSIGNED_BYTE), so it arrives 0…1.
   vColor = aColor;
   vShade = aShade;
@@ -976,10 +984,17 @@ void main() {
 export const VEHICLE_FRAGMENT_SHADER = `
 precision mediump float;
 varying vec3 vNormal;
+varying vec3 vLocal;
+varying vec3 vEye;
+uniform mediump float uSedan;
+uniform vec3 uSunTint;
+uniform vec4 uBuildingShade;
+uniform vec3 uAmbient;
 varying vec3 vColor;
 varying float vShade;
 uniform vec3 uColor;
 uniform vec3 uLight;
+uniform vec3 uSky;
 uniform float uUnlit;
 uniform float uVertexColor;
 // How much sky a painted body mirrors, 0…1: the hour's sheen.
@@ -991,26 +1006,63 @@ void main() {
   // Sky above, road below: one Lambert term on a fixed light leaves every box
   // with no up or down, which is why a black car used to vanish into a road.
   //
-  // There is deliberately no rim or specular term. Both need the vector to the
-  // camera, and the camera is only recoverable in mercator units, where a
-  // float32 step near 0.14 is about 0.4 m — at an inspection zoom that turned
-  // the highlight into a patchwork across a 4.6 m car. A hemisphere and a
-  // baked crease are a smaller vocabulary that stays correct at every scale.
-  vec3 ambient = mix(vec3(0.34, 0.33, 0.31), vec3(0.52, 0.57, 0.64), 0.5 + 0.5 * n.z);
+  float sky = clamp(0.5 + 0.5 * dot(n, uSky), 0.0, 1.0);
+  vec3 ambient = mix(vec3(0.34, 0.33, 0.31), vec3(0.52, 0.57, 0.64), sky);
   // Baked occlusion: a crease where two parts meet is dark, and smooth-shaded
   // faces everywhere else. vShade is 1 when the mesh carried no AO at all.
   float ao = mix(0.55, 1.0, clamp(vShade, 0.0, 1.0));
   vec3 base = mix(uColor, uColor * vColor, uVertexColor);
-  // Gloss, and it is not the specular the note above refuses: a Blinn
-  // half-vector between the key light and a view pointing DOWN at the car is a
-  // direction every body on this layer shares, so it needs no camera vector and
-  // cannot smear across a 4.6 m car at an inspection zoom. It lands on the roof
-  // and the bonnet as a coat of paint and fades out on the tyres, and only a
-  // mesh that carries its own palette (a car, a plane, a monster) takes it —
-  // a dust ring and a roof bar are one colour and stay flat.
-  vec3 halfDir = normalize(l + vec3(0.0, 0.0, 1.0));
+  // Camera-relative vertices make the highlight move across a curved panel.
+  vec3 eye = normalize(vEye);
+  vec3 halfDir = normalize(l + eye);
   float sheen = pow(max(dot(n, halfDir), 0.0), 24.0) * uGloss * uVertexColor * (1.0 - uUnlit);
-  vec3 lit = base * ((ambient + vec3(0.48 * lambert)) * ao) + vec3(sheen) * (1.0 - base * 0.35);
+  // Broad cool skylight over the shoulders of the body, under the key highlight.
+  float coat = smoothstep(0.53, 0.95, sky) * uGloss * uVertexColor * ao;
+  // The front axle is at negative local Y. Preserve sky reflections and
+  // emissive lenses while direct light fades across the moving body.
+  vec2 uv = clamp(vLocal.xy * vec2(2.5, 1.0) + 0.5, 0.0, 1.0);
+  vec2 sides = mix(uBuildingShade.xy, uBuildingShade.zw, uv.y);
+  float shade = smoothstep(0.08, 0.92, mix(sides.x, sides.y, uv.x));
+  float sun = 1.0 - shade * 0.94;
+  vec3 indirect = uAmbient * mix(vec3(1.0), vec3(0.69, 0.78, 0.91), shade);
+  sheen *= sun;
+  vec3 lit = base * ((ambient * indirect + uSunTint * (0.55 * lambert * sun)) * ao)
+    + uSunTint * sheen * (1.0 - base * 0.35) + vec3(0.13, 0.21, 0.31) * coat;
+  // The sedan bake maps saturated glass and lamp faces to the paint channel.
+  // Mask them in the mesh's local coordinates, keeping the roof pillars painted.
+  if (uSedan == 1.0) {
+    float x = abs(vLocal.x);
+    float y = vLocal.y;
+    float z = vLocal.z;
+    float h = smoothstep(0.31, 0.49, z);
+    bool glass = z > 0.319 && z < 0.475 &&
+      (x < mix(0.178, 0.142, h) || (x > 0.18 && abs(y - 0.045) > 0.012 &&
+       y > mix(-0.175, -0.05, h) && y < mix(0.26, 0.185, h)));
+    if (glass) {
+      float reflection = smoothstep(-0.2, 0.85, dot(reflect(-eye, n), uSky));
+      float fresnel = pow(1.0 - min(1.0, abs(dot(n, eye))), 3.0);
+      lit = mix(vec3(0.027, 0.054, 0.08), vec3(0.33, 0.49, 0.62),
+        0.48 * h + 0.32 * reflection + 0.2 * fresnel) * indirect + uSunTint * sheen;
+      if (y > 0.18 && fract(z * 64.0) < 0.08) lit *= 0.8;
+    } else if (abs(y) > 0.47 && z > 0.201 && z < 0.264 && x > 0.096 && x < 0.21) {
+      float lens = smoothstep(0.0, 0.009, min(min(z - 0.201, 0.264 - z), min(x - 0.096, 0.21 - x)));
+      vec3 lamp = y > 0.0 ? vec3(0.71, 0.035, 0.022) : vec3(0.98, 0.97, 0.86);
+      if (x > 0.188) lamp = vec3(1.0, 0.49, 0.085);
+      if (y > 0.0 && x < 0.131 && z < 0.23) lamp = vec3(0.74, 0.77, 0.78);
+      float strip = 1.0 - smoothstep(0.002, 0.009, abs(z - 0.244));
+      lit = mix(vec3(0.075), lamp * (0.76 + 0.65 * strip + 0.4 * (1.0 - uAmbient.r)), lens);
+    } else if (y > 0.47 && x < 0.062 && z > 0.196 && z < 0.238) {
+      lit = (x < 0.056 && z > 0.201 && z < 0.233 ? vec3(0.86, 0.87, 0.79) : vec3(0.07)) * uAmbient;
+    } else if (y > 0.47 && z > 0.257 && z < 0.266) {
+      lit = vec3(0.52, 0.56, 0.61) * uAmbient + vec3(sheen);
+    } else if (z > 0.08 && z < 0.19 && abs(y) > 0.4) {
+      lit = vec3(0.105, 0.115, 0.13) * (0.6 + sky) * uAmbient;
+    } else if (z < 0.015 && vColor.r < 0.09) {
+      float radius = length(vLocal.xy / vec2(0.32, 0.56));
+      if (radius > 1.0) discard;
+      lit = vec3(0.045, 0.05, 0.06) + vec3(0.065 * smoothstep(0.6, 1.0, radius));
+    }
+  }
   gl_FragColor = vec4(mix(lit, base, uUnlit), 1.0);
 }
 `;

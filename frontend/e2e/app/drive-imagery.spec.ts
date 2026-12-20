@@ -29,8 +29,9 @@ import {
  * chips any more (both the hour and the imagery are preferences read once when
  * the page initialises), so the hour is now a RELOAD and the `rebuild` claim is
  * gone with the switch that caused it: what survives is what a viewer sees —
- * the walls hold no facade image by day, the ground layer is visible, and at
- * night the facade is back and the layer is hidden.
+ * the walls wear the window facade in both hours (the day image is concrete
+ * with a quarter of its windows lit, the night one dark masonry), the ground
+ * layer is visible by day, and at night the layer is hidden.
  *
  * The street is SEEDED through `drive_roads_set` under a preset's key and
  * driven by pressing that chip: a real roam is a public query of 40-140 s, and
@@ -119,7 +120,7 @@ test('holds the lit windows and no aerial ground at night, and asks for the grou
   // Daylight, from a fresh load in that hour.
   await setDrivePrefs(page, { time: 'day' });
   await startDrive(page, PRESET_NAME);
-  await expect(hud).toHaveAttribute('data-pattern', '', { timeout: 30_000 });
+  await expect(hud).toHaveAttribute('data-pattern', FACADE, { timeout: 30_000 });
   await expect(hud).toHaveAttribute('data-imagery', 'visible', { timeout: 30_000 });
   // A tile the day load started is still in flight for a while: MEASURED on
   // 0.2.899 the count read 16 six seconds in and 22 four seconds after that. So

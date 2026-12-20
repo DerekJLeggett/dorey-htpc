@@ -104,6 +104,40 @@ export function offsetPoint(
 }
 
 /**
+ * The car's own outline, as tested against building footprints and traffic.
+ *
+ * A 4.6 m car used to be sampled as a 1.9 m LINE across its centre — no length
+ * at all — so the nose buried itself ~2.3 m into a wall before anything
+ * "entered" a footprint, and a corner hit at an angle could slip between the
+ * samples entirely (bench 2026-12-07: the chip appeared only when the car's
+ * centre reached the wall, at 73 mph). The corners are pulled a little inside
+ * the real bumpers, so brushing a kerb is still a brush rather than a crash.
+ */
+export const CAR_BODY = {
+  halfLengthM: 2.15,
+  halfWidthM: 0.85,
+} as const;
+
+/** Keep sample order stable so the sweep can pair each point with its previous position. */
+export function carBodyPoints(
+  lat: number,
+  lon: number,
+  bearing: number,
+): { lat: number; lon: number }[] {
+  const points: { lat: number; lon: number }[] = [{ lat, lon }];
+  for (const along of [CAR_BODY.halfLengthM, -CAR_BODY.halfLengthM]) {
+    const end = offsetPoint(lat, lon, along, bearing);
+    for (const side of [-CAR_BODY.halfWidthM, 0, CAR_BODY.halfWidthM]) {
+      points.push(offsetPoint(end.lat, end.lon, side, bearing + 90));
+    }
+  }
+  for (const side of [-CAR_BODY.halfWidthM, CAR_BODY.halfWidthM]) {
+    points.push(offsetPoint(lat, lon, side, bearing + 90));
+  }
+  return points;
+}
+
+/**
  * Where the car is on the sequence after `metres`, and which way the street
  * runs there. `offsetM` slides it across the carriageway (the page's steering)
  * at right angles to the road, the same way the picture view moves the road.
@@ -224,7 +258,7 @@ export const CITY_HOOD = {
    * on a real road (bench 2026-11-30, Bahnhofquai) — flat extrusions leaning
    * across the picture, buildings clipping the near plane, blank terrain
    * patches. That bench was a drone ~40 m up looking down a street; at
-   * `eyeZoom`'s ~21.7 the eye is 4 m off the tarmac and the footprints are what
+   * `eyeZoom`'s ~21.7 the eye is 2 m off the tarmac and the footprints are what
    * fill the frame. It has NOT been viewed at this zoom: if the near plane
    * clips, lower the pitch first (80, then 76) and let the cockpit carry the
    * read.
@@ -234,7 +268,7 @@ export const CITY_HOOD = {
    * Far enough ahead that the carriageway under the bonnet is in frame, close
    * enough that the car still sits near the bottom of it.
    */
-  lookAheadM: 48,
+  lookAheadM: 19,
 } as const;
 
 /**
@@ -249,9 +283,9 @@ export const CITY_HOOD = {
  */
 export const CITY_ALTITUDE = {
   /** Zoom levels out at `ALTITUDE.maxM`: a street becomes a district. */
-  zoomOut: 3,
+  zoomOut: 4,
   /** Degrees of tilt given up at the top of the climb... */
-  pitchDrop: 30,
+  pitchDrop: 47,
   /** ...but never past this, or the drive stops looking down the road. */
   minPitch: 25,
 } as const;
@@ -367,12 +401,9 @@ export const LOOK = {
   /**
    * The eye the driving view stands off the road, in metres.
    *
-   * A windscreen is about 1.2 m up and a driver's head 1.8 m, but this camera
-   * looks 48 m ahead from a perspective projection: 4 m is where the road under
-   * the bonnet, the block ahead and a two-storey building beside the car all
-   * fit, and it is low enough that a roof is no longer eye level.
+   * The street view starts just above the roof of the sedan.
    */
-  eyeHeightM: 4,
+  eyeHeightM: 2,
   /** The stage these numbers are measured on, for a box that cannot say. */
   referenceStagePx: 800,
   /**
@@ -408,7 +439,16 @@ export function clampLookPitch(degrees: number): number {
 /** MapLibre's vertical field of view, in degrees. */
 const MAP_FIELD_OF_VIEW_DEG = 36.87;
 /** Web Mercator's scale at zoom 0: metres per pixel at the equator. */
-const MERCATOR_MPP_Z0 = 156_543;
+const MERCATOR_MPP_Z0 = 40_075_016.686 / 512;
+
+/** Horizontal eye-to-target distance for MapLibre's 512 px world at zoom zero. */
+export function cameraGroundReach(
+  lat: number, zoom: number, pitch: number, stagePx: number, fov = MAP_FIELD_OF_VIEW_DEG,
+): number {
+  const pixels = stagePx / (2 * Math.tan(fov * Math.PI / 360));
+  const metresPerPixel = MERCATOR_MPP_Z0 * Math.cos(lat * Math.PI / 180) / 2 ** zoom;
+  return pixels * metresPerPixel * Math.sin(pitch * Math.PI / 180);
+}
 /** The latitude `LOOK.eyeHeightM` is measured at — the bench's street. */
 const EYE_REFERENCE_LAT = 33;
 
@@ -418,13 +458,13 @@ const EYE_REFERENCE_LAT = 33;
  *
  * A map camera aims by zoom, so its height is a function of the STAGE, the zoom
  * and the tilt: `cameraToCenterDistance` is `(stage / 2) / tan(fov / 2)` pixels,
- * the ground scale is `156543 · cos(lat) / 2^zoom` metres per pixel, and the eye
+ * the ground scale is `78271.5 · cos(lat) / 2^zoom` metres per pixel, and the eye
  * stands `distance · scale · cos(pitch)` above the aim. Solving that for the
  * zoom is this function — which is why the page passes its stage in and never a
  * height, and why a phone and a TV stand the same eye off the road.
  *
  * The latitude is the reference one: a street nearer the equator sits a little
- * higher (4.8 m at 0°, 4.0 at 33°, 3.1 in Paris, 2.0 in Oslo), never the 11 m
+ * higher (2.4 m at 0°, 2.0 at 33°, 1.55 in Paris, 1.0 in Oslo), never the 11 m
  * the fixed 20.2 gave. An unmeasurable stage falls back to the reference, and a
  * zoom this view cannot stand on is clamped rather than drawn at a level
  * MapLibre has no tiles for.
@@ -1408,28 +1448,27 @@ export function roadSurfaceColorExpression(casing = false): ExpressionSpecificat
  * the same street has the same grain on every reload, and opaque so a line
  * painted with it is a road rather than a translucent wash.
  */
-export function roadGrainImage(kind: 'asphalt' | 'concrete'): RgbaImage {
-  const base = kind === 'concrete' ? [216, 213, 205] : [38, 40, 43];
-  const light = kind === 'concrete' ? [232, 230, 224] : [60, 63, 67];
-  const dark = kind === 'concrete' ? [198, 195, 187] : [22, 23, 25];
-  const width = 32;
-  const height = 32;
-  const data = new Uint8ClampedArray(width * height * 4);
-  let seed = kind === 'concrete' ? 0x51ed270b : 0x9e3779b9;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const noise = seed >>> 24;
-      // Most of a carriageway is its own colour; the grain is the aggregate in it.
-      const tone = noise > 214 ? light : noise < 34 ? dark : base;
-      const at = (y * width + x) * 4;
-      data[at] = tone[0];
-      data[at + 1] = tone[1];
-      data[at + 2] = tone[2];
+export function roadGrainImage(kind: 'asphalt' | 'concrete', hour: TimeOfDay = 'day'): RgbaImage {
+  const concrete = kind === 'concrete';
+  const size = 128;
+  const data = new Uint8ClampedArray(size * size * 4);
+  const tint = hour === 'night' ? [0.42, 0.5, 0.66] : hour === 'dusk' ? [1, 0.84, 0.73] : [1, 1, 1];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const grit = groundHash(352, x, y);
+      const patch = groundNoise(x, y, 5, 23, size);
+      const aggregate = groundNoise(x, y, 29, 91, size);
+      const chips = grit > 0.96 ? 22 : grit < 0.04 ? -14 : 0;
+      const wear = (patch - 0.5) * 13 + (aggregate - 0.5) * 11 + (grit - 0.5) * 19 + chips;
+      const value = concrete ? 176 + wear * 0.7 : 61 + wear;
+      const at = (y * size + x) * 4;
+      data[at] = value * tint[0];
+      data[at + 1] = (value + (concrete ? -3 : 2)) * tint[1];
+      data[at + 2] = (value + (concrete ? -8 : 5)) * tint[2];
       data[at + 3] = 255;
     }
   }
-  return { width, height, data };
+  return { width: size, height: size, data };
 }
 
 // ---------------------------------------------------------------------------
@@ -2521,6 +2560,26 @@ export const CARRIAGEWAY = {
   halfWidthM: SIDEWALK.innerM,
   maxSegments: 1200,
 } as const;
+
+/** Bands follow the street through corners so worn wheel paths stay inside the lane. */
+export function roadWearCollection(route: readonly { lat: number; lon: number }[]): FeatureCollection<Polygon> {
+  const features: Feature<Polygon>[] = [];
+  const points = route.slice(0, CARRIAGEWAY.maxSegments + 1);
+  const half = CARRIAGEWAY.halfWidthM;
+  for (const sign of [-1, 1]) {
+    const strip = (mid: number, width: number, color: string, opacity: number) => {
+      const center = sign * mid;
+      features.push(...mitredBand(points, center - width / 2, center + width / 2,
+        MITER_LIMIT, () => ({ color, opacity })));
+    };
+    strip(half - 0.14, 0.28, '#10151a', 0.46);
+    strip(half - 0.48, 0.12, '#efe9d9', 0.76);
+    for (const tire of [-0.78, 0.78]) {
+      strip(half / 2 + tire, 0.48, '#10171c', 0.14);
+    }
+  }
+  return { type: 'FeatureCollection', features };
+}
 
 export function carriagewayCollection(
   route: readonly { lat: number; lon: number }[],
@@ -4899,8 +4958,8 @@ export function facadePatternImage(
   };
   const material = MATERIAL_OF[tone];
   const glass = material === 'glass';
-  const width = 64;
-  const height = 64;
+  const width = 256;
+  const height = 256;
   const data = new Uint8ClampedArray(width * height * 4);
   const pixel = (x: number, y: number, color: [number, number, number, number]) => {
     const at = (y * width + x) * 4;
@@ -4959,67 +5018,49 @@ export function facadePatternImage(
   ];
   const wallStoneLight = wall(night ? palette.nightLight : palette.light);
   const wallStoneDark = wall(night ? palette.nightDark : palette.dark);
-  const frameStone: [number, number, number, number] = night
-    ? glass
-      ? [44, 56, 66, 255]
-      : [52, 54, 60, 255]
-    : glass
-      ? [116, 134, 146, 255]
-      : [91, 99, 108, 255];
-  const mullionStone: [number, number, number, number] = night
-    ? glass
-      ? [56, 70, 80, 255]
-      : [70, 72, 78, 255]
-    : glass
-      ? [132, 150, 162, 255]
-      : [121, 126, 130, 255];
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const floor = Math.floor(y / 16);
-      // Each material has a rhythm of its own. A curtain wall is a 32 px bay of
-      // ribbon glazing; sandstone is a tall punched window between piers; brick
-      // is a small sash in a wide pier; and concrete keeps the plain square.
-      // Colour alone made three materials look like one wall relit.
-      const bay = glass ? 32 : 16;
-      const column = Math.floor(x / bay);
-      const across = x % bay;
-      const frame = across === 0 || across === bay - 1 || y % 16 === 0;
-      // A floor line is darker than an upright mullion, by day and by night.
-      const floorLine = y % 16 === 0;
-      const pane = glass
-        ? across >= 1 && across <= bay - 2 && y % 16 >= 2 && y % 16 <= 13
-        : material === 'sandstone'
-          ? across >= 5 && across <= 10 && y % 16 >= 3 && y % 16 <= 12
-          : material === 'brick'
-            ? across >= 6 && across <= 9 && y % 16 >= 5 && y % 16 <= 10
-            : across >= 4 && across <= 11 && y % 16 >= 4 && y % 16 <= 11;
-      if (frame) {
-        pixel(x, y, floorLine ? frameStone : mullionStone);
-      } else if (pane) {
-        // After dark three quarters of the windows are lit; by day one in four,
-        // and an office block after hours is one in two.
-        const lit = night
-          ? glass
-            ? (floor + column) % 2 === 0
-            : (floor * 3 + column) % 4 !== 1
-          : (floor + column) % 4 === 0;
-        pixel(
-          x,
-          y,
-          lit
-            ? night
-              ? [255, 214, 140, 255]
-              : [226, 190, 116, 255]
-            : night
-              ? [17, 26, 40, 255]
-              : [35, 70, 89, 255],
-        );
+  // Eight floors per repeating tile. Recesses and blinds stay fixed as the
+  // light changes so a window keeps its identity across a day/night switch.
+  const bay = glass ? 64 : 32;
+  const insetX = glass ? 1 : material === 'brick' ? 9 : material === 'sandstone' ? 8 : 5;
+  const insetY = glass ? 3 : material === 'brick' ? 8 : 5;
+  for (let y = 0; y < height; y++) {
+    const floor = y >> 5;
+    const row = y % 32;
+    for (let x = 0; x < width; x++) {
+      const col = Math.floor(x / bay);
+      const u = x % bay;
+      const room = groundHash(27 + shade, col, floor);
+      const side = Math.min(u, bay - 1 - u) - insetX;
+      const top = row - insetY;
+      const bottom = 31 - row - insetY;
+      const edge = Math.min(side, top, bottom);
+      if (edge >= 0) {
+        const bar = glass ? u % 16 === 0 : u === 15 && material !== 'brick';
+        const lit = room < (night ? (glass ? 0.5 : 0.75) : 0.1);
+        const blinds = groundHash(7, col, floor);
+        const blind = blinds > 0.68 && top < (blinds - 0.68) * 44;
+        const sky = bottom / (32 - insetY * 2);
+        const reflection = 22 * groundNoise(x + y * 0.25, y, 6, 74, width);
+        const light = lit ? 1 : night ? 0.24 : 1;
+        const rgb = lit
+          ? [253, 186 + blinds * 43, 101 + blinds * 64]
+          : [34 + sky * 51 + reflection, 55 + sky * 59 + reflection, 72 + sky * 63 + reflection];
+        const shadow = top < 3 || u === insetX + 1 ? 0.63 : bottom === 1 ? 0.8 : 1;
+        if (edge === 0 || bar || (material === 'brick' && row === 15)) {
+          pixel(x, y, night ? [33, 38, 46, 255] : [55, 63, 73, 255]);
+        } else {
+          const slat = blind ? (row % 3 === 0 ? 0.42 : 0.74) : 1;
+          const gain = light * shadow * slat;
+          pixel(x, y, [rgb[0] * gain, rgb[1] * gain, rgb[2] * gain, 255]);
+        }
       } else {
-        pixel(
-          x,
-          y,
-          (column + floor) % 2 ? wallStoneDark : wallStoneLight,
-        );
+        const stone = groundHash(41, col, floor) < 0.28 ? wallStoneDark : wallStoneLight;
+        const mortar = material === 'brick' && (row % 4 === 0 || (x + (row & 4)) % 9 === 0);
+        const sill = side >= -2 && bottom === -1;
+        const ledge = row === 0 || (floor % 4 === 0 && row === 1);
+        const relief = sill ? 32 : ledge ? -42 : row === 2 || (bottom === -2 && side >= -2)
+          ? -23 : u === 0 ? -14 : mortar ? 18 : (groundHash(51, x, y) - 0.5) * 11;
+        pixel(x, y, [stone[0] + relief, stone[1] + relief, stone[2] + relief, 255]);
       }
     }
   }
@@ -5270,7 +5311,7 @@ export function timeOfDayLook(kind: TimeOfDay): TimeOfDayLook {
   if (kind === 'dusk') {
     return {
       light: {
-        anchor: 'viewport',
+        anchor: 'map',
         position: [1.15, 268, 78],
         color: '#ffb27a',
         intensity: 0.62,
@@ -5291,7 +5332,7 @@ export function timeOfDayLook(kind: TimeOfDay): TimeOfDayLook {
   if (kind === 'night') {
     return {
       light: {
-        anchor: 'viewport',
+        anchor: 'map',
         position: [1.15, 320, 58],
         // A moonlit city is dark, not unlit: at 0.3 the walls were black and
         // the windows were the only thing left of the buildings.
@@ -5315,7 +5356,7 @@ export function timeOfDayLook(kind: TimeOfDay): TimeOfDayLook {
   }
   return {
     light: {
-      anchor: 'viewport',
+      anchor: 'map',
       position: [1.15, 210, 30],
       color: '#ffffff',
       intensity: 0.42,

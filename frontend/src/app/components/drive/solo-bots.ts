@@ -326,3 +326,33 @@ export function soloBotBlockedAt(
 ): boolean {
   return bots.some((bot) => metresBetween(point, bot) <= radiusM);
 }
+
+/** Transfer closing velocity along the line of impact. A separating pair is free to leave. */
+export function hitSoloBot(
+  bots: SoloBot[],
+  driver: Pick<SoloBot, 'lat' | 'lon' | 'bearing' | 'speedMph' | 'lateralMps'>,
+  next: SoloBotPose,
+) {
+  for (const bot of bots) {
+    if (metresBetween(next, bot) > CLEAR_M) continue;
+    const normal = bearingBetween(driver, bot);
+    const axis = (bearing: number) => {
+      const angle = toRadians(normal - bearing);
+      return { forward: Math.cos(angle), right: Math.sin(angle) };
+    };
+    const a = axis(driver.bearing);
+    const b = axis(bot.bearing);
+    const closing = (driver.speedMph * a.forward - bot.speedMph * b.forward) * 0.44704
+      + driver.lateralMps * a.right - bot.lateralMps * b.right;
+    if (closing <= 0) continue;
+    const impulse = closing * (closing > 2.5 ? 0.61 : 0.5);
+    bot.speedMph += impulse * b.forward / 0.44704;
+    bot.lateralMps += impulse * b.right;
+    return {
+      speedMph: driver.speedMph - impulse * a.forward / 0.44704,
+      lateralMps: driver.lateralMps - impulse * a.right,
+      impactMps: closing,
+    };
+  }
+  return null;
+}

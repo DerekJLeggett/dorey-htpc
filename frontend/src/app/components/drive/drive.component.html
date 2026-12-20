@@ -1106,7 +1106,7 @@
             @if (!pilotActive()) {
               <span class="drive-hud__limit">{{ policeLimit() }} mph limit</span>
             }
-            @if (multiplayer.online() && !pilotActive() && speed() < 1) {
+            @if (multiplayer.online() && !pilotActive() && speed() === 0) {
               <!-- A room's grid is a place to be shot at: a car that has just
                    joined is told the one press that leaves it. -->
               <span class="drive-hud__go">Hold {{ controlLabel('throttle') }} to go</span>
@@ -1177,8 +1177,21 @@
             } @else {
               <span class="drive-hud__altitude">{{ altitudeText() }}</span>
             }
-            @if (slipText(); as drift) {
-              <span class="drive-hud__slip" role="status">{{ drift }}</span>
+            @if (!pilotActive() && hopText(); as air) {
+              <span class="drive-hud__air">
+                <svg aria-hidden="true" width="36" height="16" viewBox="0 0 36 16">
+                  <path d="M1 14 Q18 -10 35 14" fill="none" stroke="currentColor" stroke-dasharray="3 2" />
+                  <circle cx="18" cy="3" r="3" fill="currentColor" />
+                </svg>
+                {{ air }}
+              </span>
+            } @else if (slipText()) {
+              <span class="drive-hud__slip" role="status">
+                {{ slipText() }}
+                <span class="drive-hud__balance" aria-hidden="true">
+                  <i [style.left.%]="slipMarker()"></i>
+                </span>
+              </span>
             }
             @if (lookText(); as look) {
               <span
@@ -1686,6 +1699,10 @@
             🎮 Connect a gamepad and press any button
           </span>
         }
+        @if (sequence().length > 1 || multiplayer.playerId()) {
+          <details class="drive-comms">
+            <summary class="drive-btn">{{ multiplayer.playerId() ? 'Radio & coach' : 'Coach' }}</summary>
+            <div class="drive-comms__panel">
         @if (multiplayer.playerId()) {
           <!-- Talking to the car while being painted: one press hears one
                question and the room's own numbers answer it. Beside Stop
@@ -1830,6 +1847,9 @@
               <p class="drive-coach__answer" role="status">{{ answer }}</p>
             }
           </div>
+        }
+            </div>
+          </details>
         }
         @if (sequence().length > 1 && canRecord) {
           <!-- A local take of the street: the canvas is captured and the file is

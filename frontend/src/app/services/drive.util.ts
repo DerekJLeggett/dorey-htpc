@@ -706,7 +706,7 @@ const normalise360 = (degrees: number): number => ((degrees % 360) + 360) % 360;
  */
 export function stepVehicle(
   state: VehicleState,
-  input: { throttle: number | boolean; brake: number | boolean; steering: number },
+  input: { throttle: number | boolean; brake: number | boolean; steering: number; airborne?: boolean },
   dtSec: number,
   maxMph: number = DRIVE.maxMph,
   /** Tyre bite, 1 dry: less grip is a wider slip (see `roadCondition`). */
@@ -715,13 +715,24 @@ export function stepVehicle(
   const dt = clamp(dtSec, 0, DRIVE.maxFrameSec);
   const traction = clamp(grip, 0.2, 1);
   const steer = steerToward(state.steer, input.steering, dt);
-  const driven = integrateSpeed(state.speedMph, input.throttle, input.brake, dt, maxMph);
+  // The wheel still winds on in flight, ready for touchdown. Only contact
+  // with the road can change the horizontal velocity or turn the chassis.
+  const contact = input.airborne ? 0 : traction;
+  const driven = input.airborne
+    ? state.speedMph
+    : integrateSpeed(
+        state.speedMph,
+        holdAmount(input.throttle) * traction,
+        holdAmount(input.brake) * traction,
+        dt,
+        maxMph,
+      );
   const forward0 = driven * DRIVE.mphToMetresPerSec;
   const lateral0 = Number.isFinite(state.lateralMps) ? (state.lateralMps as number) : 0;
   // Reversing swings the nose the other way, and a stopped car does not swing
   // it at all: `sign(0)` is 0, which is exactly a turntable that is off. Less
   // grip is a slower turn of the nose as well — a slick road is steered early.
-  const yaw = steer * VEHICLE.yawDegPerSec * yawShare(forward0) * Math.sign(forward0) * traction;
+  const yaw = steer * VEHICLE.yawDegPerSec * yawShare(forward0) * Math.sign(forward0) * contact;
   const bearing = normalise360(state.bearing + yaw * dt);
   // The nose swings and the velocity does not: re-express it in the new frame.
   const turn = (yaw * dt * Math.PI) / 180;
@@ -732,7 +743,7 @@ export function stepVehicle(
   // The tyres take the sideways part back. Exact exponential decay, so a long
   // frame is not a stronger grip.
   const lateral =
-    Math.abs(swung) < 1e-4 ? 0 : swung * Math.exp(-lateralGrip(forward) * traction * dt);
+    Math.abs(swung) < 1e-4 && contact ? 0 : swung * Math.exp(-lateralGrip(forward) * contact * dt);
   // The angle the nose points off the travel, positive nose-right. It mirrors
   // with reverse, so backing round a corner reads the way driving round one does.
   const direction = forward < 0 ? -1 : 1;
@@ -746,7 +757,9 @@ export function stepVehicle(
   // a car sent sideways by a wall is not billed a full spin.
   const slipPriced = clamp(slipTrue, -VEHICLE.slipDeg * 1.6, VEHICLE.slipDeg * 1.6);
   const slide = clamp(Math.abs(slipPriced) / VEHICLE.slipDeg, 0, SLIP_CURVE.asymptoteSlip);
-  const scrub = (VEHICLE.scrubMphPerSec * slide * slide * slipGrip(slipPriced) * dt) / traction;
+  const scrub = input.airborne
+    ? 0
+    : (VEHICLE.scrubMphPerSec * slide * slide * slipGrip(slipPriced) * dt) / traction;
   const rolledMph = forward / DRIVE.mphToMetresPerSec;
   const speedMph = clamp(
     rolledMph - Math.sign(rolledMph) * Math.min(Math.abs(rolledMph), scrub),

@@ -528,8 +528,8 @@ export class BattleVoiceService {
    * Fetch and load the speech model before anybody asks.
    *
    * The first question otherwise pays the whole download inside the press —
-   * 20.5 s cold in a browser, measured 2026-12-07 — so a page starts it when a
-   * player joins a room, while they are still reading the lobby. Nothing is
+   * 20.5 s cold in a browser, measured 2026-12-07. Start with the voice
+   * request so WASM initialization cannot stall an ordinary drive. Nothing is
    * heard and nothing is sent: this only fetches weights the browser caches and
    * builds the pipeline, and `modelProgress` is what a page shows meanwhile.
    */
@@ -556,6 +556,7 @@ export class BattleVoiceService {
       await this.askTheShell();
       return;
     }
+    this.warm();
     await this.askLocally();
   }
 

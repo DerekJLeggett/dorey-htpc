@@ -1,4 +1,5 @@
 import { offsetPoint } from './city-drive.util';
+import { haversineMetres } from './drive.util';
 
 /**
  * A room's pose, drawn between its snapshots.
@@ -25,6 +26,7 @@ export interface PoseSample {
   lon: number;
   bearing: number;
   speedMph: number;
+  lateralMps?: number;
   /**
    * Metres above the street, for a flier.
    *
@@ -64,12 +66,20 @@ function usable(sample: PoseSample): boolean {
 export class PoseTrack {
   private samples: PoseSample[] = [];
 
+  constructor(private readonly resetDistanceM?: number) {}
+
   push(sample: PoseSample): void {
     if (!usable(sample)) return;
     const last = this.samples[this.samples.length - 1];
     // A replayed or out-of-order snapshot is dropped: the buffer is ordered by
     // arrival, and one stale pose inside the window would bend the motion.
     if (last && sample.atMs <= last.atMs) return;
+    // A lap reset or respawn can jump across the entire course. Sampling
+    // intermediate points would send the camera through unrelated blocks.
+    if (last && this.resetDistanceM !== undefined &&
+        haversineMetres(last.lat, last.lon, sample.lat, sample.lon) > this.resetDistanceM) {
+      this.clear();
+    }
     this.samples.push({ ...sample, bearing: ((sample.bearing % 360) + 360) % 360 });
     if (this.samples.length > POSE_BUFFER_MAX) {
       this.samples.splice(0, this.samples.length - POSE_BUFFER_MAX);
@@ -106,8 +116,11 @@ export class PoseTrack {
     if (this.samples.length === 1 || target >= newest.atMs) {
       const gapMs = Math.max(0, Math.min(target - newest.atMs, POSE_EXTRAPOLATE_MS));
       if (gapMs <= 0) return { ...newest };
-      const metres = Math.max(0, newest.speedMph) * MPH_TO_METRES_PER_SEC * (gapMs / 1000);
-      const point = offsetPoint(newest.lat, newest.lon, metres, newest.bearing);
+      const forward = newest.speedMph * MPH_TO_METRES_PER_SEC;
+      const lateral = newest.lateralMps ?? 0;
+      const metres = Math.hypot(forward, lateral) * gapMs / 1000;
+      const heading = newest.bearing + Math.atan2(lateral, forward) * 180 / Math.PI;
+      const point = offsetPoint(newest.lat, newest.lon, metres, heading);
       return { ...newest, lat: point.lat, lon: point.lon };
     }
     if (target <= this.samples[0].atMs) return { ...this.samples[0] };
@@ -125,6 +138,9 @@ export class PoseTrack {
         lon: before.lon + (after.lon - before.lon) * t,
         bearing: bearingBetween(before.bearing, after.bearing, t),
         speedMph: before.speedMph + (after.speedMph - before.speedMph) * t,
+        lateralMps: before.lateralMps === undefined || after.lateralMps === undefined
+          ? undefined
+          : before.lateralMps + (after.lateralMps - before.lateralMps) * t,
         altitude: fromAltitude + (toAltitude - fromAltitude) * t,
       };
     }

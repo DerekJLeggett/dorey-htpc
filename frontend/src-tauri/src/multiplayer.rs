@@ -9,6 +9,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
+#[path = "road_contacts.rs"]
+mod road_contacts;
+
 const DEFAULT_PORT: u16 = 8782;
 const TICK_MS: u64 = 50;
 const GRACE: Duration = Duration::from_secs(15);
@@ -327,16 +330,18 @@ struct Input {
     seq: u64,
     throttle: bool,
     brake: bool,
+    throttle_amount: Option<f64>,
+    brake_amount: Option<f64>,
+    grip: Option<f64>,
     steering: f64,
     fire: bool,
     /// Climb and descend, which are the Up/Down signals while FLYING. A car
     /// ignores them; its Up/Down are the camera height, held by the page.
     rise: bool,
     lower: bool,
-    /// The page's building veto: it saw a wall in the step this frame asks for,
-    /// so the room holds the car where it is. A room has no buildings — the
-    /// PAGE tests those — and a page may only refuse a step, never take one.
+    /// A legacy veto stops the car. New clients also supply a contact plane.
     wall: bool,
+    wall_contact: Option<road_contacts::WallContact>,
     /// The bearing the page asks its roof turret for, in degrees. `None` leaves
     /// the barrel alone; a page built before the turret sends nothing.
     aim: Option<f64>,
@@ -358,6 +363,9 @@ struct Player {
     lon: f64,
     bearing: f64,
     speed_mph: f64,
+    lateral_mps: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    impact_mps: Option<f64>,
     /// `"drive"` or `"fly"`, so a page draws a plane as a plane.
     mode: &'static str,
     /// Metres above the street: a car's hop, or `FLY_START_ALT_M` and up for a
@@ -837,13 +845,15 @@ fn apply_message(room: &SharedRoom, player_id: &str, text: &str) {
         return;
     };
     match message {
-        ClientMessage::Input { input } => {
+        ClientMessage::Input { mut input } => {
             if let Some(live) = room.players.get_mut(player_id) {
                 if input.seq >= live.input.seq {
                     // The first aim (or the first auto) is what frees the barrel
                     // from the nose; a page that never asks keeps the old gun.
                     let aimed = input.auto || input.aim.is_some();
                     live.aimed = live.aimed || aimed;
+                    // Two 33 ms input packets may arrive before a 50 ms tick.
+                    input.jump |= live.input.jump && !live.jump_held;
                     live.input = input;
                     live.last_seen = Instant::now();
                 }
@@ -917,6 +927,8 @@ fn enter(room: &mut Room, join: Join) -> Option<String> {
                 lon,
                 bearing: first_bearing,
                 speed_mph: 0.0,
+                lateral_mps: 0.0,
+                impact_mps: None,
                 mode: mode.as_str(),
                 altitude: match mode {
                     Mode::Fly => FLY_START_ALT_M,
@@ -959,6 +971,7 @@ fn start_race(room: &mut Room, round: u32, now: Instant) {
         live.player.mode = "drive";
         live.player.altitude = 0.0;
         live.player.speed_mph = 0.0;
+        live.player.lateral_mps = 0.0;
         live.player.score = 0;
         live.player.lap = 0;
         live.player.checkpoint = 0;
@@ -993,6 +1006,8 @@ fn start_race(room: &mut Room, round: u32, now: Instant) {
                         lon,
                         bearing: first_bearing,
                         speed_mph: 0.0,
+                        lateral_mps: 0.0,
+                        impact_mps: None,
                         mode: "drive",
                         altitude: 0.0,
                         health: 100,
@@ -1180,6 +1195,7 @@ fn step_room(room: &mut Room) {
                     Mode::Drive => 0.0,
                 };
                 live.hop_mps = 0.0;
+                live.player.lateral_mps = 0.0;
                 if let Some(start) = room.route.first() {
                     live.player.lat = start.lat;
                     live.player.lon = start.lon;
@@ -1195,24 +1211,21 @@ fn step_room(room: &mut Room) {
             Mode::Fly => FLY_MAX_SPEED_MPH,
             Mode::Drive => MAX_SPEED_MPH,
         };
-        // The page saw a building in this step (see `WALL_TURN_DEG_PER_SEC`):
-        // hold the car where it is and let the wheel answer, so a driver stopped
-        // nose-on can steer out of the corner it refused to enter. A flier is
-        // over the roofs and is never vetoed.
-        if mode == Mode::Drive && live.input.wall {
-            live.player.speed_mph = 0.0;
-            live.steer = steer_toward(live.steer, live.input.steering, dt);
-            live.player.bearing =
-                (live.player.bearing + live.steer * WALL_TURN_DEG_PER_SEC * dt).rem_euclid(360.0);
-            continue;
-        }
-        let speed = integrate_to(
-            live.player.speed_mph,
-            live.input.throttle,
-            live.input.brake,
-            dt,
-            ceiling,
-        );
+        live.player.impact_mps = None;
+        let walled = mode == Mode::Drive && live.input.wall
+            && road_contacts::plane(live).is_none();
+        let airborne = mode == Mode::Drive && live.player.altitude > 0.0
+            && live.player.altitude <= JUMP_HEIGHT_M;
+        let grip = live.input.grip.unwrap_or(1.0).clamp(0.2, 1.0);
+        let speed = if mode == Mode::Fly {
+            integrate_to(live.player.speed_mph, live.input.throttle, live.input.brake, dt, ceiling)
+        } else if walled {
+            0.0
+        } else if airborne {
+            live.player.speed_mph
+        } else {
+            road_speed(live.player.speed_mph, &live.input, grip, dt)
+        };
         if mode == Mode::Fly {
             live.player.altitude = climb_toward(
                 live.player.altitude,
@@ -1239,6 +1252,20 @@ fn step_room(room: &mut Room) {
             live.hop_mps = climb;
         }
         live.steer = steer_toward(live.steer, live.input.steering, dt);
+        if walled {
+            // Gravity keeps running even when a wall blocks horizontal motion.
+            live.player.speed_mph = 0.0;
+            live.player.lateral_mps = 0.0;
+            if !airborne {
+                live.player.bearing =
+                    (live.player.bearing + live.steer * WALL_TURN_DEG_PER_SEC * dt).rem_euclid(360.0);
+            }
+            continue;
+        }
+        if mode == Mode::Drive {
+            step_road_car(&mut live.player, speed, live.steer, grip, airborne, dt);
+            continue;
+        }
         let mps = speed * 0.44704;
         let yaw = live.steer
             * YAW_DEG_PER_SEC
@@ -1255,6 +1282,7 @@ fn step_room(room: &mut Room) {
         live.player.lon = lon;
         live.player.speed_mph = speed;
     }
+    road_contacts::advance(room, dt);
     update_checkpoints(room);
     finish_race(room);
     if room.race.is_none() {
@@ -2283,6 +2311,8 @@ fn phoenix_row(room: &Room) -> Option<Player> {
         lon: phoenix.lon,
         bearing: phoenix.bearing,
         speed_mph: phoenix_speed_mps(room) / 0.44704,
+        lateral_mps: 0.0,
+        impact_mps: None,
         mode: "fly",
         altitude: phoenix.altitude,
         health: (phoenix.health as f64 / PHOENIX_MAX_HEALTH as f64 * 100.0)
@@ -3167,6 +3197,45 @@ fn leave_locked(room: &mut Room, player_id: &str) {
 fn clean_name(input: &str) -> String {
     let name = input.trim().chars().take(18).collect::<String>();
     if name.is_empty() { "Driver".into() } else { name }
+}
+
+fn road_speed(speed: f64, input: &Input, grip: f64, dt: f64) -> f64 {
+    // Older clients and bots send switches. Pressure can only reduce their force.
+    if input.throttle {
+        let gas = input.throttle_amount.unwrap_or(1.0).clamp(0.0, 1.0);
+        (speed + 20.0 * gas * grip * dt).min(MAX_SPEED_MPH)
+    } else if input.brake && speed <= 0.0 && input.brake_amount.is_some() {
+        // The page sends pedal pressure. Legacy brake switches and bots only stop.
+        let pressure = input.brake_amount.unwrap_or_default().clamp(0.0, 1.0);
+        (speed - 9.0 * pressure * grip * dt).max(-12.0)
+    } else if speed < 0.0 {
+        // Rebound is signed. Let it coast back to rest without a second impulse.
+        (speed + 7.0 * dt).min(0.0)
+    } else if input.brake {
+        let brake = input.brake_amount.unwrap_or(1.0).clamp(0.0, 1.0);
+        (speed - 42.0 * brake * grip * dt).max(0.0)
+    } else {
+        (speed - 7.0 * dt).max(0.0)
+    }
+}
+
+// Same rotating velocity frame and tyre curve as stepVehicle in drive.util.ts.
+fn step_road_car(car: &mut Player, speed: f64, steer: f64, grip: f64, airborne: bool, dt: f64) {
+    let mps = speed * 0.44704;
+    if !airborne {
+        let yaw = steer * YAW_DEG_PER_SEC * yaw_share(mps) * grip * dt * mps.signum();
+        car.bearing = (car.bearing + yaw).rem_euclid(360.0);
+        let (sin, cos) = yaw.to_radians().sin_cos();
+        let forward = mps * cos + car.lateral_mps * sin;
+        let swung = car.lateral_mps * cos - mps * sin;
+        let bite = 10.0 - 8.8 * slip_share(forward);
+        car.lateral_mps = if swung.abs() < 1e-4 { 0.0 } else { swung * (-bite * grip * dt).exp() };
+        let angle = car.lateral_mps.abs().atan2(forward.abs()).to_degrees();
+        let slide = (angle / SLIP_DEG).min(1.6);
+        let force = if slide <= 1.0 { slide } else { 1.0 - 0.28 * (slide - 1.0) / 0.6 };
+        let scrub = 6.0 * slide * slide * force * dt / grip;
+        car.speed_mph = forward.signum() * (forward.abs() / 0.44704 - scrub).clamp(0.0, MAX_SPEED_MPH);
+    }
 }
 
 fn integrate_to(speed: f64, throttle: bool, brake: bool, dt: f64, ceiling: f64) -> f64 {
@@ -4155,6 +4224,50 @@ mod tests {
             step_room(&mut room);
         }
         assert!(room.splats.is_empty(), "a splat is a moment, not a stain");
+    }
+
+    #[test]
+    fn brake_stops_before_reverse_and_parked_bots_stay_still() {
+        let pedal = Input { brake: true, brake_amount: Some(1.0), ..Input::default() };
+        assert_eq!(road_speed(1.0, &pedal, 1.0, 0.05), 0.0);
+        assert_eq!(road_speed(0.0, &pedal, 1.0, 1.0), -9.0);
+        assert_eq!(road_speed(-10.0, &pedal, 1.0, 1.0), -12.0);
+        let parked = Input { brake: true, ..Input::default() };
+        assert_eq!(road_speed(0.0, &parked, 1.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn road_controls_preserve_pressure_grip_and_airborne_momentum() {
+        let input: Input = serde_json::from_str(
+            r#"{"throttle":true,"throttleAmount":0.5,"grip":0.6}"#,
+        ).unwrap();
+        assert_eq!(road_speed(40.0, &input, input.grip.unwrap(), 1.0), 46.0);
+        let brake = Input { brake: true, brake_amount: Some(0.5), ..Input::default() };
+        assert_eq!(road_speed(40.0, &brake, 0.5, 1.0), 29.5);
+        let mut room = Room::default();
+        let id = enter(&mut room, Join {
+            name: "Pilot".into(), resume_token: None, route: vec![], mode: None,
+        }).unwrap();
+        let live = room.players.get_mut(&id).unwrap();
+        live.player.speed_mph = 60.0;
+        live.input.steering = 1.0;
+        live.input.jump = true;
+        step_room(&mut room);
+        let car = &room.players[&id].player;
+        let launch = (car.speed_mph, car.lateral_mps, car.bearing);
+        assert!(launch.1 < 0.0);
+        room.players.get_mut(&id).unwrap().input.brake = true;
+        for _ in 0..10 {
+            step_room(&mut room);
+        }
+        let car = &room.players[&id].player;
+        assert_eq!((car.speed_mph, car.lateral_mps, car.bearing), launch);
+        room.players.get_mut(&id).unwrap().input.wall = true;
+        for _ in 0..30 {
+            step_room(&mut room);
+        }
+        let car = &room.players[&id].player;
+        assert_eq!((car.speed_mph, car.lateral_mps, car.altitude), (0.0, 0.0, 0.0));
     }
 
     #[test]

@@ -286,6 +286,30 @@ describe('drive util', () => {
 });
 
 describe('the arcade vehicle', () => {
+  it('carries a slide through a jump and applies the preselected steering on landing', () => {
+    const launch = { speedMph: 55, bearing: 35, lateralMps: -4, steer: 0 };
+    const controls = { steering: 1, brake: true, throttle: false };
+    let car = launch;
+    for (let i = 0; i < 24; i++) {
+      car = stepVehicle(car, { ...controls, airborne: true }, 0.05);
+    }
+    expect(car.speedMph).toBeCloseTo(launch.speedMph);
+    expect(car.bearing).toBe(launch.bearing);
+    expect(car.lateralMps).toBe(launch.lateralMps);
+    expect(car.steer).toBe(1);
+    const landed = stepVehicle(car, controls, 0.05);
+    expect(landed.bearing).toBeGreaterThan(car.bearing);
+    expect(landed.speedMph).toBeLessThan(car.speedMph);
+  });
+
+  it('needs more stopping distance and builds speed more slowly on slick roads', () => {
+    const car = { speedMph: 40, bearing: 0, steer: 0 };
+    const pedal = (throttle: boolean, grip: number) =>
+      stepVehicle(car, { throttle, brake: !throttle, steering: 0 }, 0.05, DRIVE.maxMph, grip);
+    expect(pedal(false, 0.55).speedMph).toBeGreaterThan(pedal(false, 1).speedMph);
+    expect(pedal(true, 0.55).speedMph).toBeLessThan(pedal(true, 1).speedMph);
+  });
+
   const frame = (
     state: { speedMph: number; bearing?: number; steer?: number },
     input: { throttle?: number | boolean; brake?: number | boolean; steering?: number },

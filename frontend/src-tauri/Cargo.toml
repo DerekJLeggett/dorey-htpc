@@ -139,14 +139,14 @@ flate2 = "1"
 # and the vision model cannot read a PDF. `pdf-extract` is pure Rust (no
 # poppler, no ghostscript) and handles Chrome's subset fonts and ToUnicode
 # CMaps, which a hand-rolled `Tj` scanner does not.
-pdf-extract = "0.8"
+pdf-extract = "0.12"
 quick-xml = "0.42"
 base64 = "0.22"
 percent-encoding = "2"
 tiny_http = "0.12"
 tokio-tungstenite = "0.26"
 futures-util = "0.3"
-tauri-plugin-updater = "2.12.0"
+tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.3.1"
 # Streaming media proxy for the LAN web gateway (lan_server.rs /__lan/proxy):
 # reuses the rustls stack tauri-plugin-http already compiles.

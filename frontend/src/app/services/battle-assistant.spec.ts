@@ -19,7 +19,10 @@ import {
   encouragement,
   incomingThreat,
   lockCallout,
+  lockLabel,
   mapEdgeCallout,
+  paintballReach,
+  paintballReachText,
   policeWarning,
   trafficAhead,
 } from './battle-assistant.util';
@@ -320,5 +323,55 @@ describe('battle assistant', () => {
     expect(line).toMatch(/monster/);
     expect(line).toMatch(/o’clock/);
     expect(line).toMatch(/degrees up|level/);
+  });
+
+  it('calls a lock out of range when no paintball arc can reach it', () => {
+    // 40 m away and 12 m up: past the 38 m reach, though the room still locks it.
+    const high = {
+      id: 'pilot',
+      name: 'Pilot',
+      lat: 40 * NORTH_M,
+      lon: 0,
+      bearing: 0,
+      altitude: 12,
+      mode: 'fly',
+      health: 100,
+    };
+    const far = assistantContacts(self, [high], 'pilot', 1)[0];
+    expect(far.hot).toBe(true);
+    expect(far.inReach).toBe(false);
+    expect(far.reachText).toBe('out of range');
+    expect(lockLabel(far)).toBe('OUT OF RANGE');
+
+    // 20 m away at the plane’s start height of 70 m: no lob under 45° reaches it.
+    const above = { ...high, lat: 20 * NORTH_M, altitude: 70 };
+    const ceiling = assistantContacts(self, [above], 'pilot', 1)[0];
+    expect(ceiling.inReach).toBe(false);
+    expect(ceiling.reachText).toBe('too steep');
+    expect(lockLabel(ceiling)).toBe('TOO STEEP');
+
+    // A plane 12 m up right over a car: the same shot is too steep to hit.
+    const selfPlane = { ...self, mode: 'fly', altitude: 12 };
+    const below = { ...high, id: 'car', lat: 3 * NORTH_M, altitude: 0, mode: 'drive' };
+    const under = assistantContacts(selfPlane, [below], 'car', 1)[0];
+    expect(under.hot).toBe(true);
+    expect(under.reachText).toBe('too steep');
+    expect(lockLabel(under)).toBe('TOO STEEP');
+
+    // 25 m away and 12 m up: the same arc the room solves reaches it.
+    const low = { ...high, lat: 25 * NORTH_M };
+    const inReach = assistantContacts(self, [low], 'pilot', 1)[0];
+    expect(inReach.inReach).toBe(true);
+    expect(inReach.reachText).toBe('');
+    expect(lockLabel(inReach)).toBe('LOCK');
+
+    expect(paintballReach(38, 0)).toBe(true);
+    expect(paintballReach(38.1, 0)).toBe(false);
+    expect(paintballReachText(38, 0)).toBe('');
+    expect(paintballReachText(38.1, 0)).toBe('out of range');
+    expect(paintballReachText(0, 0)).toBe('too steep');
+    expect(paintballReachText(10, 100)).toBe('too steep');
+    expect(paintballReach(0, 0)).toBe(false);
+    expect(paintballReach(10, 100)).toBe(false);
   });
 });

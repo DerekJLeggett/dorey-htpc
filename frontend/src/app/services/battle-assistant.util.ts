@@ -23,6 +23,16 @@ export const TRAFFIC_RANGE_M = 40;
 export const TRAFFIC_CONE_DEG = 36;
 /** Below this closing speed a car is drifting relative to us, not a collision. */
 export const TRAFFIC_CLOSING_MPS = 1.2;
+/**
+ * The room's paintball, for deciding whether a lock can actually be shot:
+ * `multiplayer::SHOT_RANGE_M`, `SHOT_SPEED_MPS`, `SHOT_GRAVITY_MPS2` and
+ * `MUZZLE_HEIGHT_M`. A contact past the reach, or too high for any arc under
+ * 45 degrees, is tracked by the radar but no ball leaves the gun.
+ */
+export const SHOT_RANGE_M = 38;
+export const SHOT_SPEED_MPS = 60;
+export const SHOT_GRAVITY_MPS2 = 9.81;
+export const MUZZLE_HEIGHT_M = 1.15;
 /** Seconds of room snapshot clock between two poses. */
 export const SNAPSHOT_SECONDS = 0.05;
 
@@ -80,6 +90,10 @@ export interface AssistantContact {
   elevationDeg: number;
   /** `+12°`, `−3°`, or `LEVEL`. */
   elevationText: string;
+  /** True when a paintball can leave the gun and reach this contact now. */
+  inReach: boolean;
+  /** Why a paintball cannot reach this contact now, or '' when it can. */
+  reachText: ContactReach;
   /** A ship's own line, like the range her guns cover. */
   detail?: string;
 }
@@ -223,6 +237,38 @@ export function elevationText(degrees: number): string {
   return `${rounded > 0 ? '+' : '−'}${Math.abs(rounded)}°`;
 }
 
+/** Why a paintball cannot reach a contact now; empty when it can. */
+export type ContactReach = '' | 'out of range' | 'too steep';
+
+/**
+ * Whether a paintball can fly from the muzzle to a target `riseM` above it,
+ * `metres` away, and if not, why. This is the room's own arc
+ * (`multiplayer::launch_pitch_deg`): past 38 m the target is out of range;
+ * on top of it, or higher than any lob at 45 degrees or under can pass
+ * through, the shot is too steep. Either way the radar may still hold a lock.
+ */
+export function paintballReachText(metres: number, riseM: number): ContactReach {
+  if (!Number.isFinite(metres) || !Number.isFinite(riseM) || metres > SHOT_RANGE_M) {
+    return 'out of range';
+  }
+  if (!(metres > 0.5)) {
+    return 'too steep';
+  }
+  const v2 = SHOT_SPEED_MPS * SHOT_SPEED_MPS;
+  const root =
+    v2 * v2 - SHOT_GRAVITY_MPS2 * (SHOT_GRAVITY_MPS2 * metres * metres + 2 * riseM * v2);
+  if (root < 0) {
+    return 'too steep';
+  }
+  const pitch = (Math.atan2(v2 - Math.sqrt(root), SHOT_GRAVITY_MPS2 * metres) * 180) / Math.PI;
+  return Number.isFinite(pitch) && Math.abs(pitch) <= 45 ? '' : 'too steep';
+}
+
+/** Whether a paintball can fly from the muzzle to a target `riseM` above it. */
+export function paintballReach(metres: number, riseM: number): boolean {
+  return paintballReachText(metres, riseM) === '';
+}
+
 /** The kind of body a row is, for the type tag and the spoken callout. */
 export function contactKind(player: AssistantPose): ContactKind {
   if (player.id === 'arizona') {
@@ -257,10 +303,9 @@ function contactOf(
   const metres = flatMetres(self.lat, self.lon, player.lat, player.lon);
   const bearing = bearingBetween(self, player);
   const kind = contactKind(player);
-  const elevation = elevationDegrees(
-    metres,
-    (Number(player.altitude) || 0) - (Number(self.altitude) || 0),
-  );
+  const rise = (Number(player.altitude) || 0) - (Number(self.altitude) || 0);
+  const elevation = elevationDegrees(metres, rise);
+  const reach = paintballReachText(metres, rise - MUZZLE_HEIGHT_M);
   return {
     id: player.id,
     name:
@@ -281,6 +326,8 @@ function contactOf(
     clock: clockDirection(self.bearing, bearing),
     elevationDeg: elevation,
     elevationText: elevationText(elevation),
+    inReach: reach === '',
+    reachText: reach,
   };
 }
 
@@ -845,6 +892,11 @@ export function collisionCallout(
   return kind === 'building'
     ? `Building ahead — brake, then hold ${reverse} to reverse.`
     : 'Traffic ahead — brake or steer clear.';
+}
+
+/** `LOCK` when the gun can take the shot, else the reason it cannot. */
+export function lockLabel(contact: AssistantContact): string {
+  return contact.inReach ? 'LOCK' : contact.reachText.toUpperCase();
 }
 
 /** A lock callout: type, clock, elevation and range in one sentence. */

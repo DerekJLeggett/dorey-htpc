@@ -51,6 +51,7 @@ import {
   mapEdgeCallout,
   incomingThreat,
   lockCallout,
+  lockLabel,
   policeWarning,
   trafficAhead,
 } from './battle-assistant.util';
@@ -516,8 +517,13 @@ export class BattleVoiceService {
           const contact = assistantContacts(self, players, lock, 1)[0];
           if (contact) {
             const line = lockCallout(contact);
-            this.showAlert(`LOCK — ${line}`, 'contact', 5_000);
-            this.announce(line, 7_000);
+            const label = lockLabel(contact);
+            const blocked = !contact.inReach;
+            const spoken = blocked
+              ? `${contact.reachText.charAt(0).toUpperCase()}${contact.reachText.slice(1)}. ${line}`
+              : line;
+            this.showAlert(`${label} — ${line}`, blocked ? 'warn' : 'contact', 5_000);
+            this.announce(spoken, 7_000);
           }
         }
       }

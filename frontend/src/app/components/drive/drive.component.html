@@ -955,7 +955,11 @@
                     </div>
                     <div class="drive-windshield__cell drive-windshield__cell--radar">
                       <span class="drive-windshield__label">
-                        Radar · {{ glass.lock ? 'lock' : 'scan' }}
+                        @if (glass.pilotTarget; as target) {
+                          Target · {{ target.reachText || 'lock' }}
+                        } @else {
+                          Radar · {{ glass.lock ? (glass.lockReach ? 'lock' : glass.lockReachText) : 'scan' }}
+                        }
                       </span>
                       <span class="drive-windshield__scope">
                         <span class="drive-windshield__ring"></span>

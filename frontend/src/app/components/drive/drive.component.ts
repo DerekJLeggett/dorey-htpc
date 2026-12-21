@@ -50,6 +50,7 @@ import {
 import type { MultiplayerMatch, RoomPreview } from '../../services/multiplayer.service';
 import { matchStandings } from '../../services/match-standings.util';
 import type { StandingRow } from '../../services/match-standings.util';
+import { MUZZLE_HEIGHT_M, paintballReachText } from '../../services/battle-assistant.util';
 import {
   RACE_LAPS,
   raceGateFeatures,
@@ -482,6 +483,8 @@ interface RemapTarget {
 const TURRET_RADAR_M = 140;
 /** How far a ball reaches, in metres: `multiplayer::SHOT_RANGE_M`. */
 const TURRET_REACH_M = 38;
+/** The forward cone aim assist leads a target in, in degrees: `multiplayer::AIM_CONE_DEG`. */
+const AIM_CONE_DEG = 9;
 
 /** Flat metres between two points, in the room's own local frame. */
 function radarMetres(aLat: number, aLon: number, bLat: number, bLon: number): number {
@@ -1951,33 +1954,66 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   readonly radar = computed(() => {
     const self = this.multiplayer.self();
     if (!self || self.health <= 0) {
-      return { contacts: [], lock: null as string | null };
+      return {
+        contacts: [],
+        lock: null as string | null,
+        lockReach: false,
+        lockReachText: '',
+        pilotTarget: null as { id: string; name: string; reachText: string } | null,
+      };
     }
-    const contacts = this.multiplayer
+    const rows = this.multiplayer
       .players()
       .filter((player) => player.id !== self.id && player.health > 0)
       .map((player) => {
         const metres = radarMetres(self.lat, self.lon, player.lat, player.lon);
-        const relative =
-          ((radarBearing(self.lat, self.lon, player.lat, player.lon) - self.bearing + 540) % 360) -
-          180;
+        const bearing = radarBearing(self.lat, self.lon, player.lat, player.lon);
+        const relative = ((bearing - self.bearing + 540) % 360) - 180;
         const radius = Math.min(metres / TURRET_RADAR_M, 1) * 46;
+        // The same reach the room's gun has: 38 m and an arc at 45° or under.
+        // The scope and the target line say WHY a contact cannot be painted.
+        const reachText = paintballReachText(
+          metres,
+          (Number(player.altitude) || 0) - ((Number(self.altitude) || 0) + MUZZLE_HEIGHT_M),
+        );
         return {
           id: player.id,
           name: player.name,
           metres: Math.round(metres),
+          bearing,
           /** The street's own foe is not a driver, and the scope says so. */
           foe: isBossId(player.id),
           hot: player.id === self.lock,
-          near: metres <= TURRET_REACH_M,
+          near: reachText === '',
+          reachText,
           x: Math.sin((relative * Math.PI) / 180) * radius,
           y: -Math.cos((relative * Math.PI) / 180) * radius,
         };
-      })
-      .filter((contact) => contact.metres <= TURRET_RADAR_M)
-      .sort((left, right) => left.metres - right.metres)
-      .slice(0, 10);
-    return { contacts, lock: self.lock ?? null };
+      });
+    const lock = self.lock ?? null;
+    const locked = lock ? rows.find((contact) => contact.id === lock) : undefined;
+    // A plane has no turret lock: the room's aim assist leads the nearest
+    // contact inside a 9-degree cone off its nose, so that contact is what its
+    // target line speaks about.
+    const ahead = this.pilotActive()
+      ? rows
+          .filter(
+            (contact) =>
+              contact.metres <= TURRET_RADAR_M &&
+              Math.abs(((contact.bearing - self.bearing + 540) % 360) - 180) <= AIM_CONE_DEG,
+          )
+          .sort((left, right) => left.metres - right.metres)[0]
+      : undefined;
+    return {
+      contacts: rows
+        .filter((contact) => contact.metres <= TURRET_RADAR_M)
+        .sort((left, right) => left.metres - right.metres)
+        .slice(0, 10),
+      lock,
+      lockReach: !!locked && locked.near,
+      lockReachText: locked && !locked.near ? locked.reachText : '',
+      pilotTarget: ahead ? { id: ahead.id, name: ahead.name, reachText: ahead.reachText } : null,
+    };
   });
 
   /**
@@ -2052,6 +2088,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       turretMode: this.turretModeLabel(),
       lock: self?.lock ?? null,
       contacts: this.radar().contacts,
+      lockReach: this.radar().lockReach,
+      lockReachText: this.radar().lockReachText,
+      /** The plane's forward aim-assist contact, when one is in its cone. */
+      pilotTarget: this.radar().pilotTarget,
       /** The car's own hop, in the HUD's words, or null on the road. */
       air: this.hopText(),
     };
@@ -8115,7 +8155,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    */
   /** A flier's height in whole metres, for the scoreboard row. */
   flightHeight(player: MultiplayerPlayer): string {
-    return `${Math.round(player.altitude)} m`;
+    return `${Math.round(player.altitude)} m up`;
   }
 
   healthPercent(player: MultiplayerPlayer): number {

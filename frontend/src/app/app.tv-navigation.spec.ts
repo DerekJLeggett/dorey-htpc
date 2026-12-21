@@ -399,6 +399,17 @@ describe('App — TV remote', () => {
     expect(document.activeElement?.id).toBe('content-btn');
   });
 
+  it('focuses page content without scrolling the page on arrival', () => {
+    const main = fixture.nativeElement.querySelector('#main-content') as HTMLElement;
+    main.innerHTML = '<button id="below-fold">Open in the library</button>';
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+
+    (app as unknown as { focusFirstRemoteTarget: () => void }).focusFirstRemoteTarget();
+
+    expect(document.activeElement?.id).toBe('below-fold');
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it('keeps Right inside the kiosk bar instead of jumping to a link above it', () => {
     const bar = fixture.nativeElement.querySelector('.tv-kiosk-bar') as HTMLElement;
     const [home, menu] = Array.from(bar.querySelectorAll('button')) as HTMLElement[];

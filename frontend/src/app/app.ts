@@ -1099,6 +1099,7 @@ export class App implements AfterViewInit, OnDestroy {
   private focusFirstContentTarget(
     content: HTMLElement,
     allowTextEntry = false,
+    reveal = false,
   ): HTMLElement | null {
     const candidates = this.getFocusableElements().filter(
       (el) => el !== content && content.contains(el),
@@ -1115,7 +1116,13 @@ export class App implements AfterViewInit, OnDestroy {
     for (const el of ordered) {
       el.focus({ preventScroll: true });
       if (document.activeElement === el) {
-        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        // Arriving on a page must leave it at the top. Focusing the first
+        // action can land below the fold (the Coming up trouble link); scrolling
+        // there hid the page heading under the fixed header. Arrow navigation
+        // still reveals each target, and Back explicitly reveals this one.
+        if (reveal) {
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
         return el;
       }
     }
@@ -1166,7 +1173,7 @@ export class App implements AfterViewInit, OnDestroy {
     // navigation left the D-pad at the bottom-left, a full crawl from the
     // story tiles the user actually wanted.
     const content = document.querySelector<HTMLElement>('#main-content');
-    if (content && this.focusFirstContentTarget(content)) {
+    if (content && this.focusFirstContentTarget(content, false, force)) {
       this.contentFocusRetries = 0;
       return;
     }

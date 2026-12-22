@@ -19,15 +19,20 @@ export async function benchmarkShadows(page, out) {
     const {INPUT, OUTPUT, memory, project} = instance.exports;
     const input = new Float64Array(memory.buffer, INPUT.value, 65536);
     const output = new Float64Array(memory.buffer, OUTPUT.value, 65536*4);
-    const {shadowBuilder, SHADOW_REACH_M} = window.driveShadowBench;
+    const {shadowBuilder, SHADOW_REACH_M, SHADOW_RADIUS_M} = window.driveShadowBench;
     const drive = window.ng.getComponent(document.querySelector('app-drive'));
     const map = drive.cityMap;
     const layer = map.getLayer('building-3d');
-    const features = map.querySourceFeatures(layer.source, {sourceLayer:layer.sourceLayer});
-    const lat = map.getCenter().lat;
+    const features = map.querySourceFeatures(layer.source, {sourceLayer:layer.sourceLayer,
+      filter:map.getFilter('drive-basemap-roofs') ?? undefined});
+    const {lat,lng} = map.getCenter();
     const fixture = shadowBuilder(lat,'day');
     for (const f of features) fixture.add(f.geometry,f.properties);
-    const buildings = fixture.buildings;
+    // Use the same local district as the game, excluding distant skyline tiles.
+    const dy = SHADOW_RADIUS_M/111320, dx = dy/Math.cos(lat*Math.PI/180);
+    const buildings = fixture.buildings.filter(({ring}) =>
+      ring.some(([x])=>x>=lng-dx) && ring.some(([x])=>x<=lng+dx) &&
+      ring.some(([,y])=>y>=lat-dy) && ring.some(([,y])=>y<=lat+dy));
     if (!buildings.length) throw Error('No skyline footprints');
     const pack = () => {
       let n = 0;

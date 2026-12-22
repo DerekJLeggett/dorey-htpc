@@ -63,6 +63,14 @@ export interface AircraftMesh {
    */
   ranges?: readonly MeshRange[];
   /**
+   * Each part's slice of the INDEX array, in part order.
+   *
+   * The world page's aeroplane is drawn part by part when a livery is known
+   * (fuselage and wings in the main colour, tail in the second colour), so the
+   * draw call needs the index offset of each part, not the vertex one.
+   */
+  indexRanges?: readonly MeshRange[];
+  /**
    * Per-vertex palette, 0…255 a channel, drawn NORMALISED by the drive page's
    * shader and multiplied by its `uColor`.
    *
@@ -90,7 +98,11 @@ export function aircraftMesh(parts: readonly BoxPart[] = AIRPLANE_PARTS): Aircra
   const positions: number[] = [];
   const normals: number[] = [];
   const indices: number[] = [];
+  const ranges: MeshRange[] = [];
+  const indexRanges: MeshRange[] = [];
   for (const part of parts) {
+    const partStart = positions.length / 3;
+    const partIndexStart = indices.length;
     const [cx, cy, cz] = part.center;
     const hx = part.size[0] / 2;
     const hy = part.size[1] / 2;
@@ -159,11 +171,15 @@ export function aircraftMesh(parts: readonly BoxPart[] = AIRPLANE_PARTS): Aircra
       }
       indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
+    ranges.push({ start: partStart, count: positions.length / 3 - partStart });
+    indexRanges.push({ start: partIndexStart, count: indices.length - partIndexStart });
   }
   return {
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
     indices: new Uint16Array(indices),
+    ranges,
+    indexRanges,
   };
 }
 
@@ -1096,6 +1112,68 @@ export function aircraftSpanMetres(zoom: number): number {
   );
 }
 
+/**
+ * One thin unit column: a 1×1 footprint standing from z = 0 to z = 1.
+ *
+ * Drawn scaled to the aircraft's altitude so a plane in a tilted view has a
+ * visible line down to the ground under it, and its height can be read off the
+ * map instead of guessed from the model's screen position.
+ */
+export const ALTITUDE_STEM_PARTS: readonly BoxPart[] = [
+  { center: [0, 0, 0.5], size: [1, 1, 1] },
+];
+
+/** A flat unit pad at ground level, marking where an aircraft is over the ground. */
+export const GROUND_MARK_PARTS: readonly BoxPart[] = [
+  { center: [0, 0, 0.02], size: [1, 1, 0.04] },
+];
+
+export function altitudeStemMesh(): AircraftMesh {
+  return aircraftMesh(ALTITUDE_STEM_PARTS);
+}
+
+export function groundMarkMesh(): AircraftMesh {
+  return aircraftMesh(GROUND_MARK_PARTS);
+}
+
+/** What `altitudeStemMatrix` needs to stand one altitude line on the map. */
+export interface AltitudeStem {
+  lat: number;
+  lon: number;
+  /** Terrain elevation under the aircraft, in metres above sea level. */
+  groundMetres: number;
+  /** Aircraft altitude, in metres above sea level. */
+  altitudeMetres: number;
+  /** Width of the column in metres. */
+  widthMetres: number;
+}
+
+/**
+ * Matrix for the vertical line from the ground to an aircraft.
+ *
+ * The unit column's z spans 0…1, so scaling z by the height above the ground
+ * and translating z by the terrain elevation makes the line start on the
+ * ground and end at the aircraft. Mercator z uses the same world units as x
+ * and y, which is why the same `mercatorUnitsPerMetre` converts the height.
+ */
+export function altitudeStemMatrix(stem: AltitudeStem): Mat4 {
+  const units = mercatorUnitsPerMetre(stem.lat);
+  const ground = Math.max(0, Number.isFinite(stem.groundMetres) ? stem.groundMetres : 0);
+  const top = Math.max(
+    ground,
+    Number.isFinite(stem.altitudeMetres) ? stem.altitudeMetres : ground,
+  );
+  const width = Math.max(0.01, stem.widthMetres) * units;
+  const out = mat4Identity();
+  out[0] = width;
+  out[5] = width;
+  out[10] = Math.max(0.01, top - ground) * units;
+  out[12] = mercatorX(stem.lon);
+  out[13] = mercatorY(stem.lat);
+  out[14] = ground * units;
+  return out;
+}
+
 type Rgb = [number, number, number];
 
 /** The same palette the flat dot uses, so a model's colour means one thing. */
@@ -1131,6 +1209,104 @@ export function aircraftColor(craft: {
   return [0, 1, 2].map(
     (channel) => (lower.rgb[channel] + (upper.rgb[channel] - lower.rgb[channel]) * t) / 255,
   ) as Rgb;
+}
+
+/**
+ * An airline's colours, as painted on the 3D model.
+ *
+ * The goal is the airline's logo on the aeroplane, not a uniform: the fuselage
+ * and the wings take `primary`, the tailplane and the fin take `accent`. That
+ * is enough for the tail and the body to read as a livery at 26 px, which is
+ * the size an ADS-B model is drawn at.
+ *
+ * The colours were sampled from each airline's logo image (Kiwi.com's 64x64
+ * PNG, the same file the flight card shows) by taking the two largest distinct
+ * colour clusters, ignoring white and near-black background. A few logos that
+ * are a single dark colour by design (Southwest, FedEx, UPS, Lufthansa) carry
+ * the airline's known second colour instead. The browser cannot read the logo
+ * pixels itself: the CDN sends no `Access-Control-Allow-Origin`, so a canvas
+ * draw of it is tainted.
+ */
+export interface AirlineLivery {
+  /** The airline's name, so a reader can see what the colours mean. */
+  airline: string;
+  /** The ICAO designator at the front of the callsign (`UAL123` → `UAL`). */
+  icao: string;
+  /** The IATA code the logo file is named by (`UAL` → `UA`). */
+  iata: string;
+  /** The main colour, 0…255 a channel: fuselage and wings. */
+  primary: Rgb255;
+  /** The second colour, 0…255 a channel: tailplane and fin. */
+  accent: Rgb255;
+}
+
+export const AIRLINE_LIVERIES: readonly AirlineLivery[] = [
+  { icao: 'AAL', iata: 'AA', airline: 'American Airlines', primary: [200, 38, 29], accent: [7, 135, 185] },
+  { icao: 'UAL', iata: 'UA', airline: 'United Airlines', primary: [1, 85, 167], accent: [131, 172, 212] },
+  { icao: 'SWA', iata: 'WN', airline: 'Southwest Airlines', primary: [48, 76, 178], accent: [255, 191, 39] },
+  { icao: 'DAL', iata: 'DL', airline: 'Delta Air Lines', primary: [0, 45, 91], accent: [153, 25, 51] },
+  { icao: 'ASA', iata: 'AS', airline: 'Alaska Airlines', primary: [15, 43, 81], accent: [0, 163, 173] },
+  { icao: 'JBU', iata: 'B6', airline: 'JetBlue', primary: [8, 48, 93], accent: [151, 168, 187] },
+  { icao: 'NKS', iata: 'NK', airline: 'Spirit Airlines', primary: [236, 189, 27], accent: [30, 30, 30] },
+  { icao: 'FFT', iata: 'F9', airline: 'Frontier Airlines', primary: [42, 116, 91], accent: [163, 195, 184] },
+  { icao: 'HAL', iata: 'HA', airline: 'Hawaiian Airlines', primary: [189, 52, 129], accent: [87, 44, 122] },
+  { icao: 'SCX', iata: 'SY', airline: 'Sun Country Airlines', primary: [238, 119, 37], accent: [2, 70, 134] },
+  { icao: 'FDX', iata: 'FX', airline: 'FedEx Express', primary: [77, 20, 140], accent: [255, 102, 0] },
+  { icao: 'UPS', iata: '5X', airline: 'UPS Airlines', primary: [53, 25, 20], accent: [255, 178, 0] },
+  { icao: 'AAY', iata: 'G4', airline: 'Allegiant Air', primary: [8, 76, 140], accent: [255, 167, 0] },
+  { icao: 'ACA', iata: 'AC', airline: 'Air Canada', primary: [240, 19, 40], accent: [253, 214, 216] },
+  { icao: 'VOI', iata: 'Y4', airline: 'Volaris', primary: [13, 54, 168], accent: [247, 73, 183] },
+  { icao: 'VIV', iata: 'VB', airline: 'VivaAerobús', primary: [112, 189, 85], accent: [234, 53, 55] },
+  { icao: 'BAW', iata: 'BA', airline: 'British Airways', primary: [10, 50, 90], accent: [217, 64, 73] },
+  { icao: 'DLH', iata: 'LH', airline: 'Lufthansa', primary: [6, 24, 57], accent: [250, 186, 0] },
+  { icao: 'AFR', iata: 'AF', airline: 'Air France', primary: [48, 54, 105], accent: [216, 38, 47] },
+  { icao: 'KLM', iata: 'KL', airline: 'KLM', primary: [0, 156, 221], accent: [117, 202, 237] },
+  { icao: 'UAE', iata: 'EK', airline: 'Emirates', primary: [204, 55, 62], accent: [232, 165, 169] },
+  { icao: 'QFA', iata: 'QF', airline: 'Qantas', primary: [237, 39, 37], accent: [216, 101, 105] },
+  { icao: 'ANA', iata: 'NH', airline: 'All Nippon Airways', primary: [26, 56, 150], accent: [1, 181, 243] },
+  { icao: 'JAL', iata: 'JL', airline: 'Japan Airlines', primary: [230, 1, 19], accent: [246, 165, 171] },
+  { icao: 'KAL', iata: 'KE', airline: 'Korean Air', primary: [87, 187, 236], accent: [6, 22, 103] },
+  { icao: 'CCA', iata: 'CA', airline: 'Air China', primary: [228, 50, 43], accent: [243, 204, 200] },
+  { icao: 'CPA', iata: 'CX', airline: 'Cathay Pacific', primary: [0, 98, 83], accent: [167, 200, 195] },
+  { icao: 'SIA', iata: 'SQ', airline: 'Singapore Airlines', primary: [251, 173, 38], accent: [254, 214, 135] },
+  { icao: 'THY', iata: 'TK', airline: 'Turkish Airlines', primary: [206, 33, 39], accent: [221, 104, 102] },
+  { icao: 'ASH', iata: 'YV', airline: 'Mesa Airlines', primary: [104, 40, 120], accent: [252, 222, 45] },
+  { icao: 'SKW', iata: 'OO', airline: 'SkyWest Airlines', primary: [40, 118, 184], accent: [236, 24, 42] },
+  { icao: 'WJA', iata: 'WS', airline: 'WestJet', primary: [0, 145, 138], accent: [28, 43, 91] },
+];
+
+const LIVERY_BY_ICAO = new Map(AIRLINE_LIVERIES.map((entry) => [entry.icao, entry]));
+const LIVERY_BY_IATA = new Map(AIRLINE_LIVERIES.map((entry) => [entry.iata, entry]));
+
+/**
+ * The livery for a flight, or null when the airline is unknown.
+ *
+ * The callsign's first three letters are the ICAO designator, so the answer is
+ * instant for most aircraft and needs no network. `iata` is the directory's
+ * answer, used only when the callsign's designator is not in the table (a
+ * codeshare, or an operator the table lists under another code).
+ */
+export function airlineLivery(
+  flight: string | null | undefined,
+  iata?: string | null,
+): AirlineLivery | null {
+  const callsign = (flight ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  if (/^[A-Z]{3}\d/.test(callsign)) {
+    const match = LIVERY_BY_ICAO.get(callsign.slice(0, 3));
+    if (match) return match;
+  }
+  const code = (iata ?? '').trim().toUpperCase();
+  return code ? LIVERY_BY_IATA.get(code) ?? null : null;
+}
+
+/**
+ * The colour of one part of the aeroplane under a livery, as 0…1 floats for
+ * `uniform3f`. Parts 0 and 1 are the fuselage and the wings (the main colour);
+ * parts 2 and 3 are the tailplane and the fin (the second colour).
+ */
+export function liveryTint(part: number, livery: AirlineLivery): [number, number, number] {
+  const rgb = part < 2 ? livery.primary : livery.accent;
+  return [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
 }
 
 /**

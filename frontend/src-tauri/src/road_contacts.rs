@@ -138,11 +138,26 @@ fn resolve<'a>(a: &mut Body<'a>, b: &mut Body<'a>) {
     };
     let relative = a.velocity.add(b.velocity, -1.0);
     let closing = relative.dot(n);
+    // Correct penetration independently of the impact. A car pinned against
+    // a wall cannot take its half of the displacement.
+    let clearance = |body: &Body, direction: Vec2| {
+        if body.held { return 0.0; }
+        if let Some((normal, gap)) = body.wall {
+            let inward = -direction.dot(normal);
+            if inward > 0.0 { return (gap.max(0.0) / inward).min(overlap); }
+        }
+        overlap
+    };
+    let left = clearance(a, n.scaled(-1.0));
+    let right = clearance(b, n);
+    let shift = (overlap * 0.5).max(overlap - right).min(left);
+    a.move_by(n.scaled(-shift));
+    b.move_by(n.scaled((overlap - shift).min(right)));
     if closing <= 0.0 {
         return;
     }
     let share = if a.held || b.held { 1.0 } else { 0.5 };
-    let rebound = if closing > 2.5 { 0.22 } else { 0.0 };
+    let rebound = 0.22 * ((closing - 2.5) / 6.0).clamp(0.0, 1.0);
     let friction = relative.dot(n.right()).clamp(-0.2 * closing, 0.2 * closing);
     let impulse = n
         .scaled((1.0 + rebound) * closing)
@@ -154,9 +169,18 @@ fn resolve<'a>(a: &mut Body<'a>, b: &mut Body<'a>) {
     if !b.held {
         b.velocity = b.velocity.add(impulse, 1.0);
     }
-    a.move_by(n.scaled(-overlap * share));
-    b.move_by(n.scaled(overlap * share));
+    // A hit away from the centre rotates the chassis. Keep world velocity
+    // unchanged here: the tyre model resolves the resulting slip next tick.
+    let d = delta(a.car, b.car.lat, b.car.lon);
     for body in [a, b] {
+        if !body.held && closing > 2.5 {
+            let forward = (d.dot(body.nose) * 0.5).clamp(-2.15, 2.15);
+            let side = (d.dot(body.nose.right()) * 0.5).clamp(-0.85, 0.85);
+            let lever = side * n.dot(body.nose) - forward * n.dot(body.nose.right());
+            let yaw = (lever * (closing - 2.5) * 0.22).clamp(-7.0, 7.0);
+            body.car.bearing = (body.car.bearing + yaw).rem_euclid(360.0);
+            body.nose = nose(body.car.bearing);
+        }
         body.car.impact_mps = Some(closing.max(body.car.impact_mps.unwrap_or(0.0)));
     }
 }
@@ -190,7 +214,8 @@ pub(super) fn advance(room: &mut Room, dt: f64) {
             let a = &bodies[i];
             let b = &bodies[j];
             let d = delta(a.car, b.car.lat, b.car.lon);
-            if d.dot(d) < 144.0 && !contact(a, b).is_some_and(|(_, depth)| depth > 0.95) {
+            if d.dot(d) < 144.0 && (room.race.is_some() ||
+                !contact(a, b).is_some_and(|(_, depth)| depth > 0.95)) {
                 pairs.push((i, j));
             }
         }
@@ -242,6 +267,35 @@ mod tests {
         car.bearing = bearing;
         car.speed_mph = speed;
         id
+    }
+
+    #[test]
+    fn separating_cars_clear_overlap_without_another_impact() {
+        let mut room = Room::default();
+        let a = seat(&mut room, 0.0, 0.0, 0.0);
+        let b = seat(&mut room, 4.0, 0.0, 1.0);
+        advance(&mut room, 0.05);
+        let rear = &room.players[&a].player;
+        let front = &room.players[&b].player;
+        assert!(delta(rear, front.lat, front.lon).length() >= 4.29);
+        assert!(rear.impact_mps.is_none() && front.impact_mps.is_none());
+    }
+
+    #[test]
+    fn glancing_contact_yaws_the_cars_and_dissipates_energy() {
+        let mut room = Room::default();
+        let a = seat(&mut room, 0.0, 0.0, 60.0);
+        let b = seat(&mut room, 4.6, 0.0, 20.0);
+        room.players.get_mut(&b).unwrap().player.lon = 1.0/111320.0;
+        advance(&mut room, 0.05);
+        let mut energy = 0.0;
+        for id in [a,b] {
+            let car = &room.players[&id].player;
+            assert!(car.impact_mps.unwrap() > 15.0);
+            assert!(car.lateral_mps.abs() > 0.01);
+            energy += (car.speed_mph*0.44704).powi(2)+car.lateral_mps.powi(2);
+        }
+        assert!(energy < (60.0_f64*0.44704).powi(2)+(20.0_f64*0.44704).powi(2));
     }
 
     #[test]

@@ -274,6 +274,7 @@ import {
   trafficCars,
   trafficCondition,
   trafficHitAt,
+  TRAFFIC_HIT,
   roadCondition,
   weatherLine,
   weatherOverlay,
@@ -535,6 +536,15 @@ const PAINT_DECAL_SOURCE = 'drive-paint-decals';
 const PAINT_DECAL_LAYER = 'drive-paint-decals-layer';
 /** How long a splash stays: long enough to read as a street people paint on. */
 const PAINT_DECAL_MS = 90_000;
+/**
+ * Paint on the road's own traffic cars — the page's scenery, not a room row.
+ *
+ * A ball breaks on one below this height and the page marks the car itself,
+ * for the room's own splat lifetime (the traffic would look painted for a
+ * moment and then clean). Nothing is scored: the fleet is private scenery.
+ */
+const TRAFFIC_PAINT_ALT_M = 2.6;
+const TRAFFIC_SPLAT_MS = 2_500;
 /** A cap, because a long room would otherwise grow a carpet of dots. */
 const PAINT_DECAL_MAX = 120;
 /**
@@ -920,6 +930,8 @@ interface TrafficPlacement {
   tone: TrafficTone;
   /** A cruiser wears its own livery and a roof bar instead of a paint. */
   police?: boolean;
+  /** Stable name for a placement, so paint on it can follow that car. */
+  id?: string;
 }
 
 /** One mesh in GL, uploaded once. */
@@ -1092,9 +1104,9 @@ interface Vehicle3dState {
   /** 1 draws uColor * aColor (a car), 0 draws uColor alone. */
   uVertexColor: WebGLUniformLocation | null;
   /** The room's players, as of the last paint — a custom layer reads no GeoJSON. */
-  players: readonly MultiplayerPlayer[];
+  players: MultiplayerPlayer[];
   /** The fliers, drawn as planes beside the cars rather than on the road. */
-  planes: readonly MultiplayerPlayer[];
+  planes: MultiplayerPlayer[];
   /** The aeroplane: the world page's mesh, flown at its own span and height. */
   planePositions: WebGLBuffer;
   planeNormals: WebGLBuffer;
@@ -1567,6 +1579,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   private routeOfferedForRound = 0;
 
   @ViewChild('stage') private stage?: ElementRef<HTMLElement>;
+  @ViewChild('rush') private rush?: ElementRef<HTMLCanvasElement>;
   @ViewChild('cityMap') private cityMapHost?: ElementRef<HTMLElement>;
 
   /**
@@ -1688,7 +1701,9 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   readonly rushLevel = computed(() => {
     const speed = Math.min(1, Math.max(0, (Math.abs(this.speed()) - 40) / 70));
     const slide = Math.min(1, Math.max(0, (Math.abs(this.slipDeg()) - 6) / 22));
-    return Math.round((speed * 0.55 + slide * 0.45) * 100) / 100;
+    // Keep a faint edge tint even at rest. Zero opacity lets Chromium
+    // discard the composited texture until the first acceleration.
+    return Math.max(.015, Math.round((speed * .55 + slide * .45) * 100) / 100);
   });
   private stunt: StuntChainState = { ...STUNT_CHAIN_START, best: readStuntBest() };
   /** Traffic cells already counted as a pass, by cell key (see `nearMissAt`). */
@@ -1744,6 +1759,17 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   readonly cityReady = signal(false);
   readonly cityError = signal<string | null>(null);
   readonly collision = signal<'building' | 'traffic' | null>(null);
+  private lastTrafficContact = -Infinity;
+  /** Impact speed of the last crash, shown on the collision chip. */
+  readonly impactMph = signal(0);
+  /** True for a moment after a crash, to flash the stage edge. */
+  readonly impactFlash = signal(false);
+  private impactTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Short-lived solo input feedback (paintball fired, hop, hop needs speed). */
+  readonly actionNote = signal<string | null>(null);
+  private actionNoteTimer: ReturnType<typeof setTimeout> | null = null;
+  /** True when the player hid the secondary environmental HUD chips. */
+  readonly hudCompact = signal(false);
   /** The last time the page itself called out a car ahead on the road. */
   private lastTrafficWarningAt = 0;
   /**
@@ -1804,8 +1830,9 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    */
   private readonly reverseControl = computed(() => (this.controllerName() ? 'LT' : 'S'));
   readonly collisionText = computed(() => {
+    const impact = this.impactMph() > 0 ? ` · ${this.impactMph()} mph impact` : '';
     if (this.collision() === 'traffic') {
-      return 'Collision — traffic';
+      return `Collision — traffic${impact}`;
     }
     if (this.collision() !== 'building') {
       return null;
@@ -1815,9 +1842,9 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // answering (`WALL_TURN_DEG_PER_SEC`). Selling reverse to a driver who
     // cannot use it is the advice that made a stopped car look broken.
     if (this.multiplayer.status() !== 'off') {
-      return 'Collision — building · steer out';
+      return `Collision — building${impact} · steer out`;
     }
-    return `Collision — building · hold ${this.reverseControl()} to reverse`;
+    return `Collision — building${impact} · hold ${this.reverseControl()} to reverse`;
   });
   /**
    * The controls line, in whichever hands are on the controls.
@@ -2442,6 +2469,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    * answer to "which gate is next?".
    */
   readonly checkpointGuide = computed(() => {
+    if (this.match()?.race && this.match()?.state === 'ended') return null;
     if (!this.multiplayer.online() || this.pilotActive()) {
       return null;
     }
@@ -2471,7 +2499,13 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       guide.metres < 1_000
         ? `${Math.round(guide.metres)} m`
         : `${(guide.metres / 1_609.344).toFixed(1)} mi`;
-    return `⛳ Gate ${guide.gate}/${guide.gates} · ${range} · lap ${guide.lap}`;
+    const gate = `⛳ Gate ${guide.gate}/${guide.gates} · ${range}`;
+    if (this.raceLive()) {
+      return guide.gate === guide.gates
+        ? `${guide.lap + 1 >= RACE_LAPS ? '🏁 Finish' : 'Lap line'} · ${range}`
+        : gate;
+    }
+    return `${gate} · lap ${guide.lap}`;
   });
   /**
    * True while the room is running a competitive lap race.
@@ -2481,6 +2515,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    * free-for-all street.
    */
   readonly raceLive = computed(() => this.match()?.race === true);
+  readonly gridSeconds = computed(() => Math.ceil((this.match()?.countdownMs ?? 0) / 1000));
   /**
    * What the map really paints for the race, read back off the style.
    *
@@ -2615,10 +2650,11 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    */
   readonly standings = computed(() =>
     matchStandings(
-      this.roomPlayers(),
+      this.scoreboardRows(),
       this.multiplayer.playerId(),
       this.multiplayer.hostId(),
       this.match()?.mapFix?.id ?? null,
+      this.raceLive() ? 'race' : 'points',
     ),
   );
   /**
@@ -3255,6 +3291,15 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     ),
   );
   readonly speedText = computed(() => speedLine(this.speed()));
+  /** Whole mph above the posted limit (0 when at or under it). */
+  readonly overLimitMph = computed(() => {
+    if (this.pilotActive()) {
+      return 0;
+    }
+    return Math.max(0, Math.round(this.speed() - this.policeLimit()));
+  });
+  /** True once the car is past the limit's tolerance, before any chase starts. */
+  readonly overLimit = computed(() => this.overLimitMph() > POLICE.toleranceMph);
   readonly steeringDegrees = computed(() => this.steerLock() * 420);
   readonly canRoam = computed(
     () => this.lat() !== null && this.lon() !== null && !this.roamBusy(),
@@ -3549,6 +3594,21 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   >();
   /** The props a paintball has already knocked down (the id is the identity). */
   private readonly fallenProps = new Set<string>();
+  /**
+   * Paint that landed on a road traffic car: the fleet is the page's scenery
+   * (the room has none), so the page owns both the hit and the mark.
+   */
+  private trafficSplats: {
+    id: number;
+    shooter: string;
+    target: string;
+    lat: number;
+    lon: number;
+    atMs: number;
+  }[] = [];
+  /** Balls the page has splatted on traffic, hidden while the room flies them on. */
+  private readonly spentShots = new Set<number>();
+  private nextTrafficSplat = 0;
   private alive = true;
 
   constructor() {
@@ -3762,11 +3822,46 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     });
   }
 
+  /** Bake both streak bands and their mask before the first acceleration.
+   * Keep the bitmap bounded on high-DPI screens. Only opacity changes in play. */
+  private prepareRush(): void {
+    const canvas = this.rush?.nativeElement;
+    if (!canvas || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    const width = canvas.width = 960;
+    const height = canvas.height = 600;
+    for (const [spacing, slope, thickness, alpha] of [[22, -.105, 2, .16], [30, .105, 1, .1]]) {
+      ctx.strokeStyle = `rgba(226,240,255,${alpha})`;
+      ctx.lineWidth = thickness;
+      ctx.beginPath();
+      for (let x = -height; x < width + height; x += spacing) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + slope * height, height);
+      }
+      ctx.stroke();
+    }
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(width / 2, height / 2);
+    const vignette = ctx.createRadialGradient(0, 0, .45, 0, 0, 1);
+    vignette.addColorStop(0, 'rgba(2,6,12,0)');
+    vignette.addColorStop(1, 'rgba(2,6,12,.55)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.globalCompositeOperation = 'destination-in';
+    const mask = ctx.createRadialGradient(0, 0, .3, 0, 0, .85);
+    mask.addColorStop(0, 'transparent');
+    mask.addColorStop(1, 'black');
+    ctx.fillStyle = mask;
+    ctx.fillRect(-1, -1, 2, 2);
+  }
+
   ngAfterViewInit(): void {
     setTimeout(() => {
       if (!this.alive) {
         return;
       }
+      this.prepareRush();
       this.ensureCity();
       this.observeStage();
       this.resize();
@@ -4537,6 +4632,46 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
+   * Whether the room car is on, or about to reach, a car the page drew on the
+   * road (the traffic, or one of the room's cruisers).
+   *
+   * The fleet is the page's own scenery — the room has no traffic — so the
+   * contact is found here, like the buildings in `roomWallAhead`, and travels
+   * as the room's wall veto: a held car is at 0 mph, can steer out, and the
+   * traffic moves on.
+   */
+  private roomTrafficAhead(now: number): boolean {
+    if (this.roomFlying()) {
+      return false;
+    }
+    const latest = this.selfTrack.latest();
+    const cars = this.vehicle3d?.traffic;
+    if (!latest || !cars?.length) {
+      return false;
+    }
+    const forward = latest.speedMph * DRIVE.mphToMetresPerSec;
+    const lateral = latest.lateralMps ?? 0;
+    const heading =
+      latest.bearing +
+      (forward === 0 && lateral === 0 && this.brake()
+        ? 180
+        : (Math.atan2(lateral, forward) * 180) / Math.PI);
+    const mps = Math.hypot(forward, lateral);
+    const lead = Math.min(0.4, Math.max(0, now - latest.atMs) / 1000 + 0.15);
+    const aheadM = Math.max(0.15, mps * lead);
+    for (let step = 0; step <= 4; step += 1) {
+      const at =
+        step === 0
+          ? latest
+          : offsetPoint(latest.lat, latest.lon, (aheadM * step) / 4, heading);
+      if (this.trafficBlockedAt(at, latest.bearing)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Whether the next step lands on a car the model layer is really drawing.
    *
    * A CPU rasteriser draws no cars (`tickTraffic` returns before placing them),
@@ -4595,11 +4730,32 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    * the same size.
    */
   private crashSound(kind: 'building' | 'traffic', speedMph: number): void {
+    // The visual impact feedback does not depend on sound being on.
+    this.impactMph.set(Math.max(0, Math.round(Math.abs(speedMph))));
+    this.impactFlash.set(true);
+    if (this.impactTimer) {
+      clearTimeout(this.impactTimer);
+    }
+    this.impactTimer = setTimeout(() => this.impactFlash.set(false), 320);
     if (!this.soundOn()) {
       return;
     }
     this.engineSound.enable();
     this.engineSound.crash(kind, Math.abs(speedMph));
+  }
+
+  /** Show a short action word on the HUD, then clear it. */
+  private showActionNote(line: string, ms = 900): void {
+    this.actionNote.set(line);
+    if (this.actionNoteTimer) {
+      clearTimeout(this.actionNoteTimer);
+    }
+    this.actionNoteTimer = setTimeout(() => this.actionNote.set(null), ms);
+  }
+
+  /** Show or hide the secondary traffic, weather and alert chips. */
+  toggleHudInfo(): void {
+    this.hudCompact.update((compact) => !compact);
   }
 
   /** The chip: on starts the engine now, off silences it where it stands. */
@@ -5738,6 +5894,9 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       return;
     }
     const dt = Math.min(Math.max((now - this.last) / 1000, 0), DRIVE.maxFrameSec);
+    if (this.cityMap && this.cityReady()) {
+      this.tuneWorldResolution(this.cityMap, now - this.last);
+    }
     this.last = now;
     this.updateShipPlaque();
     const input = this.readGamepad(dt);
@@ -5846,6 +6005,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       }
       this.lastFire = firing;
       const wall = this.roomWallAhead(now);
+      // The room has no road traffic (the page's fleet is scenery on its own
+      // clock), so contact with it is found here and sent as the wall veto the
+      // room already knows: the car stops against it and drives on when clear.
+      const traffic = !wall && this.roomTrafficAhead(now);
       // The same request the room is told — its wheel winds on from it, so the
       // slip the page shows has to be built from the same input.
       const roomSteer = input.steering || this.steerDirection() || this.touchSteer();
@@ -5859,7 +6022,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         fire: firing,
         rise: flightRise > 0.05,
         lower: flightLower > 0.05,
-        wall: !!wall,
+        wall: !!wall || traffic,
         wallContact: typeof wall === 'object' ? wall : undefined,
         // A FLIER's gun is fixed forward: it is an attack helicopter, not a
         // car with a roof turret, so the barrel aims down the nose and the
@@ -5896,17 +6059,31 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       }
       const impact = this.multiplayer.self()?.impactMps ?? 0;
       if (impact >= WALL.scrapeMps) {
+        // A bumper rub can alternate contact and separation on successive
+        // room ticks. Keep it one warning until the cars have cleared.
+        this.lastTrafficContact = now;
         if (this.collision() !== 'traffic') {
           this.battle.reportCollision('traffic');
           this.crashSound('traffic', impact / DRIVE.mphToMetresPerSec);
+        } else if (impact >= 4 && impact / DRIVE.mphToMetresPerSec > this.impactMph() + 5) {
+          this.crashSound('traffic', impact / DRIVE.mphToMetresPerSec);
+        }
+        this.collision.set('traffic');
+      } else if (traffic) {
+        this.lastTrafficContact = now;
+        if (this.collision() !== 'traffic') {
+          this.battle.reportCollision('traffic');
+          this.crashSound('traffic', this.speed());
         }
         this.collision.set('traffic');
       } else if (wall) {
         if (this.collision() !== 'building') {
           this.battle.reportCollision('building', this.reverseControl());
+          this.impactMph.set(0);
         }
         this.collision.set('building');
-      } else if (this.collision() === 'building' || this.collision() === 'traffic') {
+      } else if (this.collision() === 'building' ||
+        (this.collision() === 'traffic' && now - this.lastTrafficContact >= 250)) {
         this.collision.set(null);
       }
       this.stepPropPhysics(dt);
@@ -5917,6 +6094,17 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       return;
     }
     const previousMetres = this.travelled();
+    // Solo car: the roof turret has no room to fire into, so answer Space with
+    // the trigger sound and a short note instead of a silent press.
+    const soloFiring = this.fire() || this.clickFire || input.fire;
+    if (soloFiring && !this.lastFire) {
+      if (this.soundOn()) {
+        this.engineSound.enable();
+        this.engineSound.shot();
+      }
+      this.showActionNote('Paintball fired');
+    }
+    this.lastFire = soloFiring;
     const direction = input.steering || this.steerDirection() || this.touchSteer();
     this.steering.set(direction);
     // The car's own frame (see `stepVehicle`): the wheel winds on, the nose
@@ -5947,8 +6135,13 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.lateralMps = frame.lateralMps;
     // The kicker: a press at speed, then the arc. A room's hop belongs to the
     // room (it is where the hits are decided), so this is the solo car's own.
-    if (jumping && !airborne && Math.abs(frame.speedMph) >= JUMP.minMph) {
-      this.hopMps = JUMP.launchMps;
+    if (jumping && !airborne) {
+      if (Math.abs(frame.speedMph) >= JUMP.minMph) {
+        this.hopMps = JUMP.launchMps;
+        this.showActionNote('Hop!');
+      } else {
+        this.showActionNote(`Hop needs ${JUMP.minMph} mph`);
+      }
     }
     const hop = stepHop(this.hopAltitude(), this.hopMps, dt);
     this.hopAltitude.set(hop.altitudeM);
@@ -6060,6 +6253,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         if (response.impactMps >= WALL.scrapeMps) {
           this.battle.reportCollision('building', this.reverseControl());
           this.crashSound('building', response.impactMps / DRIVE.mphToMetresPerSec);
+        } else {
+          this.impactMph.set(0);
         }
       }
       this.collision.set('building');
@@ -6606,6 +6801,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // force that could not touch the score.
     if (this.multiplayer.playerId()) {
       return this.multiplayer.police().map((unit) => ({
+        id: `cruiser-${unit.id}`,
         lat: unit.lat,
         lon: unit.lon,
         headingDeg: unit.bearing,
@@ -6880,7 +7076,13 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   /** The rounds to draw: the room's in a room, the patrol's in solo. */
   private visibleShots(): readonly MultiplayerShot[] {
     if (this.multiplayer.online()) {
-      return this.multiplayer.shots();
+      const shots = this.multiplayer.shots();
+      if (!this.spentShots.size) {
+        return shots;
+      }
+      // A ball that broke on the page's own traffic is gone on screen even
+      // though the room (which has no traffic) still flies it.
+      return shots.filter((shot) => !this.spentShots.has(shot.id));
     }
     const now = performance.now();
     const shots: MultiplayerShot[] = this.soloPoliceShots.map((shot) => {
@@ -7056,7 +7258,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       elapsedSec: performance.now() / 1000,
     });
     const placements: TrafficPlacement[] = [];
-    for (const car of cars) {
+    for (const [index, car] of cars.entries()) {
       const point = routePoint(
         this.sequence(),
         route,
@@ -7067,6 +7269,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         continue;
       }
       placements.push({
+        id: `traffic-${index}`,
         lat: point.lat,
         lon: point.lon,
         // The oncoming lane faces the other way: a car driving at the camera
@@ -7875,11 +8078,18 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         // Keep the map's general-purpose labels for the overview only.
         transformStyle: (_previous, style) => ({
           ...style,
+          // The worker parses overscaled street tiles at a lower zoom than
+          // the camera. Isolate overview labels so hidden glyph atlases and
+          // line placements aren't built for every block at hood height.
+          sources: style.sources['openmaptiles']
+            ? { ...style.sources, 'drive-overview': { ...style.sources['openmaptiles'] } }
+            : style.sources,
           layers: style.layers.filter(layer => {
             if (layer.type === 'symbol') return /^(place_|road_label|water_name)/.test(layer.id);
             return !/(_casing|_hatching|_outline)$|^boundary_/.test(layer.id);
           }).map(layer => layer.type === 'symbol'
-            ? { ...layer, maxzoom: Math.min(layer.maxzoom ?? 24, 19) }
+            ? { ...layer, maxzoom: Math.min(layer.maxzoom ?? 24, 19),
+                source: layer.source === 'openmaptiles' ? 'drive-overview' : layer.source }
             : layer),
         }),
         center: [lon, lat],
@@ -7890,7 +8100,11 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         // At maxZoom 22 the default splits z14 vectors into z18 subtiles.
         // Stop at z16 to retain block-level culling with fewer tile swaps.
         zoomLevelsToOverscale: 6,
-        maxTileCacheZoomLevels: 10,
+        // Bound off-screen tiles per source. Visible skyline coverage is
+        // independent of the eviction budget for blocks behind the car.
+        maxTileCacheZoomLevels: 6,
+        // Large displays otherwise retain hundreds of off-screen tiles per source.
+        maxTileCacheSize: 54,
         pixelRatio: Math.min(window.devicePixelRatio, 1.5),
         // A free look tips further than either driving view needs to.
         maxPitch: Math.max(CITY.maxPitch, CITY_HOOD.pitch, LOOK.maxPitch),
@@ -7898,10 +8112,17 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         attributionControl: { compact: true },
       });
       this.cityMap = map;
+      let shadersPrepared = false;
       map.on('sourcedata', (event) => {
+        if (!shadersPrepared && event.sourceId === 'openmaptiles' && event.tile &&
+            Math.abs(this.speed()) < 1) {
+          shadersPrepared = this.prepareStreetShaders(map, event.tile);
+        }
+        // Static building shells benefit from vertex reuse. The shadow overlays
+        // consist of separate quads and are replaced several times per lap.
         if (event.tile && event.tile.tileID.canonical.z >= 14 &&
             (event.sourceId === SKYLINE_SOURCE || event.sourceId === CIVIC_SOURCE ||
-            event.sourceId === ROOF_DETAILS || event.sourceId === OVERTURE_SOURCE_ID)) {
+             event.sourceId === OVERTURE_SOURCE_ID)) {
           this.meshOptimizer.buildings(event.tile);
         }
         if (event.sourceDataType === 'idle' || !this.collisionSources.has(event.sourceId)) return;
@@ -8327,6 +8548,43 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     }
     const data = this.civicData ?? civicBuildingCollection(this.pois());
     this.civicKinds.set(civicKindTally(data, drawn));
+  }
+
+  /** MapLibre defers symbol programs until an icon passes collision placement.
+   * Compile the flat-street variant during loading using the real tile layout.
+   * Older renderers can still compile it normally on the first visible sign. */
+  private prepareStreetShaders(map: maplibregl.Map, tile: maplibregl.Tile): boolean {
+    const layer = map.getLayer(STREET_SIGN_LAYER);
+    const projection = map.style.projection;
+    const cache = map.painter?.programCache;
+    if (!layer || !projection || !cache?.getProgram) return false;
+    type Variant = Parameters<typeof cache.getProgram>[0];
+    type Configs = {get(id: string): Variant['programConfiguration']};
+    try {
+      const bucket = tile.getBucket(layer) as unknown as {icon?: {programConfigurations?: Configs}} | undefined;
+      const configs = bucket?.icon?.programConfigurations;
+      const icon = configs?.get(STREET_SIGN_LAYER);
+      if (!configs || !icon) return false;
+      const options = {
+        defines: [],
+        projectionShaderVariant: {name: projection.shaderVariantName, define: projection.shaderDefine,
+          prelude: projection.shaderPreludeCode},
+        useTerrain: false, showOverdrawInspector: false,
+      };
+      cache.getProgram({...options, name: 'symbolIcon', programConfiguration: icon});
+      // Halos and paint splashes share the same data-driven circle shader.
+      // Use the renderer's own configuration builder, without drawing a
+      // dummy feature or altering the source's collision geometry.
+      const halo = map.getLayer(POI_HALO_LAYER);
+      if (halo) {
+        const ConfigSet = configs.constructor as new (layers: typeof halo[], zoom: number) => Configs;
+        const circle = new ConfigSet([halo], Math.floor(map.getZoom())).get(POI_HALO_LAYER);
+        if (circle) cache.getProgram({...options, name: 'circle', programConfiguration: circle});
+      }
+    } catch {
+      // Program cache internals can change. Let normal drawing compile on demand.
+    }
+    return true;
   }
 
   /** The id of the layer right above `id`, or nothing when it is on top. */
@@ -9207,6 +9465,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (this.softwareWebgl === true || !map.getLayer('water')) {
       return;
     }
+    let checkAt = 0;
+    let visible = false;
     this.waterTimer = setInterval(() => {
       // The renderer is probed by the car layer, which may run after this one.
       if (this.softwareWebgl === true) {
@@ -9217,8 +9477,16 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       if (!target || (typeof document !== 'undefined' && document.hidden)) {
         return;
       }
-      // Avoid rebuilding the basemap's pattern atlas during a highway run.
-      if (Math.abs(this.speed()) > 55) return;
+      // Pattern changes rebuild vector tile atlases even on dry streets.
+      // Check the actual view infrequently, including on parked clients.
+      if (Math.abs(this.speed()) > 55 || !target.isStyleLoaded()) return;
+      const now = performance.now();
+      if (now >= checkAt) {
+        checkAt = now + 1500;
+        const layers = ['water', 'waterway_river', 'waterway_other'].filter(id => target.getLayer(id));
+        visible = layers.length > 0 && target.queryRenderedFeatures({ layers }).length > 0;
+      }
+      if (!visible) return;
       this.waterPhase = (this.waterPhase + 1) % GROUND_TEXTURE.water.length;
       const id = GROUND_TEXTURE.water[this.waterPhase] ?? GROUND_TEXTURE.water[0];
       try {
@@ -9558,17 +9826,18 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
           ['has', 'name'],
         ],
         layout: {
-          'symbol-placement': 'line',
-          'symbol-spacing': 260,
+          // Keep a rigid, readable plaque instead of bending each glyph
+          // along the road and testing a collision circle for each one.
+          'symbol-placement': 'line-center',
           'icon-image': STREET_SIGN_IMAGE_ID,
           'icon-size': 0.85,
-          'icon-rotation-alignment': 'map',
+          'icon-rotation-alignment': 'viewport',
           'icon-allow-overlap': false,
           'text-field': ['coalesce', ['get', 'name_en'], ['get', 'name']],
           'text-font': ['Noto Sans Bold'],
           'text-size': 10,
           'text-max-width': 14,
-          'text-rotation-alignment': 'map',
+          'text-rotation-alignment': 'viewport',
           'text-letter-spacing': 0.03,
           'text-allow-overlap': false,
         },
@@ -9730,7 +9999,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       this.spoutWater(hit);
     }
     this.showNotice(knockLine(hit.kind));
-    this.refreshStreetDetails();
+    this.refreshStreetProps();
     this.paintCity(true);
   }
 
@@ -9758,7 +10027,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         tiltDeg: flight.tiltDeg,
       });
     }
-    this.refreshStreetDetails();
+    this.refreshStreetProps();
   }
 
   /** A new street (or a drive that ended): every thrown prop goes with it. */
@@ -9995,7 +10264,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.plumes.length = 0;
   }
 
-  private refreshStreetDetails(): void {
+  // A moving prop changes only the furniture source and hydrant instances.
+  private refreshStreetProps(): number {
     const source = this.cityMap?.getSource(STREET_FURNITURE_SOURCE) as
       | maplibregl.GeoJSONSource
       | undefined;
@@ -10017,6 +10287,11 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // A hydrant that was knocked over changes what the 3D layer draws (its mesh
     // goes, its sprite comes back), and a custom layer repaints only when told.
     this.cityMap?.triggerRepaint();
+    return furniture.features.length;
+  }
+
+  private refreshStreetDetails(): void {
+    const furnitureCount = this.refreshStreetProps();
     const places = this.cityMap?.getSource(POI_SOURCE) as maplibregl.GeoJSONSource | undefined;
     const badges = poiCollection(this.pois(), this.poiLogos);
     places?.setData(badges);
@@ -10041,7 +10316,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     const map = this.cityMap;
     if (map && this.cityReady()) {
       const counts = new Map<string, number>([
-        [STREET_FURNITURE_SOURCE, furniture.features.length],
+        [STREET_FURNITURE_SOURCE, furnitureCount],
         [POI_SOURCE, badges.features.length],
         [STREET_TREE_SOURCE, canopy.features.length],
         [GREEN_SOURCE, parks.features.length],
@@ -10162,6 +10437,34 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
             this.dropArenaProp(prop.id);
           }
         }
+        // The road's traffic is the page's scenery, so a ball that reaches one
+        // splats here instead of flying on through it: the ball is hidden and
+        // the mark rides the car it hit (see `visibleSplats`).
+        const traffic = this.vehicle3d?.traffic;
+        if (
+          traffic?.length &&
+          !this.spentShots.has(shot.id) &&
+          shot.altitude <= TRAFFIC_PAINT_ALT_M
+        ) {
+          const hit = traffic.find(
+            (car) =>
+              !car.police &&
+              !!car.id &&
+              ballPassesProp(previous, shot, car, TRAFFIC_HIT.radiusM),
+          );
+          if (hit?.id) {
+            this.spentShots.add(shot.id);
+            this.nextTrafficSplat += 1;
+            this.trafficSplats.push({
+              id: -this.nextTrafficSplat,
+              shooter: shot.shooter,
+              target: hit.id,
+              lat: hit.lat,
+              lon: hit.lon,
+              atMs: Date.now(),
+            });
+          }
+        }
       }
       this.rememberShotPath(shot.id, shot.lat, shot.lon, shot.altitude);
       this.shotTrail.set(shot.id, {
@@ -10176,6 +10479,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       }
       this.shotTrail.delete(id);
       this.shotPath.delete(id);
+      this.spentShots.delete(id);
       // A splat within a car's width of the last fix is that ball's landing on
       // a car, which the room already draws; anything else fell on the street.
       // EITHER WAY the landing leaves paint on the road: the room clears a
@@ -10667,20 +10971,22 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   private cruiseRecoveryMs = 0;
   private reducedWorldResolution = false;
 
-  /** Reduce only the WebGL buffer after sustained slow highway frames.
-   * Separate entry and recovery thresholds keep canvas resizes off the
-   * critical path during brief braking or individual tile uploads. */
+  /** Count sustained pressure during acceleration too. Use the animation
+   * clock rather than callback arrival jitter to identify missed frames.
+   * Cap each contribution so a lone upload cannot resize the canvas. */
   private tuneWorldResolution(map: maplibregl.Map, elapsed: number): void {
     if (elapsed <= 0 || elapsed > 250) return;
     const speed = Math.abs(this.speed());
     if (!this.reducedWorldResolution) {
-      this.slowDriveMs = speed >= 55
-        ? Math.max(0, this.slowDriveMs + (elapsed > 21 ? elapsed : -.35 * elapsed))
+      // A stationary multiplayer view still draws the entire moving room.
+      this.slowDriveMs = speed >= 12 || this.multiplayer.online()
+        ? Math.max(0, this.slowDriveMs + (elapsed > 21 ? Math.min(elapsed, 40) : -.5 * elapsed))
         : 0;
-      if (this.slowDriveMs < 550) return;
+      if (this.slowDriveMs < 420) return;
     } else {
-      this.cruiseRecoveryMs = speed < 35 || elapsed < 21 ? this.cruiseRecoveryMs + elapsed : 0;
-      if (this.cruiseRecoveryMs < 2400) return;
+      this.cruiseRecoveryMs = elapsed < 21
+        ? this.cruiseRecoveryMs + elapsed : 0;
+      if (this.cruiseRecoveryMs < 8000) return;
     }
     this.reducedWorldResolution = !this.reducedWorldResolution;
     this.slowDriveMs = this.cruiseRecoveryMs = 0;
@@ -10699,7 +11005,6 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (!force && now - this.lastCityPaint < CITY_PAINT_MIN_MS) {
       return;
     }
-    if (!force) this.tuneWorldResolution(map, now - this.lastCityPaint);
     this.lastCityPaint = now;
     // The road's traffic is on its own clock, and this is the frame that draws
     // it: refreshing here is what keeps a car from stepping while the page is
@@ -11057,9 +11362,11 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         }
         for (const [tileId, batch] of fresh) {
           this.skylineFootprints.set(tileId, batch);
-          if (this.skylineFootprints.size > 32) {
+          const limit = this.reducedWorldResolution ? 12 : 32;
+          while (this.skylineFootprints.size > limit) {
             const oldest = this.skylineFootprints.keys().next();
-            if (!oldest.done) this.skylineFootprints.delete(oldest.value);
+            if (oldest.done) break;
+            this.skylineFootprints.delete(oldest.value);
           }
         }
         byFilter.set(key, footprints);
@@ -11098,6 +11405,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   private newBuildingTiles = false;
   private lightingFrame = 0;
   private pendingLighting?: () => void;
+  private lightingUrl?: string;
   private vehicleShade?: ReturnType<typeof buildingLighting>['vehicleShade'];
   private shadedCars = 0;
 
@@ -11131,7 +11439,25 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       mask.closePath();
       yield;
     }
-    return {mask, lighting};
+    // MapLibre clones the entire object graph synchronously on setData.
+    // Encode dense districts in the existing frame budget so its worker
+    // can fetch and parse a single blob instead.
+    const features = lighting.data.features;
+    let blob: Blob | undefined;
+    if (features.length >= 256) {
+      const chunks = ['{"type":"FeatureCollection","features":['];
+      for (let i = 0; i < features.length; i += 64) {
+        if (i) chunks.push(',');
+        chunks.push(JSON.stringify(features.slice(i, i + 64)).slice(1, -1));
+        yield;
+      }
+      chunks.push(']}');
+      blob = new Blob(chunks, { type: 'application/json' });
+      // The blob owns the worker payload now. The shade sampler only needs
+      // the shadow bins, so let the polygon arrays go before the upload.
+      features.length = 0;
+    }
+    return {mask, lighting, blob};
   }
 
   private updateBuildingDetails(
@@ -11158,7 +11484,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         return;
       }
       if (this.timeOfDay() !== hour) return finish();
-      const {mask, lighting} = step.value;
+      const {mask, lighting, blob} = step.value;
       // Keep the canvas upload and GeoJSON worker transfer on separate frames.
       this.lightingFrame = requestAnimationFrame(() => {
         if (this.cityMap !== map) return;
@@ -11166,7 +11492,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         this.drawBuildingShadows(map, mask, bounds);
         this.lightingFrame = requestAnimationFrame(() => {
           if (this.cityMap !== map) return;
-          if (this.timeOfDay() === hour) this.installLighting(map, lighting);
+          if (this.timeOfDay() === hour) this.installLighting(map, lighting, blob);
           finish();
         });
       });
@@ -11175,17 +11501,27 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     else this.lightingFrame = requestAnimationFrame(advance);
   }
 
-  private installLighting(map: maplibregl.Map, {data,vehicleShade}: ReturnType<typeof buildingLighting>): void {
+  private installLighting(
+    map: maplibregl.Map, lighting: ReturnType<typeof buildingLighting>, blob?: Blob,
+  ): void {
     const source = map.getSource(ROOF_DETAILS) as maplibregl.GeoJSONSource | undefined;
-    this.vehicleShade = vehicleShade;
+    this.vehicleShade = lighting.vehicleShade;
+    const previous = this.lightingUrl;
+    this.lightingUrl = blob ? URL.createObjectURL(blob) : undefined;
+    const data = this.lightingUrl ?? lighting.data;
     if (source) {
-      source.setData(data);
+      const update = source.setData(data);
+      if (previous) {
+        const release = () => URL.revokeObjectURL(previous);
+        void update.then(release, release);
+      }
       const opacity = this.shadowOpacity();
       if (map.getPaintProperty(WALL_SHADE, 'fill-extrusion-opacity') !== opacity) {
         map.setPaintProperty(WALL_SHADE, 'fill-extrusion-opacity', opacity);
       }
       return;
     }
+    if (previous) URL.revokeObjectURL(previous);
     // A zoom-17 tile spans several blocks at street level. Keep its mesh
     // resident across zoom changes instead of rebuilding every few car lengths.
     map.addSource(ROOF_DETAILS, { type: 'geojson', data, maxzoom: 17, tolerance: 0 });
@@ -11215,13 +11551,16 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   ): void {
     const source = map.getSource(CAST_SHADOWS) as maplibregl.CanvasSource | undefined;
     const canvas = source?.getCanvas() ?? document.createElement('canvas');
-    const size = SHADOW_MASK_SIZE;
-    if (!source) canvas.width = canvas.height = size;
+    // Halve each axis under sustained pressure, keeping the same world bounds.
+    const size = this.reducedWorldResolution ? SHADOW_MASK_SIZE / 2 : SHADOW_MASK_SIZE;
+    if (canvas.width !== size || canvas.height !== size) canvas.width = canvas.height = size;
     // A CPU mask avoids waiting for the busy WebGL queue when the canvas
     // source takes its snapshot. The upload happens only on district changes.
     const ctx = canvas.getContext('2d', {willReadFrequently: true});
     if (!ctx) return;
-    ctx.clearRect(0, 0, size, size);
+    const scale = size / SHADOW_MASK_SIZE;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, SHADOW_MASK_SIZE, SHADOW_MASK_SIZE);
     ctx.fillStyle = '#0a1426';
     ctx.fill(mask);
     const coordinates: Parameters<maplibregl.CanvasSource['setCoordinates']>[0] = [
@@ -11751,6 +12090,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   }
 
   private lastLabelUpload = -Infinity;
+  private lastLabelData = '';
   private paintMultiplayer(): void {
     const map = this.cityMap;
     if (!map || !this.cityReady()) {
@@ -11773,15 +12113,39 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (source) {
       this.setVehiclePlayers(players, selfId);
       this.setVehicleTraffic(traffic);
-      this.setVehiclePaint(this.visibleShots(), this.multiplayer.splats());
+      this.setVehiclePaint(this.visibleShots(), this.visibleSplats());
       map.triggerRepaint();
       // The model pass reads live poses. Only the name tags need GeoJSON.
-      if (this.vehicle3d && now - this.lastLabelUpload < 80) return;
+      if (this.vehicle3d && now - this.lastLabelUpload < (this.reducedWorldResolution ? 125 : 80)) return;
     }
     this.lastLabelUpload = now;
+    // Dots need all players. With models, keep only tags that can enter
+    // the frame before the next upload, with room for a long name.
+    const seat = this.vehicle3d && !this.inspectView && !this.pilotActive() && this.viewAltitude() < 3
+      ? this.cityPoint() : null;
+    const yaw = map.getBearing() * Math.PI / 180;
+    const labels = this.vehicle3d ? players.filter(player => {
+      if (seat) {
+        // Perspective projection can mirror a point behind the eye onto
+        // the windshield. Cull in the camera's actual compass direction.
+        const east = (player.lon - seat.lon) * Math.cos(seat.lat * Math.PI / 180);
+        const north = player.lat - seat.lat;
+        if (player.id === selfId || east * Math.sin(yaw) + north * Math.cos(yaw) < -2 / 111320) {
+          return false;
+        }
+      }
+      const { x, y } = map.project([player.lon, player.lat]);
+      const canvas = map.getCanvas();
+      const ratio = map.getPixelRatio();
+      return x >= -160 && y >= -100 && x <= canvas.width / ratio + 160 && y <= canvas.height / ratio + 100;
+    }) : players;
+    const key = this.vehicle3d ? JSON.stringify([selfId, labels.map(p =>
+      [p.id, p.name, p.health, p.mode, p.altitude, p.lon, p.lat])]) : '';
+    if (source && key && key === this.lastLabelData) return;
+    this.lastLabelData = key;
     const data: FeatureCollection<Point> = {
       type: 'FeatureCollection',
-      features: players.map((player) => ({
+      features: labels.map((player) => ({
         type: 'Feature',
         properties: {
           id: player.id,
@@ -11850,7 +12214,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.addMultiplayerAirLayer(map, !withModels);
     this.setVehiclePlayers(players, selfId);
     this.setVehicleTraffic(traffic);
-    this.setVehiclePaint(this.visibleShots(), this.multiplayer.splats());
+    this.setVehiclePaint(this.visibleShots(), this.visibleSplats());
   }
 
   /**
@@ -11998,7 +12362,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       this.removeTrafficDots();
       this.setVehiclePlayers(this.multiplayer.players(), this.multiplayer.playerId());
       this.setVehicleTraffic(this.roadPlacements());
-      this.setVehiclePaint(this.visibleShots(), this.multiplayer.splats());
+      this.setVehiclePaint(this.visibleShots(), this.visibleSplats());
       // The models exist now, so the standing hydrants become bodies and their
       // sprites stop drawing.
       this.refreshStreetDetails();
@@ -12264,26 +12628,35 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // The foe is a row the page DRAWS, not a player it plays: it is taken out of
     // both lists here, so it never becomes a remote car, a flier model, or a
     // row in the scoreboard's count.
-    const foe = players.find((player) => isBossId(player.id)) ?? null;
-    const people = players.filter((player) => !isBossId(player.id));
+    const models = this.vehicle3d;
+    models.foe = null;
+    models.players.length = 0;
+    models.planes.length = 0;
     // A plane is not a car: its model at the ground position would drive along
     // the road under it. Fliers are drawn by `MULTIPLAYER_AIR_LAYER` instead.
     // The dashboard represents the local car in the street view. Its roof
     // and turret otherwise fill the windscreen. Shared spawns can also put
     // another car in exactly the same seat until one of the drivers moves.
+    // The camera stays in the seat while the wreck waits to respawn.
     const seat = !this.inspectView && !this.pilotActive() && this.viewAltitude() < 3
-      ? people.find(player => player.id === selfId && player.health > 0)
+      ? players.find(player => player.id === selfId)
       : undefined;
-    this.vehicle3d.players = people.filter(player =>
-      player.mode !== 'fly' && (!seat || (player !== seat &&
-        haversineMetres(seat.lat, seat.lon, player.lat, player.lon) > 1.8)),
-    );
-    this.vehicle3d.planes = people.filter((player) => player.mode === 'fly');
-    this.vehicle3d.foe = foe;
+    for (const player of players) {
+      if (isBossId(player.id)) models.foe = player;
+      else if (player.mode === 'fly') models.planes.push(player);
+      else if (!seat || (player !== seat &&
+        haversineMetres(seat.lat, seat.lon, player.lat, player.lon) > 1.8)) {
+        models.players.push(player);
+      }
+    }
     this.vehicle3d.selfId = selfId;
     // The HUD carries what is really drawn, so a live probe can tell a plane
     // MODEL from a flier's flat dot (`data-plane-models`).
     this.planeModels.set(this.vehicle3d.planes.length);
+    if (!models.planes.length) {
+      this.planeAttitudes.set('');
+      return;
+    }
     this.planeAttitudes.set(
       this.vehicle3d.planes
         .map(
@@ -12397,6 +12770,88 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     }
     this.vehicle3d.shots = shots;
     this.vehicle3d.splats = splats;
+  }
+
+  /** The room's splats, plus the marks the page's own traffic cars took. */
+  private visibleSplats(): readonly MultiplayerSplat[] {
+    const room = this.multiplayer.splats();
+    if (!this.trafficSplats.length) {
+      return room;
+    }
+    const now = Date.now();
+    while (this.trafficSplats.length && now - this.trafficSplats[0].atMs > TRAFFIC_SPLAT_MS) {
+      this.trafficSplats.shift();
+    }
+    const cars = this.vehicle3d?.traffic ?? [];
+    const paintHeight = SPLAT_HEIGHT_RATIO * vehicleLengthMetres();
+    const local: MultiplayerSplat[] = this.trafficSplats.map((splat) => {
+      const car = cars.find((row) => row.id === splat.target);
+      return {
+        id: splat.id,
+        shooter: splat.shooter,
+        victim: splat.target,
+        lat: car?.lat ?? splat.lat,
+        lon: car?.lon ?? splat.lon,
+        altitude: paintHeight,
+        ageMs: now - splat.atMs,
+      };
+    });
+    return local.length ? [...room, ...local] : room;
+  }
+
+  /**
+   * Where a splat is drawn this frame: on the thing it hit, or where it broke.
+   *
+   * A mark fixed at the impact point slides off the back of the car the moment
+   * the car drives on, so paint has to RIDE its target. The room names the
+   * victim, so the page follows that row: the local car from its sampled pose,
+   * another driver or the foe from its snapshot row, and a cruiser at the room
+   * police unit nearest the impact. The ship and the road keep the fixed point
+   * the room sent, at the ball's own height.
+   */
+  private splatAnchor(
+    spot: MultiplayerSplat,
+    state: Vehicle3dState,
+    length: number,
+  ): { lat: number; lon: number; altitudeMetres: number } {
+    const paintHeight = SPLAT_HEIGHT_RATIO * length;
+    const onCar = (lat: number, lon: number, altitude: number) => ({
+      lat,
+      lon,
+      altitudeMetres: this.groundHeight(lat, lon) + Math.max(0, altitude) + paintHeight,
+    });
+    if (state.selfId && spot.victim === state.selfId) {
+      const drawn = this.selfTrack.sample(performance.now());
+      if (drawn) {
+        return onCar(drawn.lat, drawn.lon, drawn.altitude ?? 0);
+      }
+    }
+    const rider =
+      (state.foe && spot.victim === state.foe.id ? state.foe : null) ??
+      state.planes.find((player) => player.id === spot.victim) ??
+      state.players.find((player) => player.id === spot.victim);
+    if (rider) {
+      return onCar(rider.lat, rider.lon, rider.altitude ?? 0);
+    }
+    if (spot.victim === 'police') {
+      let nearest: { lat: number; lon: number } | null = null;
+      let best = 12;
+      for (const unit of this.multiplayer.police()) {
+        const away = haversineMetres(spot.lat, spot.lon, unit.lat, unit.lon);
+        if (away <= best) {
+          best = away;
+          nearest = unit;
+        }
+      }
+      if (nearest) {
+        return onCar(nearest.lat, nearest.lon, 0);
+      }
+    }
+    return {
+      lat: spot.lat,
+      lon: spot.lon,
+      altitudeMetres: this.groundHeight(spot.lat, spot.lon) + (spot.altitude ?? paintHeight),
+    };
   }
 
   /**
@@ -13361,14 +13816,14 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       this.setVehicleVertexColor(gl, state, false);
       for (const spot of state.splats) {
         const paint = paintColorFor(spot.shooter);
-        const spotAltitude = this.groundHeight(spot.lat, spot.lon) + SPLAT_HEIGHT_RATIO * length;
+        const anchor = this.splatAnchor(spot, state, length);
         const splat = sizedSplatMetres(
           length,
           this.matrixMetresPerPixel(
             absolute,
-            spot.lat,
-            spot.lon,
-            spotAltitude,
+            anchor.lat,
+            anchor.lon,
+            anchor.altitudeMetres,
             gl.drawingBufferWidth,
             gl.drawingBufferHeight,
           ),
@@ -13377,11 +13832,12 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         for (const lobe of splatPattern(spot.id)) {
           const offset = Math.hypot(lobe.east, lobe.north) * splat;
           const bearing = (Math.atan2(lobe.east, lobe.north) * 180) / Math.PI;
-          const at = offset > 0 ? offsetPoint(spot.lat, spot.lon, offset, bearing) : spot;
+          const at =
+            offset > 0 ? offsetPoint(anchor.lat, anchor.lon, offset, bearing) : anchor;
           this.setVehicleModel(gl, state, paintballMatrix({
               lat: at.lat,
               lon: at.lon,
-              altitudeMetres: spotAltitude,
+              altitudeMetres: anchor.altitudeMetres,
               sizeMetres: splat * lobe.size,
             }),
           );
@@ -13525,6 +13981,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     const map = this.cityMap;
     this.cityMap = null;
     this.reducedWorldResolution = false;
+    this.lastLabelData = '';
+    this.lastLabelUpload = -Infinity;
     this.slowDriveMs = this.cruiseRecoveryMs = 0;
     this.cityReady.set(false);
     this.vehicle3d = null;
@@ -13539,6 +13997,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.lightingAnchor = undefined;
     this.newBuildingTiles = false;
     this.cancelLighting();
+    if (this.lightingUrl) URL.revokeObjectURL(this.lightingUrl);
+    this.lightingUrl = undefined;
     this.wallCache = null;
     this.wallsDirty = true;
     this.extrusionIds.set('');

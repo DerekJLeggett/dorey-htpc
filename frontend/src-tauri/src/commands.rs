@@ -2333,12 +2333,14 @@ pub fn rss_catalog_categories(
 /// of `(lat, lon)`. Nothing is stored: the shell queries the upstream feeds for
 /// the visitor's own state directly, replacing the retired API's country-wide
 /// sync. Runs blocking network I/O, so it is dispatched off the main thread.
-#[tauri::command(async)]
-pub fn vicinity_alerts(
+#[tauri::command]
+pub async fn vicinity_alerts(
     lat: f64,
     lon: f64,
 ) -> Result<Vec<crate::vicinity_alerts::VicinityAlert>, String> {
-    crate::vicinity_alerts::fetch_vicinity(lat, lon)
+    tauri::async_runtime::spawn_blocking(move || crate::vicinity_alerts::fetch_vicinity(lat, lon))
+        .await
+        .map_err(|e| format!("vicinity_alerts task failed: {e}"))?
 }
 
 /// The area's everyday forecast (NWS): what it is doing now and the next few
@@ -2347,12 +2349,14 @@ pub fn vicinity_alerts(
 /// box's own postal code — the answer the guide lineup already carries — so a
 /// headless box and a refused location prompt still get a forecast. Blocking
 /// network I/O, dispatched off the main thread.
-#[tauri::command(async)]
-pub fn weather_forecast(
+#[tauri::command]
+pub async fn weather_forecast(
     lat: Option<f64>,
     lon: Option<f64>,
 ) -> Result<crate::weather_forecast::WeatherForecast, String> {
-    crate::weather_forecast::forecast(lat, lon)
+    tauri::async_runtime::spawn_blocking(move || crate::weather_forecast::forecast(lat, lon))
+        .await
+        .map_err(|e| format!("weather_forecast task failed: {e}"))?
 }
 
 // ------------------------------------------------------------------

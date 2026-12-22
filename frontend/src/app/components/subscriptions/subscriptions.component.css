@@ -12,6 +12,26 @@
   background: #e5e7eb;
 }
 
+/* Inside the My Feeds page the feed browser sets a fixed-height column for
+   the whole viewport below the shell header (tabs + page padding + reader).
+   Fill the space that is left instead of guessing the reader's top offset;
+   the old offset only subtracted the header, so the reader ran past the
+   bottom of a 1280x720 view. The embedded use (Unified Media Player section)
+   keeps the viewport-calculated height below. */
+:host-context(.fb-root) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+:host-context(.fb-root) .rss-reader {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
 /* ═══════════════════════════════════════════════
    3-PANE RSS READER LAYOUT
 ═══════════════════════════════════════════════ */

@@ -106,6 +106,7 @@ import type {
   RouteTrip,
 } from '../../services/az511.util';
 import {
+  AIRCRAFT_LABEL_LAYER_ID,
   AIRCRAFT_LAYER_ID,
   AIRCRAFT_REPAINT_BUDGET_MS,
   AIRCRAFT_REPAINT_MS,
@@ -138,6 +139,7 @@ import {
   WORLD_CENTER,
   WORLD_ZOOM,
   aircraftCollection,
+  aircraftDetail,
   aircraftFilterNote,
   aircraftLabel,
   aircraftLayers,
@@ -171,13 +173,19 @@ import {
   AIRCRAFT_FRAGMENT_SHADER,
   AIRCRAFT_MODEL_LAYER_ID,
   AIRCRAFT_VERTEX_SHADER,
+  airlineLivery,
   aircraftColor,
   aircraftMesh,
   aircraftModelMatrix,
   aircraftSpanMetres,
+  altitudeStemMatrix,
+  altitudeStemMesh,
+  groundMarkMesh,
   isSoftwareRenderer,
+  liveryTint,
   rendererName,
 } from './aircraft-model';
+import type { AircraftMesh, MeshRange } from './aircraft-model';
 
 /**
  * The PMTiles protocol is registered ONCE per document: `addProtocol` keeps a
@@ -404,6 +412,7 @@ export class WorldViewComponent {
       codes: flightRouteCodes(info),
       names: flightRouteNames(info),
       airframe: aircraftDetailsText(info?.aircraft ?? null),
+      detail: aircraftDetail(craft),
       photoUrl: info?.aircraft?.photoUrl ?? null,
       note,
     };
@@ -419,9 +428,9 @@ export class WorldViewComponent {
 
   // The models are one MapLibre CUSTOM LAYER: the map already owns a WebGL
   // context, so a plane is a few hundred vertices in one program rather than a
-  // DOM node per aircraft. The flat dot stays underneath as the aircraft's
-  // position on the ground (and the label's anchor), which is also what a press
-  // hits — a custom layer is not queryable.
+  // DOM node per aircraft. The flat dot is kept transparent as the press target
+  // when the models are drawn — a custom layer is not queryable — while the
+  // label layer stays above the models.
   private aircraftProgram: WebGLProgram | null = null;
   private aircraftGl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
   private readonly aircraftBuffers: {
@@ -429,6 +438,21 @@ export class WorldViewComponent {
     normals: WebGLBuffer | null;
     indices: WebGLBuffer | null;
   } = { positions: null, normals: null, indices: null };
+  /** The altitude column and the ground mark, uploaded beside the plane mesh. */
+  private readonly stemBuffers: {
+    positions: WebGLBuffer | null;
+    normals: WebGLBuffer | null;
+    indices: WebGLBuffer | null;
+  } = { positions: null, normals: null, indices: null };
+  private readonly markBuffers: {
+    positions: WebGLBuffer | null;
+    normals: WebGLBuffer | null;
+    indices: WebGLBuffer | null;
+  } = { positions: null, normals: null, indices: null };
+  private stemIndexCount = 0;
+  private markIndexCount = 0;
+  /** Terrain elevation under each visible aircraft, read once per poll. */
+  private readonly groundElevations = new Map<string, number>();
   private readonly aircraftUniforms: {
     matrix: WebGLUniformLocation | null;
     model: WebGLUniformLocation | null;
@@ -437,6 +461,8 @@ export class WorldViewComponent {
   } = { matrix: null, model: null, color: null, light: null };
   private aircraftAttributes = { position: -1, normal: -1 };
   private aircraftIndexCount = 0;
+  /** Each part's slice of the index buffer, in the same order as the mesh's parts. */
+  private aircraftIndexRanges: readonly MeshRange[] = [];
   /** Where each aircraft was at the previous poll, and when this poll landed. */
   private aircraftAnim: {
     from: Map<string, Aircraft>;
@@ -2128,6 +2154,9 @@ export class WorldViewComponent {
       void this.flightInfoService.lookup(craft.hex, key).then((info) => {
         this.flightInfo.update((map) => ({ ...map, [key]: info }));
         this.refreshAircraftPopup();
+        // A directory answer can name an airline whose callsign prefix the
+        // livery table does not carry: repaint so those colours land.
+        if (info?.airline && this.aircraftOn()) this.map?.triggerRepaint();
       });
     }
   }
@@ -2146,7 +2175,23 @@ export class WorldViewComponent {
     for (const layer of aircraftLayers()) {
       if (!map.getLayer(layer.id)) map.addLayer(layer);
     }
-    this.ensureAircraftLayer();
+    // The ground under each aircraft, so its altitude column ends on the
+    // terrain and not at sea level. No terrain (or no tile there) is zero.
+    this.groundElevations.clear();
+    if (this.terrain()) {
+      for (const craft of list) {
+        try {
+          const height = map.queryTerrainElevation([craft.lon, craft.lat]);
+          if (typeof height === 'number' && Number.isFinite(height)) {
+            this.groundElevations.set(craft.hex, Math.max(0, height));
+          }
+        } catch {
+          // A point outside the loaded terrain has no height: sea level is it.
+        }
+      }
+    }
+    const modeled = this.ensureAircraftLayer();
+    this.setAircraftDotsVisible(!modeled);
     this.animateAircraft();
     this.bindAircraftClick();
   }
@@ -2186,16 +2231,38 @@ export class WorldViewComponent {
     return note ? `${note} ${why}` : why;
   }
 
-  private ensureAircraftLayer(): void {
+  /** True when the 3D model layer is on the map (now or already). */
+  private ensureAircraftLayer(): boolean {
     const map = this.map;
-    if (!map || !this.ready() || map.getLayer(AIRCRAFT_MODEL_LAYER_ID)) return;
-    if (!this.modelsWorthDrawing()) return;
+    if (!map || !this.ready()) return false;
+    if (map.getLayer(AIRCRAFT_MODEL_LAYER_ID)) return true;
+    if (!this.modelsWorthDrawing()) return false;
     try {
-      // Appended on top: a model over the basemap is the aircraft in front of
-      // the ground it happens to be over.
-      map.addLayer(this.aircraftLayer);
+      // Under the labels and above the ground: a model is in front of the
+      // ground it is over, and its callsign stays readable on top of it.
+      const before = map.getLayer(AIRCRAFT_LABEL_LAYER_ID)
+        ? AIRCRAFT_LABEL_LAYER_ID
+        : undefined;
+      map.addLayer(this.aircraftLayer, before);
+      return true;
     } catch (error) {
       this.adsbNote.set(`3D aircraft unavailable: ${(error as Error).message}`);
+      return false;
+    }
+  }
+
+  /**
+   * The dot is the flat fallback: on a box that draws models it is invisible,
+   * and stays only as the press target a custom layer cannot provide.
+   */
+  private setAircraftDotsVisible(visible: boolean): void {
+    const map = this.map;
+    if (!map || !map.getLayer(AIRCRAFT_LAYER_ID)) return;
+    try {
+      map.setPaintProperty(AIRCRAFT_LAYER_ID, 'circle-opacity', visible ? 1 : 0);
+      map.setPaintProperty(AIRCRAFT_LAYER_ID, 'circle-stroke-opacity', visible ? 1 : 0);
+    } catch {
+      // The next poll sets the paint again.
     }
   }
 
@@ -2285,6 +2352,28 @@ export class WorldViewComponent {
     onRemove: () => this.disposeAircraftLayer(),
   };
 
+  /** Upload one mesh into a fresh set of buffers. */
+  private uploadAircraftMesh(
+    gl: WebGLRenderingContext | WebGL2RenderingContext,
+    mesh: AircraftMesh,
+  ): {
+    positions: WebGLBuffer | null;
+    normals: WebGLBuffer | null;
+    indices: WebGLBuffer | null;
+    count: number;
+  } {
+    const positions = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, positions);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
+    const normals = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, normals);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.normals, gl.STATIC_DRAW);
+    const indices = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+    return { positions, normals, indices, count: mesh.indices.length };
+  }
+
   private buildAircraftProgram(
     gl: WebGLRenderingContext | WebGL2RenderingContext,
   ): void {
@@ -2322,16 +2411,22 @@ export class WorldViewComponent {
     }
     this.aircraftProgram = program;
     const mesh = aircraftMesh();
-    this.aircraftBuffers.positions = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.aircraftBuffers.positions);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
-    this.aircraftBuffers.normals = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.aircraftBuffers.normals);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.normals, gl.STATIC_DRAW);
-    this.aircraftBuffers.indices = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.aircraftBuffers.indices);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
-    this.aircraftIndexCount = mesh.indices.length;
+    const plane = this.uploadAircraftMesh(gl, mesh);
+    this.aircraftBuffers.positions = plane.positions;
+    this.aircraftBuffers.normals = plane.normals;
+    this.aircraftBuffers.indices = plane.indices;
+    this.aircraftIndexCount = plane.count;
+    this.aircraftIndexRanges = mesh.indexRanges ?? [];
+    const stem = this.uploadAircraftMesh(gl, altitudeStemMesh());
+    this.stemBuffers.positions = stem.positions;
+    this.stemBuffers.normals = stem.normals;
+    this.stemBuffers.indices = stem.indices;
+    this.stemIndexCount = stem.count;
+    const mark = this.uploadAircraftMesh(gl, groundMarkMesh());
+    this.markBuffers.positions = mark.positions;
+    this.markBuffers.normals = mark.normals;
+    this.markBuffers.indices = mark.indices;
+    this.markIndexCount = mark.count;
     this.aircraftAttributes = {
       position: gl.getAttribLocation(program, 'aPos'),
       normal: gl.getAttribLocation(program, 'aNormal'),
@@ -2340,6 +2435,24 @@ export class WorldViewComponent {
     this.aircraftUniforms.model = gl.getUniformLocation(program, 'uModel');
     this.aircraftUniforms.color = gl.getUniformLocation(program, 'uColor');
     this.aircraftUniforms.light = gl.getUniformLocation(program, 'uLight');
+  }
+
+  /** Point the two aircraft attributes and the index buffer at one mesh. */
+  private bindAircraftMesh(
+    gl: WebGLRenderingContext | WebGL2RenderingContext,
+    buffers: {
+      positions: WebGLBuffer | null;
+      normals: WebGLBuffer | null;
+      indices: WebGLBuffer | null;
+    },
+  ): void {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.positions);
+    gl.enableVertexAttribArray(this.aircraftAttributes.position);
+    gl.vertexAttribPointer(this.aircraftAttributes.position, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.normals);
+    gl.enableVertexAttribArray(this.aircraftAttributes.normal);
+    gl.vertexAttribPointer(this.aircraftAttributes.normal, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers.indices);
   }
 
   private renderAircraftLayer(
@@ -2352,23 +2465,75 @@ export class WorldViewComponent {
     if (!planes.length) return;
     const span = aircraftSpanMetres(this.map?.getZoom() ?? 10);
     gl.useProgram(program);
-    // MapLibre hands the layer the map's own projection, so the model matrix is
-    // all this has to build: mercator position, heading, size.
+    // MapLibre 6 hands a custom layer its projection in
+    // `defaultProjectionData.mainMatrix`: mercator [0..1] x/y and conformal z,
+    // as 64-bit floats. Two traps here: `modelViewProjectionMatrix` is in world
+    // pixels and metres (wrong space for these models), and WebGL refuses a
+    // Float64Array, which used to leave the layer drawing nothing and only the
+    // flat dots visible. Copy the main matrix into a Float32Array.
     gl.uniformMatrix4fv(
       this.aircraftUniforms.matrix,
       false,
-      args.modelViewProjectionMatrix as Float32Array,
+      new Float32Array(
+        args.defaultProjectionData.mainMatrix as unknown as ArrayLike<number>,
+      ),
     );
     gl.uniform3f(this.aircraftUniforms.light, 0.35, 0.55, 0.76);
     gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.aircraftBuffers.positions);
-    gl.enableVertexAttribArray(this.aircraftAttributes.position);
-    gl.vertexAttribPointer(this.aircraftAttributes.position, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.aircraftBuffers.normals);
-    gl.enableVertexAttribArray(this.aircraftAttributes.normal);
-    gl.vertexAttribPointer(this.aircraftAttributes.normal, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.aircraftBuffers.indices);
+
+    // Ground marks first: a flat pad under each aircraft at the terrain height,
+    // so its altitude column has a visible foot on the ground.
+    if (this.markIndexCount) {
+      this.bindAircraftMesh(gl, this.markBuffers);
+      for (const plane of planes) {
+        if (altitudeMetres(plane) === null) continue;
+        const ground = this.groundElevations.get(plane.hex) ?? 0;
+        gl.uniformMatrix4fv(
+          this.aircraftUniforms.model,
+          false,
+          aircraftModelMatrix({
+            lat: plane.lat,
+            lon: plane.lon,
+            altitudeMetres: ground,
+            headingDeg: plane.track ?? 0,
+            spanMetres: span * 0.3,
+          }),
+        );
+        gl.uniform3f(this.aircraftUniforms.color, 0.1, 0.15, 0.24);
+        gl.drawElements(gl.TRIANGLES, this.markIndexCount, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+
+    // One thin column from the ground to each aircraft: in the tilted view its
+    // height above the ground is a visible line, not a guess.
+    if (this.stemIndexCount) {
+      this.bindAircraftMesh(gl, this.stemBuffers);
+      for (const plane of planes) {
+        const metres = altitudeMetres(plane);
+        if (metres === null) continue;
+        const ground = this.groundElevations.get(plane.hex) ?? 0;
+        if (metres <= ground + 1) continue;
+        gl.uniformMatrix4fv(
+          this.aircraftUniforms.model,
+          false,
+          altitudeStemMatrix({
+            lat: plane.lat,
+            lon: plane.lon,
+            groundMetres: ground,
+            altitudeMetres: metres,
+            widthMetres: Math.max(span * 0.06, 10),
+          }),
+        );
+        const [red, green, blue] = aircraftColor(plane);
+        gl.uniform3f(this.aircraftUniforms.color, red, green, blue);
+        gl.drawElements(gl.TRIANGLES, this.stemIndexCount, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+
+    // The aeroplanes themselves.
+    this.bindAircraftMesh(gl, this.aircraftBuffers);
     for (const plane of planes) {
       const metres = altitudeMetres(plane);
       // An aircraft the decoder never placed at an altitude is a dot, not a
@@ -2385,9 +2550,23 @@ export class WorldViewComponent {
           spanMetres: span,
         }),
       );
-      const [red, green, blue] = aircraftColor(plane);
-      gl.uniform3f(this.aircraftUniforms.color, red, green, blue);
-      gl.drawElements(gl.TRIANGLES, this.aircraftIndexCount, gl.UNSIGNED_SHORT, 0);
+      // An airline's livery, when the callsign names one we know: the body and
+      // wings in its main colour, the tail in its second colour. Each part is
+      // its own draw so one uniform per colour is enough. Without a livery the
+      // model keeps the altitude colour it always had, in one draw.
+      const info = this.flightInfo()[normalizeCallsign(plane.flight)];
+      const livery = airlineLivery(plane.flight, info?.airline?.iata ?? null);
+      if (livery && this.aircraftIndexRanges.length) {
+        this.aircraftIndexRanges.forEach((range, part) => {
+          const [red, green, blue] = liveryTint(part, livery);
+          gl.uniform3f(this.aircraftUniforms.color, red, green, blue);
+          gl.drawElements(gl.TRIANGLES, range.count, gl.UNSIGNED_SHORT, range.start * 2);
+        });
+      } else {
+        const [red, green, blue] = aircraftColor(plane);
+        gl.uniform3f(this.aircraftUniforms.color, red, green, blue);
+        gl.drawElements(gl.TRIANGLES, this.aircraftIndexCount, gl.UNSIGNED_SHORT, 0);
+      }
     }
   }
 
@@ -2395,17 +2574,27 @@ export class WorldViewComponent {
     this.stopAircraftAnimation();
     const gl = this.aircraftGl;
     if (gl) {
-      if (this.aircraftBuffers.positions) gl.deleteBuffer(this.aircraftBuffers.positions);
-      if (this.aircraftBuffers.normals) gl.deleteBuffer(this.aircraftBuffers.normals);
-      if (this.aircraftBuffers.indices) gl.deleteBuffer(this.aircraftBuffers.indices);
+      const sets = [
+        this.aircraftBuffers,
+        this.stemBuffers,
+        this.markBuffers,
+      ];
+      for (const set of sets) {
+        if (set.positions) gl.deleteBuffer(set.positions);
+        if (set.normals) gl.deleteBuffer(set.normals);
+        if (set.indices) gl.deleteBuffer(set.indices);
+        set.positions = null;
+        set.normals = null;
+        set.indices = null;
+      }
       if (this.aircraftProgram) gl.deleteProgram(this.aircraftProgram);
     }
-    this.aircraftBuffers.positions = null;
-    this.aircraftBuffers.normals = null;
-    this.aircraftBuffers.indices = null;
     this.aircraftProgram = null;
     this.aircraftGl = null;
     this.aircraftIndexCount = 0;
+    this.stemIndexCount = 0;
+    this.markIndexCount = 0;
+    this.aircraftIndexRanges = [];
   }
 
   /** Kill the poll, clear the layers and let the dongle go. Idempotent. */
@@ -2417,6 +2606,7 @@ export class WorldViewComponent {
     const wasOn = this.aircraftOn();
     this.aircraftOn.set(false);
     this.aircraft.set([]);
+    this.groundElevations.clear();
     this.trails = {};
     this.followHex.set(null);
     this.selectedHex.set(null);

@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 
 use crate::store::{now_ms, Store};
@@ -469,6 +470,108 @@ fn store_art(app_id: u64) -> Option<String> {
     (app_id > 0).then(|| format!("{ART}/{app_id}/header.jpg"))
 }
 
+/// A header URL that answers 404 is a removed app (for example a delisted beta):
+/// the grid would draw a broken image and the browser would log a failed
+/// request. Check each header with HEAD and remember the verdict for a week,
+/// so the page never asks for a dead image again. `None` means the check could
+/// not tell (offline, timeout, 5xx), and the game keeps its header.
+const ART_CACHE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const ART_HEAD_TIMEOUT_SECS: u64 = 8;
+const ART_CHECK_CONCURRENCY: usize = 12;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtCheck {
+    ok: bool,
+    checked_ms: i64,
+}
+
+fn art_cache_file(app_data: &Path) -> PathBuf {
+    app_data.join("steam-art-cache.json")
+}
+
+fn load_art_cache(app_data: &Path) -> HashMap<u64, ArtCheck> {
+    std::fs::read(art_cache_file(app_data))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<HashMap<u64, ArtCheck>>(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_art_cache(app_data: &Path, cache: &HashMap<u64, ArtCheck>) {
+    if let Ok(bytes) = serde_json::to_vec(cache) {
+        let _ = std::fs::write(art_cache_file(app_data), bytes);
+    }
+}
+
+fn art_status(code: u16) -> Option<bool> {
+    match code {
+        200..=299 => Some(true),
+        404 | 410 => Some(false),
+        _ => None,
+    }
+}
+
+async fn header_reachable(client: &reqwest::Client, url: &str) -> Option<bool> {
+    let response = client
+        .head(url)
+        .header("User-Agent", "thedorey/steam")
+        .send()
+        .await
+        .ok()?;
+    art_status(response.status().as_u16())
+}
+
+/// Clear `header_url` for games whose header image is known to be gone.
+fn apply_art_cache(games: &mut [SteamOwnedGame], cache: &HashMap<u64, ArtCheck>) {
+    for game in games {
+        if cache.get(&game.app_id).is_some_and(|entry| !entry.ok) {
+            game.header_url = None;
+        }
+    }
+}
+
+async fn refresh_art(games: &mut [SteamOwnedGame], app_data: &Path) {
+    let now = now_ms();
+    let mut cache = load_art_cache(app_data);
+    let stale: Vec<(u64, String)> = games
+        .iter()
+        .filter_map(|game| {
+            let url = game.header_url.clone()?;
+            let fresh = cache
+                .get(&game.app_id)
+                .is_some_and(|entry| now.saturating_sub(entry.checked_ms) < ART_CACHE_TTL_MS);
+            (!fresh).then_some((game.app_id, url))
+        })
+        .collect();
+    if !stale.is_empty() {
+        if let Ok(client) = reqwest::Client::builder()
+            .timeout(Duration::from_secs(ART_HEAD_TIMEOUT_SECS))
+            .build()
+        {
+            let checks: Vec<(u64, Option<bool>)> = stream::iter(
+                stale.into_iter().map(|(app_id, url)| {
+                    let client = client.clone();
+                    async move { (app_id, header_reachable(&client, &url).await) }
+                }),
+            )
+            .buffer_unordered(ART_CHECK_CONCURRENCY)
+            .collect()
+            .await;
+            let mut changed = false;
+            for (app_id, verdict) in checks {
+                if let Some(ok) = verdict {
+                    cache.insert(app_id, ArtCheck { ok, checked_ms: now });
+                    changed = true;
+                }
+            }
+            if changed {
+                save_art_cache(app_data, &cache);
+            }
+        }
+    }
+    apply_art_cache(games, &cache);
+}
+
 /// An `IPlayerService/GetOwnedGames` answer, most played first.
 ///
 /// `None` means the answer carried no `games` list at all — which is what a
@@ -615,7 +718,8 @@ pub async fn library(store: &Store, app_data: &Path) -> Result<SteamLibrary, Str
         .append_pair("include_played_free_games", "1")
         .append_pair("format", "json");
     let body = http_get(url).await?;
-    let games = parse_owned(&body).unwrap_or_default();
+    let mut games = parse_owned(&body).unwrap_or_default();
+    refresh_art(&mut games, app_data).await;
     let total_minutes = games.iter().map(|game| game.playtime_minutes).sum();
     let note = if games.is_empty() {
         Some(
@@ -1378,6 +1482,35 @@ mod library_tests {
         );
         assert_eq!(games[1].playtime_two_weeks, 45);
         assert_eq!(games[1].last_played_ms, Some(1790000000_000));
+    }
+
+    #[test]
+    fn art_status_reads_present_gone_and_unknown() {
+        assert_eq!(art_status(200), Some(true));
+        assert_eq!(art_status(404), Some(false));
+        assert_eq!(art_status(410), Some(false));
+        assert_eq!(art_status(403), None);
+        assert_eq!(art_status(503), None);
+    }
+
+    #[test]
+    fn a_dead_header_is_cleared_and_a_live_one_kept() {
+        let body = r#"{"response":{"game_count":2,"games":[
+            {"appid":570,"name":"Dota 2","playtime_forever":745},
+            {"appid":367540,"name":"Starbound - Unstable","playtime_forever":0}
+        ]}}"#;
+        let mut games = parse_owned(body).expect("a games list");
+        let mut cache = HashMap::new();
+        cache.insert(570, ArtCheck { ok: true, checked_ms: 1 });
+        cache.insert(367540, ArtCheck { ok: false, checked_ms: 1 });
+
+        apply_art_cache(&mut games, &cache);
+
+        let live = games.iter().find(|g| g.app_id == 570).unwrap();
+        let dead = games.iter().find(|g| g.app_id == 367540).unwrap();
+        assert!(live.header_url.is_some());
+        assert!(dead.header_url.is_none());
+        assert!(dead.icon_url.is_none());
     }
 
     #[test]

@@ -536,7 +536,7 @@ fn shard_0(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
 
             let lon: f64 = take(body, "lon", cmd)?;
 
-            ser(crate::commands::vicinity_alerts(lat, lon))
+            ser(tauri::async_runtime::block_on(crate::commands::vicinity_alerts(lat, lon)))
 
         }
         "radio_subscription_save" => {
@@ -2455,7 +2455,7 @@ fn shard_9(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
 
             let lon: Option<f64> = take(body, "lon", cmd)?;
 
-            ser(crate::commands::weather_forecast(lat, lon))
+            ser(tauri::async_runtime::block_on(crate::commands::weather_forecast(lat, lon)))
 
         }
         "podcasts_list" => {

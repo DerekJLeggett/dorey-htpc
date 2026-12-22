@@ -892,6 +892,22 @@ pub fn main_entry() {
         }
         return;
     }
+    #[cfg(all(target_os = "windows", feature = "desktop"))]
+    if !headless_mode() {
+        // Chromium normally probes Dawn adapters 120 s after startup. That
+        // stalls the GPU queue during a drive. Request the probe before play
+        // and preserve Wry's defaults and any existing WebView2 arguments.
+        const KEY: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+        const FLAG: &str = "--collect-dawn-info-eagerly";
+        let mut args = std::env::var_os(KEY).unwrap_or_default();
+        if !args.to_string_lossy().split_whitespace().any(|s| s == FLAG) {
+            if !args.is_empty() {
+                args.push(" ");
+            }
+            args.push(FLAG);
+            std::env::set_var(KEY, args);
+        }
+    }
     run()
 }
 

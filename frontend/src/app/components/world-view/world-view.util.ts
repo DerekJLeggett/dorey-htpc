@@ -326,6 +326,31 @@ export function aircraftLabel(craft: Aircraft): string {
   return name || craft.hex.toUpperCase();
 }
 
+/** 35000 → "35,000": a comma every three digits, whatever the browser locale. */
+function thousands(value: number): string {
+  return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/**
+ * The line under a callsign: altitude, speed and bearing, each dropped when the
+ * decoder did not report it. Used by the map label, the popup and the panel.
+ */
+export function aircraftDetail(craft: Aircraft): string {
+  const parts: string[] = [];
+  if (craft.ground) parts.push('On ground');
+  else if (craft.altitudeFt !== null && Number.isFinite(craft.altitudeFt)) {
+    parts.push(`${thousands(craft.altitudeFt)} ft`);
+  }
+  if (craft.speedKts !== null && Number.isFinite(craft.speedKts)) {
+    parts.push(`${Math.round(craft.speedKts)} kt`);
+  }
+  if (craft.track !== null && Number.isFinite(craft.track)) {
+    const bearing = ((Math.round(craft.track) % 360) + 360) % 360;
+    parts.push(`${String(bearing).padStart(3, '0')}°`);
+  }
+  return parts.join(' · ');
+}
+
 /**
  * A decoder row as a GeoJSON point. Only the fields a POPUP needs are carried
  * as properties; the layer itself uses altitude to colour the dot.
@@ -338,6 +363,7 @@ export function aircraftCollection(list: Aircraft[]): FeatureCollection {
       properties: {
         hex: craft.hex,
         label: aircraftLabel(craft),
+        detail: aircraftDetail(craft),
         altitude: craft.altitudeFt,
         ground: craft.ground,
         speed: craft.speedKts,
@@ -389,9 +415,19 @@ export function aircraftLayers(): LayerSpecification[] {
       type: 'symbol',
       source: AIRCRAFT_SOURCE_ID,
       layout: {
-        'text-field': expression(['get', 'label']),
+        // Callsign on the first line, then altitude · speed · bearing under it,
+        // so the facts a glance asks for are readable without pressing a plane.
+        'text-field': expression([
+          'format',
+          ['get', 'label'],
+          {},
+          '\n',
+          {},
+          ['get', 'detail'],
+          { 'font-scale': 0.85 },
+        ]),
         'text-size': 11,
-        'text-offset': [0, 1.1],
+        'text-offset': [0, 1.2],
         'text-anchor': 'top',
         'text-allow-overlap': false,
       },

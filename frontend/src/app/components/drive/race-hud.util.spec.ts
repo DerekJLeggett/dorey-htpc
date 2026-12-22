@@ -90,7 +90,7 @@ describe('raceGateFeatures', () => {
     expect(gates[0].properties.label).toBe('1');
     const last = gates[gates.length - 1];
     expect(last.properties.start).toBe(true);
-    expect(last.properties.label).toBe('🏁');
+    expect(last.properties.label).toBe('FINISH');
     expect(last.geometry.coordinates).toEqual([-112.0, 33.01]);
   });
 

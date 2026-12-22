@@ -33,7 +33,7 @@ export interface RacePlace {
  *
  * The order is the room's own winner rule — laps, then checkpoints, then
  * points — so the HUD cannot call a driver second while the room crowns
- * somebody else. The sort is stable, which keeps an exact tie in seat order.
+ * somebody else. A stable sort preserves the room's distance-to-gate tiebreak.
  */
 export function racePlace(rows: readonly RaceRow[], selfId: string | null): RacePlace | null {
   if (!selfId) {
@@ -128,7 +128,7 @@ export function raceGateFeatures(route: readonly RoutePoint[]): RaceGateFeature[
       properties: {
         gate: at + 1,
         gates: gates.length,
-        label: last ? '🏁' : String(at + 1),
+        label: last ? 'FINISH' : String(at + 1),
         start: last,
       },
       geometry: { type: 'Point', coordinates: [point.lon, point.lat] },

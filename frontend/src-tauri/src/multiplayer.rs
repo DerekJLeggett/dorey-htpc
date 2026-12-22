@@ -11,6 +11,8 @@ use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 #[path = "road_contacts.rs"]
 mod road_contacts;
+#[path = "race_driver.rs"]
+mod race_driver;
 
 const DEFAULT_PORT: u16 = 8782;
 const TICK_MS: u64 = 50;
@@ -30,8 +32,10 @@ const MAX_SPEED_MPH: f64 = 120.0;
 /// Flying is a MODE on the same room rather than a second server: one
 /// scoreboard, one route, one set of sockets, and a plane and a car see each
 /// other without a second lobby. A flier never scores a checkpoint (it is not
-/// on the road) and never paints a car (see `step_shots`), so the two modes
-/// share a room without sharing a game.
+/// on the road), but paint crosses modes: a plane that comes down inside the
+/// ball's reach can paint a car, and a driver can paint a low plane. The ball
+/// has to reach the target's height (see `step_shots` and `aim_point`), so a
+/// plane at its cruising height is out of range of the road.
 const FLY_MAX_SPEED_MPH: f64 = 180.0;
 /// Where a flier starts and respawns: clear of the buildings, below the
 /// ceiling, and high enough that the street reads as a map rather than a wall.
@@ -105,7 +109,10 @@ const MUZZLE_HEIGHT_M: f64 = 1.15;
 ///
 /// Three metres is wider than a car on purpose: a 50 ms tick moves a car doing
 /// 120 mph by 2.7 m, so a tighter ball would miss a target the shooter aimed at
-/// correctly. The sweep (not a point test) covers the rest of the tick.
+/// correctly. The sweep (not a point test) covers the rest of the tick. The
+/// height band belongs to the ball's arc, whatever ride the target is in: a
+/// low plane is painted from the road and a car is painted from the air when
+/// the solved arc passes through the band.
 const SHOT_HIT_RADIUS_M: f64 = 3.2;
 const SHOT_HIT_HEIGHT_M: f64 = 2.6;
 
@@ -261,9 +268,10 @@ const POINTS_PER_WRECK: u32 = 5;
 /// A competitive race: three laps or the fallback clock, whichever ends first.
 const RACE_LAPS: u32 = 3;
 const RACE_MATCH_MS: u64 = 5 * 60_000;
+const GRID_TICKS: u64 = 3_000 / TICK_MS;
 const RACE_BOTS: usize = 4;
 const RACE_BOT_NAMES: [&str; RACE_BOTS] = ["Ace", "Rook", "Pip", "Mox"];
-const RACE_BOT_PACES: [f64; RACE_BOTS] = [0.72, 0.66, 0.61, 0.56];
+const RACE_BOT_PACES: [f64; RACE_BOTS] = [0.96, 0.90, 0.84, 0.78];
 const RACE_BOT_STUCK_TICKS: u64 = 40;
 
 /// How a player moves: on the road, or in the air.
@@ -423,6 +431,7 @@ struct WinnerOut {
 #[serde(rename_all = "camelCase")]
 struct MatchOut {
     race: bool,
+    countdown_ms: u64,
     round: u32,
     state: &'static str,
     remaining_ms: u64,
@@ -456,6 +465,8 @@ struct SplatOut {
     victim: String,
     lat: f64,
     lon: f64,
+    /// Metres above the street where the ball broke.
+    altitude: f64,
     age_ms: u64,
 }
 
@@ -500,6 +511,7 @@ struct LivePlayer {
     /// A room-owned racer, and how long it has been trying to move.
     bot: bool,
     stuck_ticks: u64,
+    pass_offset: f64,
 }
 
 /// One paintball in flight, in metres per second east/north/up.
@@ -523,6 +535,11 @@ struct Paintball {
 }
 
 /// Where a ball broke on a car, kept for `SPLAT_LIFETIME` so the room can see it.
+///
+/// Every hit leaves one — a player, the foe, a cruiser or the ship: paint that
+/// lands has to show where it landed. `altitude` is the ball's own height at
+/// impact, so paint on a target off the road sits where it hit instead of on
+/// the street below it.
 #[derive(Clone, Debug)]
 struct Splat {
     id: u64,
@@ -530,6 +547,7 @@ struct Splat {
     victim: String,
     lat: f64,
     lon: f64,
+    altitude: f64,
     at_tick: u64,
 }
 
@@ -916,6 +934,12 @@ fn enter(room: &mut Room, join: Join) -> Option<String> {
         }
     }
     let first_bearing = route_bearing(room.route.first(), room.route.get(1));
+    let (lat, lon) = if room.race.is_some() && mode == Mode::Drive {
+        // Take the first vacant slot. A late join must not displace a moving car.
+        open_grid_position(room, lat, lon, first_bearing)
+    } else {
+        (lat, lon)
+    };
     room.players.insert(
         id.clone(),
         LivePlayer {
@@ -957,9 +981,24 @@ fn enter(room: &mut Room, join: Join) -> Option<String> {
             auto_fire: false,
             bot: false,
             stuck_ticks: 0,
+            pass_offset: 0.0,
         },
     );
     Some(id)
+}
+
+fn grid_position(lat: f64, lon: f64, bearing: f64, slot: usize) -> (f64, f64) {
+    // Leave a car length of free space for a stalled launch.
+    offset(lat, lon, -9.0 * slot as f64, bearing)
+}
+
+fn open_grid_position(room: &Room, lat: f64, lon: f64, bearing: f64) -> (f64, f64) {
+    (0..=MAX_PLAYERS * 2)
+        .map(|slot| grid_position(lat, lon, bearing, slot))
+        .find(|&(x, y)| room.players.values().all(|live| {
+            !live.player.connected || distance_m(x, y, live.player.lat, live.player.lon) >= 8.0
+        }))
+        .unwrap_or((lat, lon))
 }
 
 /// Start a fresh race: reset the people on the grid, clear hazards, seat bots.
@@ -967,7 +1006,10 @@ fn start_race(room: &mut Room, round: u32, now: Instant) {
     room.players.retain(|_, live| !live.bot);
     let start = room.route.first().cloned();
     let first_bearing = route_bearing(room.route.first(), room.route.get(1));
-    for live in room.players.values_mut() {
+    let humans = room.players.len();
+    let mut grid: Vec<_> = room.players.values_mut().collect();
+    grid.sort_by_key(|live| live.player.id.trim_start_matches('p').parse::<u64>().unwrap_or_default());
+    for (slot, live) in grid.into_iter().enumerate() {
         live.player.mode = "drive";
         live.player.altitude = 0.0;
         live.player.speed_mph = 0.0;
@@ -980,10 +1022,11 @@ fn start_race(room: &mut Room, round: u32, now: Instant) {
         live.hop_mps = 0.0;
         live.steer = 0.0;
         live.stuck_ticks = 0;
+        live.pass_offset = 0.0;
         live.player.bearing = first_bearing;
         if let Some(point) = start.as_ref() {
-            live.player.lat = point.lat;
-            live.player.lon = point.lon;
+            (live.player.lat, live.player.lon) =
+                grid_position(point.lat, point.lon, first_bearing, slot);
         }
     }
     room.shots.clear();
@@ -994,7 +1037,8 @@ fn start_race(room: &mut Room, round: u32, now: Instant) {
     if let Some(point) = start {
         for index in 0..RACE_BOTS {
             let id = format!("bot-{}", index + 1);
-            let (lat, lon) = offset(point.lat, point.lon, -(index as f64) * 4.0, first_bearing);
+            // Reserve one open grid slot for the human starting this round.
+            let (lat, lon) = grid_position(point.lat, point.lon, first_bearing, humans + 1 + index);
             room.players.insert(
                 id.clone(),
                 LivePlayer {
@@ -1033,13 +1077,14 @@ fn start_race(room: &mut Room, round: u32, now: Instant) {
                     auto_fire: false,
                     bot: true,
                     stuck_ticks: 0,
+                    pass_offset: 0.0,
                 },
             );
         }
     }
     room.race = Some(Race {
         round,
-        started_tick: room.tick,
+        started_tick: room.tick + GRID_TICKS,
         ended: false,
         winner: None,
     });
@@ -1065,6 +1110,20 @@ fn clear_race_if_no_humans(room: &mut Room) {
     room.phoenix = Phoenix::default();
 }
 
+/// The same order decides the live table and the winner at the flag.
+/// Distance separates cars between gates without rewarding skipped gates.
+fn race_order(a: &Player, b: &Player, route: &[Point], gates: &[usize]) -> std::cmp::Ordering {
+    let remaining = |p: &Player| {
+        gates.get(p.checkpoint).and_then(|i| route.get(*i))
+            .map_or(0.0, |g| distance_m(p.lat, p.lon, g.lat, g.lon))
+    };
+    b.lap.cmp(&a.lap)
+        .then_with(|| b.checkpoint.cmp(&a.checkpoint))
+        .then_with(|| b.score.cmp(&a.score))
+        .then_with(|| remaining(a).total_cmp(&remaining(b)))
+        .then_with(|| a.id.cmp(&b.id))
+}
+
 fn finish_race(room: &mut Room) {
     let Some(race) = room.race.as_ref() else {
         return;
@@ -1083,16 +1142,11 @@ fn finish_race(room: &mut Room) {
     if !laps_done && elapsed < RACE_MATCH_MS {
         return;
     }
+    let gates = checkpoint_indices(&room.route);
     let winner = room
         .players
         .values()
-        .max_by_key(|live| {
-            (
-                live.player.lap,
-                live.player.score,
-                live.player.checkpoint,
-            )
-        })
+        .min_by(|a, b| race_order(&a.player, &b.player, &room.route, &gates))
         .map(|live| WinnerOut {
             name: live.player.name.clone(),
             score: live.player.score,
@@ -1100,6 +1154,11 @@ fn finish_race(room: &mut Room) {
     if let Some(race) = room.race.as_mut() {
         race.ended = true;
         race.winner = winner;
+        for live in room.players.values_mut() {
+            live.player.speed_mph = 0.0;
+            live.player.lateral_mps = 0.0;
+            live.player.impact_mps = None;
+        }
     }
 }
 
@@ -1111,7 +1170,7 @@ fn bot_pace(id: &str) -> f64 {
     RACE_BOT_PACES[(number.saturating_sub(1)) % RACE_BOTS]
 }
 
-fn drive_bot(live: &mut LivePlayer, route: &[Point]) {
+fn drive_bot(live: &mut LivePlayer, route: &[Point], traffic: &[race_driver::Rival]) {
     if route.len() < 2 {
         live.input = Input {
             brake: true,
@@ -1124,18 +1183,11 @@ fn drive_bot(live: &mut LivePlayer, route: &[Point]) {
         .player
         .checkpoint
         .min(checkpoints.len().saturating_sub(1));
-    let target = checkpoints
-        .get(index)
-        .copied()
-        .unwrap_or(route.len() - 1);
-    let point = &route[target.min(route.len() - 1)];
-    let desired = bearing_to(live.player.lat, live.player.lon, point.lat, point.lon);
+    let start = if index == 0 { 0 } else { checkpoints[index - 1] };
+    let (desired, want) = race_driver::plan(live, route, start, checkpoints[index], traffic);
     let diff = ((desired - live.player.bearing + 540.0) % 360.0) - 180.0;
-    let steering = (diff / 28.0).clamp(-1.0, 1.0);
-    let pace = bot_pace(&live.player.id);
-    let corner = 1.0 - 0.55 * (diff.abs() / 90.0).clamp(0.0, 1.0);
-    let want = MAX_SPEED_MPH * pace * corner;
-    let brake = live.player.speed_mph > want + 8.0
+    let steering = (diff / 16.0).clamp(-1.0, 1.0);
+    let brake = live.player.speed_mph > want + 3.0
         || (diff.abs() > 70.0 && live.player.speed_mph > 22.0);
     let stuck = live.player.speed_mph < 3.0 && !brake;
     live.stuck_ticks = if stuck { live.stuck_ticks + 1 } else { 0 };
@@ -1144,7 +1196,7 @@ fn drive_bot(live: &mut LivePlayer, route: &[Point]) {
         live.stuck_ticks = 0;
     }
     live.input = Input {
-        throttle: !brake,
+        throttle: !brake && live.player.speed_mph < want,
         brake,
         steering,
         ..Input::default()
@@ -1165,9 +1217,15 @@ fn step_room(room: &mut Room) {
         room.players.remove(&id);
     }
     clear_race_if_no_humans(room);
+    // Hold the classification until a new round starts. Still expire stale seats.
+    if room.race.as_ref().is_some_and(|race| race.ended || room.tick < race.started_tick) {
+        return;
+    }
     let racing = room.race.as_ref().map(|race| !race.ended).unwrap_or(false);
-    let race_route = if racing {
-        room.route.clone()
+    // Plan against one snapshot so HashMap iteration cannot give a bot
+    // information about another car's movement from the following tick.
+    let traffic = if racing {
+        race_driver::traffic(room)
     } else {
         Vec::new()
     };
@@ -1179,7 +1237,7 @@ fn step_room(room: &mut Room) {
         if live.bot {
             live.last_seen = now;
             if racing {
-                drive_bot(live, &race_route);
+                drive_bot(live, &room.route, &traffic);
             } else {
                 live.input = Input {
                     brake: true,
@@ -2526,17 +2584,14 @@ fn radar_contact(
     shooter: &str,
     lat: f64,
     lon: f64,
-    shooter_alt: f64,
     held: Option<&str>,
 ) -> Option<Contact> {
     if let Some(id) = held {
         if let Some(target) = room.players.get(id) {
             if target.dead_at.is_none()
-                // A contact at another HEIGHT is not a threat this gun can
-                // paint: aim assist only solves the ball inside
-                // `SHOT_HIT_HEIGHT_M`, so holding a plane overhead would spend
-                // the barrel on a shot that flies flat.
-                && (target.player.altitude - shooter_alt).abs() <= SHOT_HIT_HEIGHT_M
+                // Paint crosses modes: a car may hold a low plane and a plane
+                // may hold a car. `step_turret` keeps the trigger shut until an
+                // arc to the contact's height can be solved.
                 && distance_m(lat, lon, target.player.lat, target.player.lon) <= AUTO_KEEP_M
             {
                 return Some(Contact {
@@ -2551,9 +2606,6 @@ fn radar_contact(
     let mut best: Option<(f64, Contact)> = None;
     for (id, target) in room.players.iter() {
         if id == shooter || target.dead_at.is_some() {
-            continue;
-        }
-        if (target.player.altitude - shooter_alt).abs() > SHOT_HIT_HEIGHT_M {
             continue;
         }
         let away = distance_m(lat, lon, target.player.lat, target.player.lon);
@@ -2605,7 +2657,7 @@ fn step_turret(room: &mut Room, id: &str, dt: f64) {
     let turret = live.turret;
     let held = live.lock.clone();
     let contact = if auto {
-        radar_contact(room, id, lat, lon, altitude, held.as_deref())
+        radar_contact(room, id, lat, lon, held.as_deref())
     } else {
         None
     };
@@ -2723,14 +2775,15 @@ fn aim_point(
         if id == shooter || live.dead_at.is_some() {
             continue;
         }
-        // Aim assist never locks onto a target at another HEIGHT: a ball only
-        // breaks inside `SHOT_HIT_HEIGHT_M` of a target's own altitude, so a
-        // car cannot be led onto a plane it could never reach.
-        if (altitude - live.player.altitude).abs() > SHOT_HIT_HEIGHT_M {
-            continue;
-        }
+        // Paint crosses modes, but only where the arc can reach: a low plane
+        // can be led from the road and a car can be led from the air. A plane
+        // at its cruising height is left alone rather than led into a miss.
         let distance = distance_m(lat, lon, live.player.lat, live.player.lon);
         if distance > SHOT_RANGE_M {
+            continue;
+        }
+        let rise_m = live.player.altitude + AIM_BODY_M - (altitude + MUZZLE_HEIGHT_M);
+        if launch_pitch_deg(distance, rise_m).is_none() {
             continue;
         }
         let angle = bearing_to(lat, lon, live.player.lat, live.player.lon);
@@ -2851,7 +2904,7 @@ fn step_shots(room: &mut Room, dt: f64) {
         ..
     } = room;
     splats.retain(|splat| tick.saturating_sub(splat.at_tick) <= SPLAT_LIFETIME_TICKS);
-    let mut landed: Vec<(u64, String, Option<String>, f64, f64)> = Vec::new();
+    let mut landed: Vec<(u64, String, Option<String>, f64, f64, f64)> = Vec::new();
     for ball in shots.iter_mut() {
         let previous = (ball.lat, ball.lon);
         let speed = ball.east.hypot(ball.north);
@@ -2876,17 +2929,21 @@ fn step_shots(room: &mut Room, dt: f64) {
         if ball.altitude >= -0.3 {
             // A cruiser is a body on the road: paint that reaches one is
             // ABSORBED. It is tested before the players so a ball cannot pass
-            // through the police to reach the car behind them.
-            if police.iter().any(|unit| {
-                segment_distance_m(
-                    previous.0,
-                    previous.1,
-                    ball.lat,
-                    ball.lon,
-                    unit.lat,
-                    unit.lon,
-                ) <= SHOT_HIT_RADIUS_M
-            }) {
+            // through the police to reach the car behind them. The ball has to
+            // be at the cruiser's own height: a ball flying between a plane
+            // and a car passes OVER a cruiser in the lane, not through it.
+            if ball.altitude <= SHOT_HIT_HEIGHT_M
+                && police.iter().any(|unit| {
+                    segment_distance_m(
+                        previous.0,
+                        previous.1,
+                        ball.lat,
+                        ball.lon,
+                        unit.lat,
+                        unit.lon,
+                    ) <= SHOT_HIT_RADIUS_M
+                })
+            {
                 hit = Some(POLICE_SHOOTER.to_string());
             }
             // And the ship: paint does not sink a battleship. A ball that
@@ -2901,10 +2958,11 @@ fn step_shots(room: &mut Room, dt: f64) {
                 if id == &ball.shooter || live.dead_at.is_some() {
                     continue;
                 }
-                // A ball breaks on a target at ITS OWN height. A car's arc
-                // peaks under two metres, so a plane at 70 m is never painted
-                // by a car, and a plane's ball cannot reach the road either:
-                // air fights air and cars fight cars with one physics model.
+                // A ball breaks on a target at ITS OWN height. The band is the
+                // ball's height tolerance, not a ban on other modes: a plane
+                // that comes down inside the ball's reach can be painted from
+                // the road, and its ball can paint a car below it. A plane at
+                // cruising height is outside both the band and the arc.
                 if (ball.altitude - live.player.altitude).abs() > SHOT_HIT_HEIGHT_M {
                     continue;
                 }
@@ -2938,19 +2996,29 @@ fn step_shots(room: &mut Room, dt: f64) {
                 hit,
                 ball.lat,
                 ball.lon,
+                ball.altitude,
             ));
         }
     }
-    for (shot_id, shooter_id, victim_id, lat, lon) in landed {
+    for (shot_id, shooter_id, victim_id, lat, lon, altitude) in landed {
         shots.retain(|ball| ball.id != shot_id);
         let Some(victim_id) = victim_id else {
             continue;
         };
-        // A cruiser is solid but not a score target: the ball is gone, and the
-        // shooter gets neither a splat nor a point.
-        // No splat on the foe: paint in mid-air is not a thing the page can
-        // draw, and the health bar is the feedback that matters. A kill pays
-        // NOTHING — an antagonist is something to survive, not a bag of points.
+        // Paint on whatever the ball broke against: the page draws this splat
+        // on the victim (the foe and a driver are followed by id; a cruiser is
+        // found at the impact point). Points are a separate question below.
+        splats.push(Splat {
+            id: shot_id,
+            shooter: shooter_id.clone(),
+            victim: victim_id.clone(),
+            lat,
+            lon,
+            altitude,
+            at_tick: tick,
+        });
+        // A kill pays NOTHING — an antagonist is something to survive, not a
+        // bag of points.
         if victim_id == boss {
             if phoenix.aloft {
                 phoenix.last_hit_by = Some(shooter_id.clone());
@@ -2968,11 +3036,13 @@ fn step_shots(room: &mut Room, dt: f64) {
             }
             continue;
         }
+        // A cruiser is solid but not a score target: the paint shows on it,
+        // the ball is gone, and the shooter gets no point.
         if victim_id == POLICE_SHOOTER {
             continue;
         }
-        // Her hull absorbs what reaches it: nothing to draw, nothing to pay,
-        // nothing to break.
+        // Her hull absorbs what reaches it: the paint shows on the steel,
+        // nothing is paid, and nothing breaks.
         if victim_id == ARIZONA_ID {
             continue;
         }
@@ -3016,14 +3086,6 @@ fn step_shots(room: &mut Room, dt: f64) {
                 }
             }
         }
-        splats.push(Splat {
-            id: shot_id,
-            shooter: shooter_id,
-            victim: victim_id,
-            lat,
-            lon,
-            at_tick: tick,
-        });
     }
 }
 
@@ -3062,6 +3124,7 @@ fn update_checkpoints(room: &mut Room) {
         return;
     }
     let checkpoints = checkpoint_indices(&room.route);
+    let mut returning = Vec::new();
     // A flier is not on the road, so it cannot cross a checkpoint. Without this
     // an air fight over the start line scored laps for flying through the air.
     for live in room
@@ -3080,13 +3143,34 @@ fn update_checkpoints(room: &mut Room) {
                 live.player.lap += 1;
                 live.player.score += 3;
                 live.player.checkpoint = 0;
+                if room.race.is_some() && live.player.lap >= RACE_LAPS {
+                    continue;
+                }
                 if let (Some(start), Some(next)) = (room.route.first(), room.route.get(1)) {
-                    live.player.lat = start.lat;
-                    live.player.lon = start.lon;
+                    if room.race.is_some() {
+                        returning.push(live.player.id.clone());
+                    } else {
+                        live.player.lat = start.lat;
+                        live.player.lon = start.lon;
+                    }
                     live.player.bearing = route_bearing(Some(start), Some(next));
                     live.player.speed_mph = 0.0;
+                    live.player.lateral_mps = 0.0;
+                    live.player.altitude = 0.0;
+                    live.hop_mps = 0.0;
+                    live.steer = 0.0;
+                    live.pass_offset = 0.0;
                 }
             }
+        }
+    }
+    // Reserve slots one at a time, including simultaneous lap completions.
+    returning.sort();
+    for id in returning {
+        let start = &room.route[0];
+        let pos = open_grid_position(room, start.lat, start.lon, room.players[&id].player.bearing);
+        if let Some(live) = room.players.get_mut(&id) {
+            (live.player.lat, live.player.lon) = pos;
         }
     }
 }
@@ -3116,13 +3200,14 @@ fn snapshot(room: &Room) -> Snapshot {
             players.push(row);
         }
     }
-    players.sort_by(|left, right| {
-        right
-            .score
-            .cmp(&left.score)
-            .then(right.lap.cmp(&left.lap))
-            .then(left.id.cmp(&right.id))
-    });
+    if room.race.is_some() {
+        let gates = checkpoint_indices(&room.route);
+        players.sort_by(|a, b| race_order(a, b, &room.route, &gates));
+    } else {
+        players.sort_by(|a, b| b.score.cmp(&a.score)
+            .then(b.lap.cmp(&a.lap))
+            .then(a.id.cmp(&b.id)));
+    }
     Snapshot {
         kind: "snapshot",
         tick: room.tick,
@@ -3148,6 +3233,7 @@ fn snapshot(room: &Room) -> Snapshot {
                 victim: splat.victim.clone(),
                 lat: splat.lat,
                 lon: splat.lon,
+                altitude: splat.altitude,
                 age_ms: room.tick.saturating_sub(splat.at_tick) * TICK_MS,
             })
             .collect(),
@@ -3169,9 +3255,10 @@ fn snapshot(room: &Room) -> Snapshot {
                 .saturating_mul(TICK_MS);
             MatchOut {
                 race: true,
+                countdown_ms: race.started_tick.saturating_sub(room.tick) * TICK_MS,
                 round: race.round,
                 state: if race.ended { "ended" } else { "live" },
-                remaining_ms: RACE_MATCH_MS.saturating_sub(elapsed),
+                remaining_ms: if race.ended { 0 } else { RACE_MATCH_MS.saturating_sub(elapsed) },
                 match_ms: RACE_MATCH_MS,
                 winner: race.winner.clone(),
             }
@@ -3481,11 +3568,64 @@ mod tests {
         });
         step_shots(&mut room, TICK_MS as f64 / 1000.0);
         assert!(room.shots.is_empty(), "the ball broke on the cruiser");
-        assert!(
-            room.splats.is_empty(),
-            "a cruiser is not a score target: no splat, no point"
-        );
+        let splat = room.splats.first().expect("paint shows on the cruiser");
+        assert_eq!(splat.victim, POLICE_SHOOTER);
+        assert_eq!(splat.shooter, a);
         assert_eq!(room.players.get(&a).unwrap().player.score, 4);
+    }
+
+    #[test]
+    fn paint_over_a_cruiser_flies_on_to_its_target() {
+        let (mut room, car, plane) = mixed_squad(FLY_MIN_ALT_M);
+        // Put the plane over the start line and the car 20 m east of it, with a
+        // cruiser on the road midway between them.
+        room.players.get_mut(&car).unwrap().player.lon = 20.0 / 111_320.0;
+        room.players.get_mut(&plane).unwrap().player.lon = 0.0;
+        room.police.push(Police {
+            id: format!("{POLICE_SHOOTER}-1"),
+            lat: 0.0,
+            lon: 10.0 / 111_320.0,
+            bearing: 90.0,
+            speed_mph: 0.0,
+            target: None,
+            last_shot_tick: 0,
+        });
+        room.players.get_mut(&plane).unwrap().input.fire = true;
+        for _ in 0..20 {
+            step_room(&mut room);
+            if !room.splats.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(
+            room.players[&car].player.health,
+            100 - HIT_DAMAGE,
+            "the plane's ball passes over the cruiser and paints the car"
+        );
+        assert_eq!(room.players[&plane].player.score, POINTS_PER_HIT);
+        room.players.get_mut(&plane).unwrap().input.fire = false;
+        // The same ball at road height is still absorbed by the cruiser.
+        room.next_shot += 1;
+        room.shots.push(Paintball {
+            id: room.next_shot,
+            shooter: plane.clone(),
+            lat: 0.0,
+            lon: 20.0 / 111_320.0,
+            altitude: MUZZLE_HEIGHT_M,
+            east: -SHOT_SPEED_MPS,
+            north: 0.0,
+            up: 0.0,
+            range: SHOT_RANGE_M,
+            life_ticks: SHOT_LIFETIME_TICKS,
+            born_tick: room.tick,
+        });
+        for _ in 0..10 {
+            step_shots(&mut room, TICK_MS as f64 / 1000.0);
+        }
+        assert!(
+            room.shots.is_empty(),
+            "a ball at road height breaks on the cruiser"
+        );
     }
 
     #[test]
@@ -3792,7 +3932,13 @@ mod tests {
         step_shots(&mut room, TICK_MS as f64 / 1000.0);
         assert_eq!(room.phoenix.health, PHOENIX_MAX_HEALTH - HIT_DAMAGE as u16);
         assert_eq!(room.phoenix.last_hit_by.as_deref(), Some(a.as_str()));
-        assert!(room.splats.is_empty(), "paint in mid-air draws nothing");
+        let splat = room.splats.first().expect("paint shows on the bird");
+        assert_eq!(splat.victim, PHOENIX_ID);
+        assert_eq!(splat.shooter, a);
+        assert!(
+            (splat.altitude - altitude).abs() < 1.0,
+            "the splat rides the height the ball broke at, not the road"
+        );
         assert_eq!(
             room.players.get(&a).unwrap().player.score,
             3,
@@ -3980,8 +4126,8 @@ mod tests {
         assert_eq!(live.player.score, 4, "a shell takes a point");
         assert_eq!(live.player.health, 100 - ARIZONA_SHOT_DAMAGE);
 
-        // A driver's ball reaches her hull and stops: no splat, no point, and
-        // nothing to draw.
+        // A driver's ball reaches her hull and stops: the paint shows on the
+        // steel, pays nothing, and breaks nothing.
         room.next_shot += 1;
         room.shots.push(Paintball {
             id: room.next_shot,
@@ -3999,9 +4145,10 @@ mod tests {
         let before = room.players.get(&a).unwrap().player.score;
         step_shots(&mut room, TICK_MS as f64 / 1000.0);
         assert!(room.shots.is_empty(), "the ball broke on the hull");
+        assert_eq!(room.splats.len(), 2, "the shell's splat and the paint on her hull");
         assert!(
-            room.splats.len() == 1,
-            "only the shell's splat exists; paint on steel draws nothing"
+            room.splats.iter().any(|splat| splat.victim == ARIZONA_ID),
+            "the driver's paint shows on the hull"
         );
         assert_eq!(
             room.players.get(&a).unwrap().player.score,
@@ -4219,6 +4366,7 @@ mod tests {
         let json = serde_json::to_value(snapshot(&room)).unwrap();
         assert_eq!(json["splats"][0]["victim"], b);
         assert_eq!(json["splats"][0]["shooter"], a);
+        assert!(json["splats"][0]["altitude"].is_number(), "paint carries its height");
         assert_eq!(json["shots"].as_array().unwrap().len(), 0);
         for _ in 0..(SPLAT_LIFETIME_TICKS + 2) {
             step_room(&mut room);
@@ -4565,19 +4713,23 @@ mod tests {
         assert_eq!(room.players[&id].player.checkpoint, 0);
     }
 
-    #[test]
-    fn a_car_cannot_paint_a_plane_but_two_planes_at_one_height_can() {
-        // Air fights air and cars fight cars: one physics, a band per target.
+    /// A car on the road and a plane 20 m east of it, both facing east.
+    fn mixed_squad(plane_altitude: f64) -> (Room, String, String) {
         let mut room = Room::default();
         let car = enter(
             &mut room,
-            Join { name: "Car".into(), resume_token: None, route: vec![], mode: None },
+            Join {
+                name: "Driver 10".into(),
+                resume_token: None,
+                route: vec![Point { lat: 0.0, lon: 0.0 }, Point { lat: 0.0, lon: 0.01 }],
+                mode: None,
+            },
         )
         .unwrap();
         let plane = enter(
             &mut room,
             Join {
-                name: "Plane".into(),
+                name: "Pilot 42".into(),
                 resume_token: None,
                 route: vec![],
                 mode: Some("fly".into()),
@@ -4587,48 +4739,103 @@ mod tests {
         for id in [&car, &plane] {
             let live = room.players.get_mut(id).unwrap();
             live.player.lat = 0.0;
+            live.player.lon = 0.0;
             live.player.bearing = 90.0;
         }
-        room.players.get_mut(&plane).unwrap().player.lon = 12.0 / 111_320.0;
+        let live = room.players.get_mut(&plane).unwrap();
+        live.player.lon = 20.0 / 111_320.0;
+        live.player.altitude = plane_altitude;
+        (room, car, plane)
+    }
+
+    #[test]
+    fn a_car_paints_a_low_flying_plane_for_a_point() {
+        let (mut room, car, plane) = mixed_squad(FLY_MIN_ALT_M);
         room.players.get_mut(&car).unwrap().input.fire = true;
-        for _ in 0..40 {
+        for _ in 0..20 {
+            step_room(&mut room);
+            if !room.splats.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(
+            room.players[&plane].player.health,
+            100 - HIT_DAMAGE,
+            "a car's ball arcs up to a plane at 12 m"
+        );
+        assert_eq!(room.players[&car].player.score, POINTS_PER_HIT);
+        assert!(room
+            .splats
+            .iter()
+            .any(|splat| splat.shooter == car && splat.victim == plane));
+    }
+
+    #[test]
+    fn a_plane_paints_a_car_from_low_altitude_for_a_point() {
+        let (mut room, car, plane) = mixed_squad(FLY_MIN_ALT_M);
+        // Put the plane over the start line and the car 20 m east of it.
+        room.players.get_mut(&car).unwrap().player.lon = 20.0 / 111_320.0;
+        room.players.get_mut(&plane).unwrap().player.lon = 0.0;
+        room.players.get_mut(&plane).unwrap().input.fire = true;
+        for _ in 0..20 {
+            step_room(&mut room);
+            if !room.splats.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(
+            room.players[&car].player.health,
+            100 - HIT_DAMAGE,
+            "a plane's ball dives to a car on the road"
+        );
+        assert_eq!(room.players[&plane].player.score, POINTS_PER_HIT);
+        assert!(room
+            .splats
+            .iter()
+            .any(|splat| splat.shooter == plane && splat.victim == car));
+    }
+
+    #[test]
+    fn a_car_auto_turret_paints_a_low_plane() {
+        let (mut room, car, plane) = mixed_squad(FLY_MIN_ALT_M);
+        {
+            let live = room.players.get_mut(&car).unwrap();
+            live.input.auto = true;
+            live.aimed = true;
+        }
+        for _ in 0..80 {
+            step_room(&mut room);
+            if !room.splats.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(
+            room.players[&plane].player.health,
+            100 - HIT_DAMAGE,
+            "the radar picks the low plane and the turret fires on it"
+        );
+        assert_eq!(room.players[&car].player.score, POINTS_PER_HIT);
+    }
+
+    #[test]
+    fn a_plane_at_cruising_height_is_out_of_reach_of_the_road() {
+        let (mut room, car, plane) = mixed_squad(FLY_START_ALT_M);
+        {
+            let live = room.players.get_mut(&car).unwrap();
+            live.input.auto = true;
+            live.aimed = true;
+        }
+        for _ in 0..60 {
             step_room(&mut room);
         }
         assert_eq!(
             room.players[&plane].player.health, 100,
-            "a car's arc cannot reach a plane"
+            "70 m is above the ball's arc"
         );
-        assert!(room.splats.is_empty());
-        // A second plane at the SAME height paints the first.
-        room.players.get_mut(&car).unwrap().input.fire = false;
-        let wing = enter(
-            &mut room,
-            Join {
-                name: "Wing".into(),
-                resume_token: None,
-                route: vec![],
-                mode: Some("fly".into()),
-            },
-        )
-        .unwrap();
-        for id in [&car, &plane, &wing] {
-            let live = room.players.get_mut(id).unwrap();
-            live.player.altitude = FLY_START_ALT_M;
-        }
-        room.players.get_mut(&wing).unwrap().player.lat = 0.0;
-        room.players.get_mut(&wing).unwrap().player.lon = 0.0;
-        room.players.get_mut(&wing).unwrap().player.bearing = 90.0;
-        room.players.get_mut(&plane).unwrap().player.lat = 0.0;
-        room.players.get_mut(&plane).unwrap().player.lon = 12.0 / 111_320.0;
-        room.players.get_mut(&wing).unwrap().input.fire = true;
-        for _ in 0..12 {
-            step_room(&mut room);
-        }
-        // A held trigger fires every 9 ticks, and the ball takes 4 to cross
-        // 12 m, so the count is the hits that landed — each one a point.
-        let hits = (100 - room.players[&plane].player.health) / HIT_DAMAGE;
-        assert!(hits >= 1, "a plane at the same height is painted");
-        assert_eq!(room.players[&wing].player.score, u32::from(hits));
+        assert!(room.splats.is_empty(), "no hit and no splat");
+        assert_eq!(room.players[&car].player.lock.as_deref(), Some(plane.as_str()));
+        assert!(room.shots.is_empty(), "no ball leaves a gun that cannot reach");
+        assert!(!room.players[&car].auto_fire, "so the trigger stays shut");
     }
 
     #[test]
@@ -4842,6 +5049,261 @@ mod tests {
     }
 
     #[test]
+    fn race_bots_follow_bends_between_gates_and_finish() {
+        let (mut room, id) = race_grid();
+        let start = &room.route[0];
+        let (lat, lon) = (start.lat, start.lon);
+        let corners = [(0.,0.),(0.,160.),(90.,250.),(90.,340.),(-30.,340.),(-30.,510.),(60.,600.),(60.,740.)];
+        room.route = corners.windows(2).flat_map(|pair| {
+            (0..12).map(move |i| {
+                let mix = |a: f64,b: f64| a+(b-a)*i as f64/12.;
+                let (x,y) = (mix(pair[0].0,pair[1].0),mix(pair[0].1,pair[1].1));
+                Point {lat:lat+y/111320.,lon:lon+x/(111320.*lat.to_radians().cos())}
+            })
+        }).collect();
+        room.route.push(Point {lat:lat+740./111320.,lon:lon+60./(111320.*lat.to_radians().cos())});
+        start_race(&mut room, 1, Instant::now());
+        let mut passed = false;
+        for _ in 0..4800 {
+            step_room(&mut room);
+            passed |= room.players.values().any(|p| p.bot && p.player.lat > lat+5./111320.);
+            if room.race.as_ref().unwrap().ended { break; }
+        }
+        assert!(passed);
+        assert_eq!(room.players[&id].player.lap,0);
+        assert!(room.players.values().any(|p| p.bot && p.player.lap == RACE_LAPS));
+    }
+
+    #[test]
+    fn race_bot_checks_both_lanes_before_passing() {
+        let (mut room, _) = race_grid();
+        let (lat, lon) = (room.route[0].lat, room.route[0].lon);
+        // Travelling east: north is left. A faster car is closing from behind.
+        for (id, side) in [("bot-2", 2.8), ("bot-3", -2.8)] {
+            let car = &mut room.players.get_mut(id).unwrap().player;
+            (car.lat, car.lon) = offset(lat, lon, -20.0, 90.0);
+            car.lat += side / 111_320.0;
+            car.speed_mph = 85.0;
+        }
+        room.players.get_mut("bot-1").unwrap().player.speed_mph = 45.0;
+        let field = race_driver::traffic(&room);
+        let ace = room.players.get_mut("bot-1").unwrap();
+        drive_bot(ace, &room.route, &field);
+        assert!(ace.input.brake);
+        assert_eq!(ace.pass_offset, 0.0);
+        room.players.remove("bot-3");
+        let field = race_driver::traffic(&room);
+        let ace = room.players.get_mut("bot-1").unwrap();
+        drive_bot(ace, &room.route, &field);
+        assert!(ace.pass_offset > 0.0);
+        assert!(ace.input.steering > 0.0);
+    }
+
+    #[test]
+    fn race_defense_covers_inside_early_but_leaves_room_for_a_late_challenge() {
+        for (gap, side, defend) in [(22.0, 0.0, true), (22.0, 1.6, false), (11.0, 0.0, false), (4.0, 0.0, false)] {
+            let (mut room, id) = race_grid();
+            let corner = &room.route[1];
+            for (name, back, speed) in [("bot-1", 65.0, 40.0), (&id[..], 65.0 + gap, 53.0)] {
+                let p = &mut room.players.get_mut(name).unwrap().player;
+                (p.lat, p.lon) = offset(corner.lat, corner.lon, -back, 90.0);
+                p.speed_mph = speed;
+                p.bearing = 90.0;
+            }
+            room.players.get_mut(&id).unwrap().player.lat += side / 111_320.0;
+            let field = race_driver::traffic(&room);
+            let bot = room.players.get_mut("bot-1").unwrap();
+            drive_bot(bot, &room.route, &field);
+            // East to north is a left turn.
+            assert_eq!(bot.pass_offset < 0.0, defend, "gap {gap}");
+            if defend {
+                drive_bot(bot, &room.route, &[]);
+                assert!(bot.pass_offset < 0.0, "hold the chosen line");
+            } else {
+                assert_eq!(bot.pass_offset, 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn race_bot_brakes_for_a_sliding_car_before_it_crosses_the_line() {
+        let (mut room, id) = race_grid();
+        let p = &mut room.players.get_mut(&id).unwrap().player;
+        p.lat += 4.0 / 111_320.0;
+        p.lateral_mps = 8.0;
+        p.bearing = 90.0;
+        let field = race_driver::traffic(&room);
+        let bot = room.players.get_mut("bot-1").unwrap();
+        bot.player.speed_mph = 40.0;
+        drive_bot(bot, &room.route, &field);
+        assert!(bot.input.brake);
+        assert!(bot.pass_offset >= 0.0);
+    }
+
+    #[test]
+    fn race_bots_do_not_both_merge_into_an_empty_centre_lane() {
+        let (mut room, _) = race_grid();
+        let start = &room.route[0];
+        for (name, side, distance, speed) in [("bot-1", -2.8, 108.0, 52.0), ("bot-2", 2.8, 102.0, 67.0)] {
+            let bot = room.players.get_mut(name).unwrap();
+            bot.pass_offset = side;
+            let p = &mut bot.player;
+            (p.lat,p.lon) = offset(start.lat,start.lon,distance,90.0);
+            p.lat -= side / 111_320.0;
+            p.speed_mph = speed;
+            p.bearing = 90.0;
+        }
+        let field = race_driver::traffic(&room);
+        for name in ["bot-1", "bot-2"] {
+            let bot = room.players.get_mut(name).unwrap();
+            let lane = bot.pass_offset;
+            drive_bot(bot, &room.route, &field);
+            assert_eq!(bot.pass_offset, lane);
+            assert!(bot.input.steering.abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn race_bot_leaves_stopping_room_for_a_sudden_wall_stop() {
+        let (mut room, id) = race_grid();
+        let corner = &room.route[1];
+        for (name, back, speed) in [("bot-1", 110.0, 75.0), (&id[..], 84.0, 50.0)] {
+            let p = &mut room.players.get_mut(name).unwrap().player;
+            (p.lat, p.lon) = offset(corner.lat, corner.lon, -back, 90.0);
+            p.speed_mph = speed;
+            p.bearing = 90.0;
+        }
+        let field = race_driver::traffic(&room);
+        let bot = room.players.get_mut("bot-1").unwrap();
+        let (_, mph) = race_driver::plan(bot, &room.route, 0, 1, &field);
+        assert!((mph * 0.44704).powi(2) / 37.5 < 26.0 - 5.0);
+    }
+
+    #[test]
+    fn race_bot_unwinds_an_established_cover_before_the_apex() {
+        let (mut room, _) = race_grid();
+        let corner = &room.route[1];
+        let bot = room.players.get_mut("bot-1").unwrap();
+        bot.pass_offset = -1.25;
+        bot.player.speed_mph = 20.0;
+        bot.player.bearing = 90.0;
+        let mut previous = -2.0;
+        for run in [25.0, 16.0, 9.0] {
+            (bot.player.lat,bot.player.lon) = offset(corner.lat, corner.lon, -run, 90.0);
+            drive_bot(bot, &room.route, &[]);
+            assert!(bot.input.steering > previous && bot.input.steering < 0.0);
+            previous = bot.input.steering;
+        }
+        (bot.player.lat,bot.player.lon) = offset(corner.lat, corner.lon, -6.0, 90.0);
+        drive_bot(bot, &room.route, &[]);
+        assert_eq!(bot.pass_offset, 0.0);
+    }
+
+    #[test]
+    fn race_bots_queue_before_converging_and_through_the_apex() {
+        for (run, gap, side, heading, speed) in [
+            (94.0, 6.0, 2.9, 90.0, 100.0),
+            (3.0, 2.0, 4.0, 35.0, 17.0),
+        ] {
+            let (mut room, _) = race_grid();
+            let corner = &room.route[1];
+            for (id, back) in [("bot-1", run), ("bot-2", run - gap)] {
+                let p = &mut room.players.get_mut(id).unwrap().player;
+                (p.lat,p.lon) = offset(corner.lat, corner.lon, -back, 90.0);
+                p.speed_mph = speed;
+                p.bearing = heading;
+            }
+            room.players.get_mut("bot-2").unwrap().player.lat += side / 111_320.0;
+            let field = race_driver::traffic(&room);
+            let bot = room.players.get_mut("bot-1").unwrap();
+            drive_bot(bot, &room.route, &field);
+            assert!(bot.input.brake, "run {run}");
+        }
+    }
+
+    #[test]
+    fn race_bot_only_starts_a_pass_with_enough_straight_left() {
+        for (run, pass) in [(55.0, false), (145.0, true)] {
+            let (mut room, id) = race_grid();
+            let corner = &room.route[1];
+            for (name, back, speed) in [("bot-1", run, 45.0), (&id[..], run - 14.0, 38.0)] {
+                let p = &mut room.players.get_mut(name).unwrap().player;
+                (p.lat, p.lon) = offset(corner.lat, corner.lon, -back, 90.0);
+                p.speed_mph = speed;
+                p.bearing = 90.0;
+            }
+            let field = race_driver::traffic(&room);
+            let bot = room.players.get_mut("bot-1").unwrap();
+            drive_bot(bot, &room.route, &field);
+            assert_eq!(bot.pass_offset != 0.0, pass);
+        }
+    }
+
+    #[test]
+    fn race_bots_brake_for_upcoming_turns_before_steering() {
+        let (mut room, _) = race_grid();
+        let bot = room.players.get_mut("bot-1").unwrap();
+        bot.player.speed_mph = 95.0;
+        drive_bot(bot, &room.route, &[]);
+        assert!(bot.input.throttle);
+        bot.player.lon = room.route[1].lon - 0.0003;
+        drive_bot(bot, &room.route, &[]);
+        assert!(bot.input.brake && !bot.input.throttle);
+    }
+
+    #[test]
+    fn race_grid_keeps_new_entries_clear_of_existing_cars() {
+        let (mut room, _) = race_grid();
+        enter(&mut room, Join {
+            name: "Lin".into(), resume_token: None, route: vec![], mode: Some("race".into()),
+        }).unwrap();
+        for a in room.players.values() {
+            for b in room.players.values() {
+                if a.player.id != b.player.id {
+                    assert!(distance_m(a.player.lat, a.player.lon, b.player.lat, b.player.lon) >= 5.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn race_clock_and_live_order_agree_between_gates() {
+        let (mut room, id) = race_grid();
+        room.players.get_mut("bot-1").unwrap().player.score = 99;
+        room.players.get_mut("bot-2").unwrap().player.checkpoint = 1;
+        let human = &mut room.players.get_mut(&id).unwrap().player;
+        human.checkpoint = 1;
+        human.lon = room.route[1].lon;
+        assert_eq!(snapshot(&room).players[0].id, id);
+        room.tick = GRID_TICKS + RACE_MATCH_MS / TICK_MS;
+        finish_race(&mut room);
+        assert_eq!(snapshot(&room).match_out.unwrap().winner.unwrap().name, "Dana");
+    }
+
+    #[test]
+    fn race_resets_slip_between_laps_but_holds_the_finish_line() {
+        let (mut room, id) = race_grid();
+        let finish = room.route.last().unwrap().clone();
+        let last = checkpoint_indices(&room.route).len() - 1;
+        for lap in 1..=RACE_LAPS {
+            let live = room.players.get_mut(&id).unwrap();
+            live.player.lat = finish.lat;
+            live.player.lon = finish.lon;
+            live.player.checkpoint = last;
+            live.player.lateral_mps = 3.0;
+            live.input.throttle = true;
+            update_checkpoints(&mut room);
+            finish_race(&mut room);
+            assert_eq!(room.players[&id].player.lap, lap);
+            assert_eq!(room.players[&id].player.lateral_mps, 0.0);
+        }
+        step_room(&mut room);
+        let car = &room.players[&id].player;
+        assert_eq!((car.lat, car.lon), (finish.lat, finish.lon));
+        assert_eq!(snapshot(&room).match_out.unwrap().remaining_ms, 0);
+    }
+
+    #[test]
     fn a_race_join_seats_a_field_of_bots_on_the_street() {
         let (room, a) = race_grid();
         let race = room.race.as_ref().expect("a race join starts a race");
@@ -4932,8 +5394,25 @@ mod tests {
     }
 
     #[test]
+    fn race_grid_holds_throttle_until_the_common_start() {
+        let (mut room, id) = race_grid();
+        room.players.get_mut(&id).unwrap().input.throttle = true;
+        assert_eq!(snapshot(&room).match_out.unwrap().countdown_ms, 3000);
+        for _ in 1..GRID_TICKS {
+            step_room(&mut room);
+        }
+        assert!(room.players.values().all(|p| p.player.speed_mph == 0.0));
+        step_room(&mut room);
+        let status = snapshot(&room).match_out.unwrap();
+        assert_eq!(status.countdown_ms, 0);
+        assert_eq!(status.remaining_ms, RACE_MATCH_MS);
+        assert!(room.players.values().all(|p| p.player.speed_mph > 0.0));
+    }
+
+    #[test]
     fn a_race_ends_on_the_third_lap_and_names_the_leader() {
         let (mut room, a) = race_grid();
+        room.tick = GRID_TICKS;
         {
             let human = &mut room.players.get_mut(&a).unwrap().player;
             human.lap = RACE_LAPS;
@@ -4955,7 +5434,7 @@ mod tests {
         let (mut room, _) = race_grid();
         // The room's clock is a tick count, so the race has to have been running
         // for longer than its fallback window before the next step can end it.
-        room.tick = RACE_MATCH_MS / TICK_MS + 1;
+        room.tick = GRID_TICKS + RACE_MATCH_MS / TICK_MS + 1;
         step_room(&mut room);
         assert!(
             room.race.as_ref().unwrap().ended,
@@ -5017,6 +5496,7 @@ mod tests {
         assert_eq!(room.race.as_ref().unwrap().round, 1);
         assert_eq!(room.players.values().filter(|live| live.bot).count(), RACE_BOTS);
         // End it, and the next race join is round two with a fresh grid.
+        room.tick = GRID_TICKS;
         room.players.get_mut(&a).unwrap().player.lap = RACE_LAPS;
         step_room(&mut room);
         assert!(room.race.as_ref().unwrap().ended);

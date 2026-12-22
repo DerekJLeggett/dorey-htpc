@@ -69,7 +69,7 @@ export class DriveMeshOptimizer {
       this.visited.add(bucket);
       for (const {primitiveOffset, primitiveLength, vertexLength} of segments) {
         // Do not let dense overview tiles or repeated uploads monopolize a frame.
-        if (primitiveLength < 32 || primitiveLength > 4096 || performance.now() - startTime > .75 ||
+        if (primitiveLength < 32 || primitiveLength > 2048 || performance.now() - startTime > .75 ||
             primitiveOffset < 0 ||
             primitiveOffset + primitiveLength > array.length) continue;
         const start = primitiveOffset * 3;

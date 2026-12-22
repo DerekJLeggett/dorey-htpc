@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AIRLINE_LIVERIES,
   AIRCRAFT_FRAGMENT_SHADER,
   AIRCRAFT_VERTEX_SHADER,
+  airlineLivery,
   aircraftColor,
   aircraftMesh,
+  liveryTint,
   aircraftModelMatrix,
   aircraftSpanMetres,
   detailedMesh,
@@ -149,6 +152,69 @@ describe('3D aircraft', () => {
     // stay, because hiding them would be a guess.
     expect(isSoftwareRenderer(null)).toBe(false);
     expect(isSoftwareRenderer('')).toBe(false);
+  });
+
+  it('gives each part its own index slice, so a livery can colour the tail apart', () => {
+    const mesh = aircraftMesh();
+    const ranges = mesh.ranges ?? [];
+    const indexRanges = mesh.indexRanges ?? [];
+    // Four boxes: fuselage, wings, tailplane, fin.
+    expect(ranges.length).toBe(4);
+    expect(indexRanges.length).toBe(4);
+    // The slices are contiguous and cover every vertex and every index once.
+    let nextVertex = 0;
+    for (const range of ranges) {
+      expect(range.start).toBe(nextVertex);
+      nextVertex += range.count;
+    }
+    expect(nextVertex).toBe(mesh.positions.length / 3);
+    let nextIndex = 0;
+    for (const range of indexRanges) {
+      expect(range.start).toBe(nextIndex);
+      expect(range.count % 3).toBe(0);
+      nextIndex += range.count;
+    }
+    expect(nextIndex).toBe(mesh.indices.length);
+    // 36 indices (12 triangles) a box.
+    expect(indexRanges.map((range) => range.count)).toEqual([36, 36, 36, 36]);
+  });
+
+  it('paints an airline livery on the model and keeps unknown callsigns plain', () => {
+    const united = airlineLivery('UAL123');
+    expect(united?.airline).toBe('United Airlines');
+    // The radio pads callsigns with spaces; that must not hide the airline.
+    expect(airlineLivery(' swa 42 ')?.airline).toBe('Southwest Airlines');
+    // A private callsign has no airline, even when it starts with letters.
+    expect(airlineLivery('N12345')).toBeNull();
+    expect(airlineLivery('')).toBeNull();
+    expect(airlineLivery(null)).toBeNull();
+    // An unknown designator falls back to the directory's IATA code.
+    expect(airlineLivery('ZZZ1')).toBeNull();
+    expect(airlineLivery('ZZZ1', 'oo')?.airline).toBe('SkyWest Airlines');
+    expect(airlineLivery('ZZZ1', 'XX')).toBeNull();
+
+    // Body and wings take the main colour; tailplane and fin take the second.
+    const livery = airlineLivery('DAL1')!;
+    expect(liveryTint(0, livery)).toEqual(liveryTint(1, livery));
+    expect(liveryTint(2, livery)).toEqual(liveryTint(3, livery));
+    expect(liveryTint(0, livery)).not.toEqual(liveryTint(3, livery));
+    expect(liveryTint(0, livery)).toEqual([0, 45 / 255, 91 / 255]);
+
+    // Every table entry is usable: valid codes, real colours, two distinct ones.
+    const icaos = new Set<string>();
+    for (const entry of AIRLINE_LIVERIES) {
+      expect(entry.icao).toMatch(/^[A-Z]{3}$/);
+      expect(entry.iata).toMatch(/^[A-Z0-9]{2}$/);
+      expect(icaos.has(entry.icao)).toBe(false);
+      icaos.add(entry.icao);
+      expect(entry.primary).not.toEqual(entry.accent);
+      for (const channel of [...entry.primary, ...entry.accent]) {
+        expect(channel).toBeGreaterThanOrEqual(0);
+        expect(channel).toBeLessThanOrEqual(255);
+      }
+      // The callsign prefix in the table is the one that finds the entry.
+      expect(airlineLivery(`${entry.icao}12`)?.icao).toBe(entry.icao);
+    }
   });
 
   it('asks the driver for the unmasked renderer name, and never throws', () => {

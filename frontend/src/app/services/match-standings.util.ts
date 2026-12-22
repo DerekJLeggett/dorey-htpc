@@ -46,6 +46,7 @@ export function matchStandings(
   selfId: string | null,
   hostId: string | null = null,
   fixerId: string | null = null,
+  order: 'points' | 'race' = 'points',
 ): StandingRow[] {
   const rows = players
     .filter((player) => !!player && typeof player.id === 'string')
@@ -60,6 +61,10 @@ export function matchStandings(
       flying: player.mode === 'fly',
       bot: player.bot === true,
     }));
-  rows.sort((left, right) => right.score - left.score || right.lap - left.lap);
+  // In a race the caller supplies the live classification, including the
+  // room's distance-to-gate tiebreak. Only combat rounds rank by points.
+  if (order === 'points') {
+    rows.sort((left, right) => right.score - left.score || right.lap - left.lap);
+  }
   return rows.map((row, index) => ({ ...row, rank: index + 1 }));
 }

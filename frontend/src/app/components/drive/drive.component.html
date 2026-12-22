@@ -294,8 +294,14 @@
               <summary>How scoring works</summary>
               <ul>
                 <li>
-                  <strong>Paint a car: +1.</strong> Three hits (34 hp each on a
-                  100 hp car) wreck it: <strong>+5</strong> more.
+                  <strong>Paint a rival: +1.</strong> A car or a low-flying
+                  plane. Three hits (34 hp each on a 100 hp ride) wreck it:
+                  <strong>+5</strong> more.
+                </li>
+                <li>
+                  <strong>Planes fly at 12–300 m.</strong> A plane must come down
+                  inside 38 m to paint a car, and a driver can paint a plane
+                  that low. A plane does not score gates.
                 </li>
                 <li>
                   <strong>Five gates a lap: +3.</strong> A gate counts within
@@ -439,6 +445,7 @@
         #stage
         [class.drive-stage--idle]="!sequence().length"
         [class.drive-stage--room]="multiplayer.online()"
+        [class.drive-stage--impact]="impactFlash()"
         [attr.data-renderer]="rendererLabel()"
       >
         <div
@@ -467,8 +474,8 @@
 
         <!-- How fast the picture is going: a vignette and speed streaks over the
              stage, driven by the car's own speed and slide (see `rushLevel`).
-             Decorative, never a control, and at zero opacity it costs nothing. -->
-        <div class="drive-rush" aria-hidden="true" [style.opacity]="rushLevel()"></div>
+             The faint base vignette keeps the texture ready between laps. -->
+        <canvas #rush class="drive-rush" aria-hidden="true" [style.opacity]="rushLevel()"></canvas>
 
         <!-- The road from above, turned so the car faces up: the next two
              blocks, at a glance, over the windscreen view. The legend under it
@@ -640,7 +647,9 @@
                 <p class="drive-scoreboard__clock" [attr.data-match-state]="round.state">
                   @if (round.state === 'live') {
                     ⏱ Round {{ round.round }} · {{ matchClock() }} left
-                    <span class="drive-scoreboard__length">· {{ matchLengthLabel() }} rounds</span>
+                    @if (!round.race) {
+                      <span class="drive-scoreboard__length">· {{ matchLengthLabel() }} rounds</span>
+                    }
                   } @else if (round.winner) {
                     🏁 {{ round.winner.name }} took round {{ round.round }} with
                     {{ round.winner.score }} pts
@@ -658,6 +667,9 @@
                 <div
                   [class.drive-scoreboard__self]="player.id === multiplayer.playerId()"
                   [attr.data-health]="player.health"
+                  [attr.data-player]="player.name"
+                  [attr.data-mode]="player.mode"
+                  [attr.data-score]="player.score"
                 >
                   <span class="drive-scoreboard__name">
                     {{ index + 1 }}.
@@ -676,7 +688,7 @@
                     @if (player.mode === 'fly') {
                       🚁 {{ flightHeight(player) }} · {{ player.score }} pts
                     } @else if (raceLive()) {
-                      lap {{ player.lap }}/{{ raceLaps }} · {{ player.score }} pts
+                      lap {{ player.lap >= raceLaps ? raceLaps : player.lap + 1 }}/{{ raceLaps }} · {{ player.score }} pts
                     } @else {
                       {{ player.score }} pts · lap {{ player.lap }}
                     }
@@ -750,7 +762,11 @@
                 (pointercancel)="endVictoryDrag($event)"
               >
                 <p class="drive-victory__kicker">
-                  Round {{ round.round }} · final · {{ matchLengthLabel() }} rounds
+                  @if (round.race) {
+                    Race {{ round.round }} · final standings
+                  } @else {
+                    Round {{ round.round }} · final · {{ matchLengthLabel() }} rounds
+                  }
                 </p>
                 <h2>
                   @if (round.winner) {
@@ -817,6 +833,8 @@
                 <p class="drive-victory__next">
                   @if (victoryLive()) {
                     The next round is running — close this when you have read it.
+                  } @else if (round.race) {
+                    Leave the room and choose Racing to start another race.
                   } @else if (round.state === 'awaiting-map') {
                     The street is changing — {{ nextMapLine() }}
                   } @else {
@@ -1087,6 +1105,10 @@
             class="drive-hud"
             id="drive-hud"
             [class.drive-hud--collision]="collision() !== null"
+            [class.drive-hud--compact]="hudCompact()"
+            [attr.data-over-limit]="overLimit() ? overLimitMph() : null"
+            [attr.data-impact-mph]="impactMph() || null"
+            [attr.data-action-note]="actionNote()"
             [attr.data-lat]="cityHud()?.lat"
             [attr.data-lon]="cityHud()?.lon"
             [attr.data-bearing]="cityHud()?.bearing"
@@ -1106,11 +1128,21 @@
             [attr.data-signage]="signageKinds()"
           >
             <span class="drive-hud__mileage">{{ progress() }}</span>
-            <span class="drive-hud__speed">{{ speedText() }}</span>
+            <span class="drive-hud__speed" [class.drive-hud__speed--over]="overLimit()">{{ speedText() }}</span>
             @if (!pilotActive()) {
-              <span class="drive-hud__limit">{{ policeLimit() }} mph limit</span>
+              <span class="drive-hud__limit" [class.drive-hud__limit--over]="overLimit()">{{ policeLimit() }} mph limit@if (overLimit()) { · {{ overLimitMph() }} over }</span>
             }
-            @if (multiplayer.online() && !pilotActive() && speed() === 0) {
+            @if (overLimit()) {
+              <span class="drive-hud__over" role="status" [attr.data-over-mph]="overLimitMph()">⚠ {{ overLimitMph() }} mph over limit — ease off</span>
+            }
+            <button
+              type="button"
+              class="drive-hud__toggle"
+              (click)="toggleHudInfo()"
+              [attr.aria-expanded]="!hudCompact()"
+              [attr.aria-label]="hudCompact() ? 'Show extra drive info' : 'Hide extra drive info'"
+            >{{ hudCompact() ? 'More info' : 'Less info' }}</button>
+            @if (multiplayer.online() && !pilotActive() && speed() === 0 && !throttle() && match()?.state !== 'ended') {
               <!-- A room's grid is a place to be shot at: a car that has just
                    joined is told the one press that leaves it. -->
               <span class="drive-hud__go">Hold {{ controlLabel('throttle') }} to go</span>
@@ -1151,7 +1183,11 @@
                 [attr.data-race-route]="raceRoutePaint()"
                 [attr.data-race-gates]="raceGateCount()"
               >
-                🏁 {{ raceLapText() }}
+                @if (gridSeconds()) {
+                  🏁 Start in {{ gridSeconds() }} · Hold {{ controlLabel('throttle') }}
+                } @else {
+                  🏁 {{ raceLapText() }}
+                }
                 @if (racePositionText(); as place) {
                   · {{ place }}
                 }
@@ -1217,6 +1253,9 @@
                 [attr.data-police-limit]="policeLimit()"
               >{{ police }}</span>
             }
+            @if (actionNote(); as note) {
+              <span class="drive-hud__action" role="status">{{ note }}</span>
+            }
             @if (collisionText(); as hit) {
               <span class="drive-hud__collision" role="status" [attr.data-collision]="collision()">
                 @if (collision() === 'building') {
@@ -1279,30 +1318,29 @@
               </span>
             }
             @if (conditionsText(); as conditions) {
-              <span class="drive-hud__weather">{{ conditions }}</span>
+              <span class="drive-hud__weather drive-hud__info">{{ conditions }}</span>
             }
             @if (gripText(); as grip) {
-              <span class="drive-hud__grip" role="status">{{ grip }}</span>
+              <span class="drive-hud__grip drive-hud__info" role="status">{{ grip }}</span>
             }
             @if (cityHud()) {
               <!-- Only once there is a road under the car: a level over no road
                    would name vehicles nothing is drawing. -->
-              <span
-                class="drive-hud__traffic"
+                            <span class="drive-hud__traffic drive-hud__info"
                 role="status"
                 [class.drive-hud__traffic--busy]="trafficLevel() === 'busy' || trafficLevel() === 'jammed'"
                 [class.drive-hud__traffic--clear]="trafficLevel() === 'clear'"
                 [attr.data-traffic]="trafficLevel()"
                 [attr.data-traffic-count]="trafficVehicles()"
               >{{ trafficText() }}</span>
-              <span class="drive-hud__traffic-note drive-hud__ambient">{{ trafficNote() }}</span>
+              <span class="drive-hud__traffic-note drive-hud__ambient drive-hud__info">{{ trafficNote() }}</span>
               @if (!cityReady() && signBoard().length) {
                 <!-- The board the car is about to pass, as WORDS only where
                      there is no map to stand it on: in the city view it is a
                      marker at its own coordinate. Silent when none is near — a
                      sign is a place, not a claim about the road. -->
                 <span
-                  class="drive-hud__sign"
+                  class="drive-hud__sign drive-hud__info"
                   role="status"
                   [attr.data-sign]="signHeading()"
                 >
@@ -1315,7 +1353,7 @@
               @if (alertLine(); as warning) {
                 <!-- A regional notice has no coordinate, so it is a sentence
                      rather than a place on the road. -->
-                <span class="drive-hud__alert" role="status" [attr.data-alerts]="alertMore() + 1">
+                <span class="drive-hud__alert drive-hud__info" role="status" [attr.data-alerts]="alertMore() + 1">
                   <span class="drive-hud__alert-head">
                     ⚠ AZ 511 alert@if (alertWhere(); as where) { · {{ where }}}
                   </span>

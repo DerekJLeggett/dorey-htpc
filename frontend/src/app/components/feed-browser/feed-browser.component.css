@@ -32,6 +32,29 @@
   padding: 4.75rem 1.5rem 4rem;
 }
 
+/* My Feeds: the reader takes the viewport below the shell header. Trim the
+   page padding, drop the width cap and give the reader a fixed-height flex
+   column so it never runs past the bottom of the view. */
+.fb-root:has(app-subscriptions) {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  height: calc(100dvh - var(--app-header-height, 3.5rem));
+  min-height: 0;
+  padding: 0.75rem 1rem;
+  box-sizing: border-box;
+}
+.fb-root:has(app-subscriptions) .fb-pagemodes {
+  flex: 0 0 auto;
+  margin-bottom: 0.5rem;
+}
+.fb-root:has(app-subscriptions) app-subscriptions {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 /* ── Toast ── */
 .fb-toast {
   position: fixed;

@@ -203,6 +203,9 @@
               <strong>{{ card.label }}</strong>
             }
             <p class="world-flight__line">{{ card.label }} · <code>{{ card.hex }}</code></p>
+            @if (card.detail) {
+              <p class="world-flight__line">{{ card.detail }}</p>
+            }
             @if (card.codes) {
               <p class="world-flight__route">{{ card.codes }}</p>
             }
@@ -226,10 +229,13 @@
       <p class="world-note">
         The same RTL-SDR the tuner uses hears aircraft at 1090 MHz; the shell
         starts <code>readsb</code> (or <code>dump1090-fa</code> /
-        <code>dump1090</code>) when one is installed. A dot is coloured by
-        altitude — grey on the ground — and a press names the aircraft. A trail
-        is that aircraft's last ~3 minutes of positions. The tuner cannot tune
-        while this runs.
+        <code>dump1090</code>) when one is installed. Each aircraft is drawn as a
+        3D model at its altitude, in the airline's logo colours when the callsign
+        names an airline we know; others keep the altitude colour. On a box with
+        a GPU, a pad on the ground and a vertical column under the model show its
+        height in the tilted view. A press names the aircraft; its label and the
+        flight card show altitude, speed and bearing. A trail is that aircraft's
+        last ~3 minutes of positions. The tuner cannot tune while this runs.
       </p>
     </details>
 

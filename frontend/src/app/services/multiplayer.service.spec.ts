@@ -16,10 +16,19 @@ import {
   playerMode,
   roomPreviewLine,
   routeSignature,
+  sameRoute,
   validRoute,
 } from './multiplayer.service';
 
 describe('multiplayer service helpers', () => {
+  it('keeps repeated snapshots stable while detecting an edited bend', () => {
+    const points = [{lat: 1, lon: 2}, {lat: 2, lon: 3}, {lat: 4, lon: 4}];
+    const copy = points.map(p => ({...p}));
+    expect(sameRoute(points, copy)).toBe(true);
+    copy[1].lon += .00001;
+    expect(sameRoute(points, copy)).toBe(false);
+    expect(sameRoute(points, points.slice(1))).toBe(false);
+  });
   it('reads a room mode, and puts anything else on the road', () => {
     expect(playerMode('fly')).toBe('fly');
     expect(playerMode(' FLY ')).toBe('fly');
@@ -158,6 +167,10 @@ describe('the next street a page offers', () => {
   });
 
   it('reads a race only when the room says it is one, and words it as a race', () => {
+    const grid = { race: true, state: 'live', round: 1, countdownMs: 2500 };
+    expect(parseMatch(grid)?.countdownMs).toBe(2500);
+    expect(parseMatch({ ...grid, state: 'ended' })?.countdownMs).toBeUndefined();
+    expect(parseMatch({ ...grid, countdownMs: -5 })?.countdownMs).toBeUndefined();
     const race = parseMatch({
       race: true,
       round: 2,

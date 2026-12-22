@@ -174,6 +174,8 @@ export interface MultiplayerSplat {
   victim: string;
   lat: number;
   lon: number;
+  /** Metres above the street where the ball broke; absent on an older room. */
+  altitude?: number;
   ageMs: number;
 }
 
@@ -241,6 +243,7 @@ export interface MultiplayerMatch {
   state: MultiplayerMatchState;
   /** True while the room is running a competitive lap race. */
   race?: boolean;
+  countdownMs?: number;
   remainingMs: number;
   /** How long a full round is here, so the lobby can quote the host's length. */
   matchMs?: number;
@@ -303,13 +306,17 @@ export class MultiplayerService {
   readonly playerId = signal<string | null>(null);
   readonly players = signal<MultiplayerPlayer[]>([]);
   readonly police = signal<MultiplayerPolice[]>([]);
-  readonly route = signal<MultiplayerPoint[]>([]);
+  // The host repeats the whole course at 20 Hz. Preserve the signal value
+  // across identical packets so the map doesn't move layers or retile gates.
+  readonly route = signal<MultiplayerPoint[]>([], {equal: sameRoute});
   readonly shots = signal<MultiplayerShot[]>([]);
   readonly splats = signal<MultiplayerSplat[]>([]);
   /** The round this room is playing: its clock, its state and its last winner. */
   readonly match = signal<MultiplayerMatch | null>(null);
   /** The room's map boundary: its centre and the radius it enforces. */
-  readonly map = signal<MultiplayerMap | null>(null);
+  readonly map = signal<MultiplayerMap | null>(null, {
+    equal: (a, b) => a?.lat === b?.lat && a?.lon === b?.lon && a?.radiusM === b?.radiusM,
+  });
   /** The player whose map size is in force, as the room names them. */
   readonly hostId = signal<string | null>(null);
   /** The room's open undo window, for every page's ghost corridor. */
@@ -731,6 +738,10 @@ export function cleanDisplayName(value: string): string {
   return clean || 'Driver';
 }
 
+export function sameRoute(a: readonly MultiplayerPoint[], b: readonly MultiplayerPoint[]): boolean {
+  return a.length === b.length && a.every((p,i) => p.lat === b[i].lat && p.lon === b[i].lon);
+}
+
 export function validRoute(route: MultiplayerPoint[]): MultiplayerPoint[] {
   return route
     .filter(
@@ -981,6 +992,7 @@ export function parseMatch(raw: unknown): MultiplayerMatch | null {
     round?: unknown;
     state?: unknown;
     race?: unknown;
+    countdownMs?: unknown;
     remainingMs?: unknown;
     matchMs?: unknown;
     winner?: unknown;
@@ -1008,6 +1020,9 @@ export function parseMatch(raw: unknown): MultiplayerMatch | null {
     round: Math.round(round),
     state: row.state === 'ended' || row.state === 'awaiting-map' ? row.state : 'live',
     ...(row.race === true ? { race: true } : {}),
+    ...(row.race === true && row.state === 'live' && typeof row.countdownMs === 'number' &&
+      Number.isFinite(row.countdownMs) && row.countdownMs > 0
+      ? { countdownMs: row.countdownMs } : {}),
     remainingMs: Number.isFinite(Number(row.remainingMs))
       ? Math.max(0, Math.round(Number(row.remainingMs)))
       : 0,

@@ -45,7 +45,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const REST_URL: &str = "https://json.schedulesdirect.org/20141201";
+pub(crate) const REST_URL: &str = "https://json.schedulesdirect.org/20141201";
 /// Guide window: 30 days, starting YESTERDAY — the past-1 day keeps the
 /// guide's "just aired" rows refreshed right after a launch catch-up
 /// (AGENTS.md: rows are UTC wall time, the past day is still being watched).
@@ -373,7 +373,7 @@ pub fn series_program_id(ep_id: &str) -> Option<String> {
 // capture DB helpers
 // ---------------------------------------------------------------------------
 
-fn open_db(path: &Path) -> Result<Connection, String> {
+pub(crate) fn open_db(path: &Path) -> Result<Connection, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("capture dir: {e}"))?;
     }
@@ -445,7 +445,7 @@ fn open_read_only(path: &Path) -> Result<Connection, String> {
         .map_err(|e| format!("open: {e}"))
 }
 
-fn settings_get(con: &Connection, tag: &str) -> Option<String> {
+pub(crate) fn settings_get(con: &Connection, tag: &str) -> Option<String> {
     con.query_row("SELECT value FROM settings WHERE tag = ?1", [tag], |r| {
         r.get::<_, String>(0)
     })
@@ -454,7 +454,7 @@ fn settings_get(con: &Connection, tag: &str) -> Option<String> {
     .filter(|v| !v.is_empty())
 }
 
-fn settings_set(con: &Connection, tag: &str, value: &str) -> Result<(), String> {
+pub(crate) fn settings_set(con: &Connection, tag: &str, value: &str) -> Result<(), String> {
     con.execute(
         "INSERT INTO settings (tag, value) VALUES (?1, ?2)
          ON CONFLICT(tag) DO UPDATE SET value = ?2",
@@ -477,7 +477,7 @@ fn sqlite_now(con: &Connection) -> String {
 // SD API
 // ---------------------------------------------------------------------------
 
-fn http_client() -> Client {
+pub(crate) fn http_client() -> Client {
     Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(90))
@@ -487,7 +487,7 @@ fn http_client() -> Client {
 
 /// One REST call with the SD conventions: Token header, retry on HTTP 5xx /
 /// 202 / body codes 7100 (queued) & 6001 (lazy), parsed JSON out.
-fn api_call(
+pub(crate) fn api_call(
     http: &Client,
     token: &str,
     method: reqwest::Method,
@@ -535,6 +535,33 @@ fn api_call(
     }
 }
 
+/// The capture's session token: the stored one while `/status` accepts it,
+/// else a fresh login written back into the settings. Shared by the guide grab
+/// and the artwork fetch so both reuse the same 24 h session.
+pub(crate) fn session_token(con: &Connection, http: &Client) -> Result<String, String> {
+    let username = settings_get(con, "username").ok_or("no SD username in the capture")?;
+    let password_hash = settings_get(con, "passwordhash").ok_or("no SD password in the capture")?;
+    if let Some(stored) = settings_get(con, "token")
+        .as_deref()
+        .and_then(parse_token_setting)
+    {
+        if api_call(
+            http,
+            &stored,
+            reqwest::Method::GET,
+            &format!("{REST_URL}/status"),
+            None,
+        )
+        .is_ok()
+        {
+            return Ok(stored);
+        }
+    }
+    let token = login(http, &username, &password_hash)?;
+    settings_set(con, "token", &format!("{token} {}", now_secs()))?;
+    Ok(token)
+}
+
 /// Username + sha1(password) → session token. Splits out so link-time
 /// validation can show the exact API rejection to the user.
 pub fn login(http: &Client, username: &str, password_hash: &str) -> Result<String, String> {
@@ -567,32 +594,9 @@ pub fn login(http: &Client, username: &str, password_hash: &str) -> Result<Strin
 type Md5Delta = (String, String, String);
 
 fn grab_impl(con: &Connection, http: &Client) -> Result<(), String> {
-    let username = settings_get(con, "username").ok_or("no SD username in the capture")?;
-    let password_hash = settings_get(con, "passwordhash").ok_or("no SD password in the capture")?;
-
     // Token: probe the stored one; on any failure, login fresh and store it.
     patch_status(|s| s.phase = Some("login".into()));
-    let mut token = String::new();
-    if let Some(stored) = settings_get(con, "token")
-        .as_deref()
-        .and_then(parse_token_setting)
-    {
-        if api_call(
-            http,
-            &stored,
-            reqwest::Method::GET,
-            &format!("{REST_URL}/status"),
-            None,
-        )
-        .is_ok()
-        {
-            token = stored.to_string();
-        }
-    }
-    if token.is_empty() {
-        token = login(http, &username, &password_hash)?;
-        settings_set(con, "token", &format!("{token} {}", now_secs()))?;
-    }
+    let token = session_token(con, http)?;
 
     // /status → the account's lineup envelope drives what gets refreshed.
     let status = api_call(

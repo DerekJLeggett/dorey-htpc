@@ -1883,7 +1883,7 @@ fn default_db_path_for(db_path: Option<String>) -> PathBuf {
 /// check here keeps such corrupt rows out of the show-details modal —
 /// without it the shell inlines the error JSON as a broken "image"
 /// (2026-10-12 artwork 404s on the LAN viewer).
-fn is_image_bytes(bytes: &[u8]) -> bool {
+pub(crate) fn is_image_bytes(bytes: &[u8]) -> bool {
     if bytes.len() < 4 {
         return false;
     }

@@ -1,4 +1,5 @@
 //! Race steering and traffic decisions, in metres in the car's local map.
+use super::road_contacts::{HALF_LENGTH, HALF_WIDTH};
 use super::{bot_pace, LivePlayer, Point, Room, MAX_SPEED_MPH};
 
 // Signed offsets distinguish a committed pass from a shallow cover.
@@ -9,6 +10,7 @@ const LANES: [f64; 2] = [-PASS_M, PASS_M];
 pub(super) struct Rival {
     id: String,
     bot: bool,
+    line: f64,
     lat: f64,
     lon: f64,
     speed: f64,
@@ -19,9 +21,10 @@ pub(super) struct Rival {
 pub(super) fn traffic(room: &Room) -> Vec<Rival> {
     room.players
         .values()
-        .map(|live| &live.player)
-        .filter(|p| p.connected && p.health > 0 && p.mode == "drive" && p.altitude < 1.5)
-        .map(|p| Rival {
+        .map(|live| (&live.player, live.pass_offset))
+        .filter(|(p, _)| p.connected && p.health > 0 && p.mode == "drive" && p.altitude < 1.5)
+        .map(|(p, line)| Rival {
+            line,
             id: p.id.clone(),
             bot: p.bot,
             lat: p.lat,
@@ -56,6 +59,38 @@ impl XY {
     fn bearing(self) -> f64 {
         self.0.atan2(self.1).to_degrees().rem_euclid(360.0)
     }
+}
+
+// Sweep the two oriented footprints over the next fraction of a second.
+// Centre-line clearance alone misses a rear quarter swinging across our
+// nose. Intersect the overlap times on all four axes, including tyre slip.
+fn closing_contact(d: XY, relative: XY, nose: XY, other: XY) -> Option<f64> {
+    let mut enter: f64 = 0.0;
+    let mut leave: f64 = 0.55;
+    if d.dot(relative) >= 0.0 || d.dot(nose) < 0.5 {
+        return None;
+    }
+    for axis in [nose, nose.right(), other, other.right()] {
+        let radius =
+            |f: XY| HALF_LENGTH * f.dot(axis).abs() + HALF_WIDTH * f.right().dot(axis).abs();
+        let limit = radius(nose) + radius(other) + 0.28;
+        let location = d.dot(axis);
+        let rate = relative.dot(axis);
+        if rate.abs() < 1e-6 {
+            if location.abs() > limit {
+                return None;
+            }
+            continue;
+        }
+        let a = (-limit - location) / rate;
+        let b = (limit - location) / rate;
+        enter = enter.max(a.min(b));
+        leave = leave.min(a.max(b));
+        if enter > leave {
+            return None;
+        }
+    }
+    Some(enter)
 }
 
 // Use the same frame on both sides of the apex. The road tangent can
@@ -214,8 +249,10 @@ pub(super) fn plan(
         inside.is_some_and(|(run, _)| run < 22.0 + speed * 0.6 + speed * speed / 24.0);
     let heading = car.bearing.to_radians();
     let nose = XY(heading.sin(), heading.cos());
+    let own_velocity = XY(nose.0 * speed, nose.1 * speed).along(nose.right(), car.lateral_mps);
     let mut blocked = [false; 2];
     let mut alongside = false;
+    let mut yield_lane = false;
     let mut hold_side = false;
     let mut pressured = false;
     let mut safe_to_defend = true;
@@ -223,6 +260,9 @@ pub(super) fn plan(
     let on_grid = segment == 0 && closest.dot(forward) > 0.0;
     let mut launch_conflict = false;
     let mut stop_limit = f64::INFINITY;
+    // Evaluate the opportunity at free-road pace. The following limit
+    // still controls the pedals until the cars are laterally clear.
+    let free_pace = target_speed;
     let mut leader = None;
     // Start looking for slower traffic before entering its braking zone.
     let horizon = (speed * 0.95).clamp(22.0, 42.0);
@@ -237,9 +277,22 @@ pub(super) fn plan(
         let pace = r.speed * cos - r.slip * sin;
         let drift = r.speed * sin + r.slip * cos;
         let closing = speed - pace;
+        let velocity = XY(forward.0 * pace, forward.1 * pace).along(right, drift);
+        let mut yielding = false;
+        if !on_grid && d.dot(d) < 35.0 * 35.0 {
+            let other = XY(forward.0 * cos, forward.1 * cos).along(right, sin);
+            let relative = velocity.along(own_velocity, -1.0);
+            if let Some(time) = closing_contact(d, relative, nose, other) {
+                // Clear the brake deadband while the cars are converging.
+                let cap = velocity.dot(nose).max(0.0) + time * 1.5;
+                target_speed = target_speed.min((cap - 1.5).max(0.0));
+                yielding = true;
+                inside_occupied = true;
+                safe_to_defend = false;
+            }
+        }
         if let Some(turn) = &corner {
-            let velocity = XY(forward.0 * pace, forward.1 * pace).along(right, drift);
-            if turn.open_inside(d, velocity, speed) && d.length() > 3.6 {
+            if !yielding && turn.open_inside(d, velocity, speed) && d.length() > 3.6 {
                 contest = true;
                 // The outside car is in a separate corridor. Cars in our
                 // corridor still impose their normal braking limits below.
@@ -266,10 +319,15 @@ pub(super) fn plan(
         let separation = side - lateral;
         let sideways = speed * nose.dot(right) + car.lateral_mps * nose.dot(forward);
         let projected = separation + (drift - sideways) * 0.55;
+        // Above city speeds reserve extra lateral space for steering
+        // corrections during the longer stop (8 cm per additional m/s).
+        let reserve = 2.75 + (speed - 28.0).max(0.0) * 0.08;
         let clear_lane = live.pass_offset.abs() == PASS_M
             && separation.abs() > 2.35
-            && projected * separation.signum() > 2.35
-            && (side - live.pass_offset).abs() > 2.35;
+            && projected * separation.signum() > reserve
+            // A browser car can rebound during the approach. Allow for
+            // lateral drift as we settle back onto the chosen passing line.
+            && (side - live.pass_offset) * separation.signum() > reserve;
         if !r.bot && gap > 0.0 && gap < 115.0 && side.abs() < 5.0 && (braking_zone || !clear_lane) {
             let stop = (28.0 * (gap - 7.0).max(0.0)).sqrt();
             stop_limit = stop_limit.min(stop.max(4.0));
@@ -286,6 +344,24 @@ pub(super) fn plan(
             launch_conflict = true;
         }
         let predicted = gap - closing * 1.2;
+        // A fast car coming through may briefly run wide during the move.
+        // Honour its declared line until both bumpers have cleared. A
+        // centred car cannot claim the same lane by steering into it.
+        if r.line.abs() == PASS_M
+            && cos > 0.94
+            && gap.max(predicted) > -10.0
+            && gap.min(predicted) < 13.0
+            && gap.abs() < 32.0
+            && side * r.line.signum() > 1.0
+        {
+            let lane = usize::from(r.line > 0.0);
+            blocked[lane] = true;
+            safe_to_defend &= inside.is_none_or(|(_, sign)| sign != r.line.signum());
+            if live.pass_offset == r.line && lateral.abs() < 1.4 && side.abs() > lateral.abs() + 1.0
+            {
+                yield_lane = true;
+            }
+        }
         let scan = if r.bot { horizon } else { horizon.max(36.0) };
         if gap.min(predicted) > scan || gap.max(predicted) < -32.0 {
             continue;
@@ -299,12 +375,23 @@ pub(super) fn plan(
         };
         let future = side + drift * t;
         let clearance = |lane: f64| (lane - lane.clamp(side.min(future), side.max(future))).abs();
-        if (-32.0..-9.0).contains(&gap) && closing < -1.5 && side.abs() < 2.0 {
+        // A closely matched pursuer can attack under braking without a
+        // large speed advantage. Cover early only if there is time to move.
+        let attached = gap > -18.0 && closing < 0.4 && speed > 10.0;
+        if (-32.0..-12.0).contains(&gap)
+            && (closing < -1.5 || attached)
+            && side.abs() < 2.0
+            && predicted < -8.0
+        {
             pressured = true;
         }
         // Don't cover the apex if a challenger already owns the inside.
         if let Some((_, sign)) = inside {
-            if gap < 0.0 && gap > -26.0 && side * sign >= 1.0 && clearance(sign * DEFENSE_M) < 2.5 {
+            if gap < 0.0
+                && gap > -26.0
+                && (side * sign).max(future * sign) >= 1.0
+                && clearance(sign * DEFENSE_M) < 2.5
+            {
                 safe_to_defend = false;
             }
         }
@@ -324,8 +411,12 @@ pub(super) fn plan(
         let opposite = live.pass_offset.abs() == PASS_M && side * live.pass_offset < 0.0;
         // The stopping buffer behind a browser car can exceed 20 m.
         // Keep the pass committed while accelerating out of that buffer.
-        let retain = if !r.bot && !braking_zone && live.pass_offset.abs() == PASS_M {
-            scan
+        let retain = if !braking_zone && live.pass_offset.abs() == PASS_M {
+            if r.bot {
+                21.0
+            } else {
+                scan
+            }
         } else {
             14.0
         };
@@ -356,6 +447,9 @@ pub(super) fn plan(
         {
             leader = Some((gap, pace, r.bot));
         }
+    }
+    if yield_lane {
+        live.pass_offset = 0.0;
     }
     if hold_side && live.pass_offset == 0.0 && !blocked[usize::from(lateral > 0.0)] {
         live.pass_offset = PASS_M * lateral.signum();
@@ -402,22 +496,38 @@ pub(super) fn plan(
             && gap < 18.0
             && pace > 3.0
             && speed > pace + 0.25;
+        // A bot tucked in behind a slower rival may already have matched
+        // its speed. Use the available acceleration and straight length
+        // to pull out before the next braking zone.
+        let matched = bot
+            && !on_grid
+            && !hold_side
+            && speed > 9.0
+            && (10.0..=21.0).contains(&gap)
+            && (speed - pace).abs() <= 1.5
+            && free_pace > pace + 5.0
+            && forward.dot(nose) > 0.985;
         let gain = (speed - pace + 4.0).clamp(2.0, 16.0);
         let pass_run = gap + 6.0 + pace.max(0.0) * (gap + 6.0) / gain;
         let room_to_pass = !braking_zone
             && inside.is_none_or(|(distance, _)| distance > pass_run + 8.0 + speed * speed / 24.0);
         if !grid_queue
+            && !yield_lane
             && !bend
             && (room_to_pass || pace < 0.5)
             && live.pass_offset == 0.0
-            && target_speed > pace + 1.0
+            && (target_speed > pace + 1.0 || matched)
             && (exiting
+                || matched
                 || (!bot && stop_limit.is_finite() && speed + 3.0 >= pace)
                 || speed > pace + 0.8
                 || live.stuck_ticks > 5
                 || (pace < 0.5 && gap < 7.0))
         {
-            let preferred = if (space[0] - space[1]).abs() > 0.35 {
+            let preferred = if lateral.abs() > 0.8 && !blocked[usize::from(lateral > 0.0)] {
+                // Keep the side already established on corner exit.
+                usize::from(lateral > 0.0)
+            } else if (space[0] - space[1]).abs() > 0.35 {
                 usize::from(space[1] > space[0])
             } else if let Some((_, sign)) = inside {
                 usize::from(sign > 0.0)
@@ -482,11 +592,12 @@ pub(super) fn plan(
         // inside line against a car attempting to round the outside.
         let run = turn.apex.dot(turn.entry);
         let offset = 1.65 * turn.sign;
-        if run > 8.5 {
-            aim = aim.along(turn.entry.right(), offset);
-        } else {
-            aim = aim.along(turn.exit.right(), offset);
-        }
+        // Rotate the offset through turn-in rather than swapping its axis
+        // on a single tick. The inside defender leaves a predictable line.
+        let mix = ((11.0 - run) / 5.0).clamp(0.0, 1.0);
+        aim = aim
+            .along(turn.entry.right(), offset * (1.0 - mix))
+            .along(turn.exit.right(), offset * mix);
     } else {
         aim = aim.along(right, line);
     }
@@ -501,6 +612,18 @@ pub(super) fn plan(
 #[cfg(test)]
 mod corner_tests {
     use super::*;
+
+    #[test]
+    fn sweep_yields_to_a_cut_in_but_not_a_parallel_or_departing_car() {
+        let north = XY(0.0, 1.0);
+        let d = XY(2.6, 6.0);
+        assert!(closing_contact(d, XY(-2.2, -5.0), north, north).is_some());
+        assert!(closing_contact(d, XY(0.0, -5.0), north, north).is_none());
+        assert!(closing_contact(d, XY(2.2, 5.0), north, north).is_none());
+        let yawed = XY(-0.5, 0.8660254);
+        assert!(closing_contact(XY(2.6, 3.8), XY(0.0, -5.0), north, yawed).is_some());
+        assert!(closing_contact(XY(0.0, -6.0), XY(0.0, 8.0), north, north).is_none());
+    }
 
     #[test]
     fn inside_line_requires_clearance_on_entry_and_exit() {

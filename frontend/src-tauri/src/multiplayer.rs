@@ -271,7 +271,7 @@ const RACE_MATCH_MS: u64 = 5 * 60_000;
 const GRID_TICKS: u64 = 3_000 / TICK_MS;
 const RACE_BOTS: usize = 4;
 const RACE_BOT_NAMES: [&str; RACE_BOTS] = ["Ace", "Rook", "Pip", "Mox"];
-const RACE_BOT_PACES: [f64; RACE_BOTS] = [0.96, 0.90, 0.84, 0.78];
+const RACE_BOT_PACES: [f64; RACE_BOTS] = [0.96, 0.94, 0.92, 0.90];
 const RACE_BOT_STUCK_TICKS: u64 = 40;
 
 /// How a player moves: on the road, or in the air.
@@ -5100,6 +5100,46 @@ mod tests {
     }
 
     #[test]
+    fn race_bot_yields_to_an_overtaker_running_wide() {
+        let (mut room, _) = race_grid();
+        let start = &room.route[0];
+        // Reproduce Pip and Mox 11 m apart on the first straight.
+        for (id, along, left, speed) in [("bot-3", 100.0, 0.1, 76.0), ("bot-4", 89.0, 4.0, 100.0)] {
+            let live = room.players.get_mut(id).unwrap();
+            (live.player.lat,live.player.lon) = offset(start.lat,start.lon,along,90.0);
+            live.player.lat += left / 111_320.0;
+            live.player.bearing = 90.0;
+            live.player.speed_mph = speed;
+            live.pass_offset = -2.8;
+        }
+        let field = race_driver::traffic(&room);
+        let pip = room.players.get_mut("bot-3").unwrap();
+        drive_bot(pip,&room.route,&field);
+        assert_eq!(pip.pass_offset,0.0);
+        assert!(pip.input.steering >= 0.0);
+    }
+
+    #[test]
+    fn matched_bots_can_attack_and_cover_before_braking() {
+        for (run, attack, cover) in [(320.0, true, false), (80.0, false, true)] {
+            let (mut room, _) = race_grid();
+            let corner = &room.route[1];
+            for (id, back) in [("bot-1", run), ("bot-2", run + 14.0)] {
+                let p = &mut room.players.get_mut(id).unwrap().player;
+                (p.lat,p.lon) = offset(corner.lat,corner.lon,-back,90.0);
+                p.bearing = 90.0;
+                p.speed_mph = 40.0;
+            }
+            let field = race_driver::traffic(&room);
+            for id in ["bot-1", "bot-2"] {
+                drive_bot(room.players.get_mut(id).unwrap(), &room.route, &field);
+            }
+            assert_eq!(room.players["bot-1"].pass_offset < 0.0, cover);
+            assert_eq!(room.players["bot-2"].pass_offset != 0.0, attack);
+        }
+    }
+
+    #[test]
     fn race_defense_covers_inside_early_but_leaves_room_for_a_late_challenge() {
         for (gap, side, defend) in [(22.0, 0.0, true), (22.0, 1.6, false), (11.0, 0.0, false), (4.0, 0.0, false)] {
             let (mut room, id) = race_grid();
@@ -5177,6 +5217,24 @@ mod tests {
         let bot = room.players.get_mut("bot-1").unwrap();
         let (_, mph) = race_driver::plan(bot, &room.route, 0, 1, &field);
         assert!((mph * 0.44704).powi(2) / 37.5 < 26.0 - 5.0);
+    }
+
+    #[test]
+    fn race_bot_brakes_if_its_passing_line_will_narrow() {
+        let (mut room, id) = race_grid();
+        let corner = &room.route[1];
+        for (name, back, side, speed) in [("bot-1", 210.0, 4.8, 87.0), (&id[..], 184.0, -0.4, 61.0)] {
+            let p = &mut room.players.get_mut(name).unwrap().player;
+            let (lat, lon) = offset(corner.lat, corner.lon, -back, 90.0);
+            (p.lat, p.lon) = offset(lat, lon, side, 180.0);
+            p.speed_mph = speed;
+            p.bearing = 90.0;
+        }
+        room.players.get_mut("bot-1").unwrap().pass_offset = 2.8;
+        let field = race_driver::traffic(&room);
+        let bot = room.players.get_mut("bot-1").unwrap();
+        let (_, mph) = race_driver::plan(bot, &room.route, 0, 1, &field);
+        assert!(mph < 55.0);
     }
 
     #[test]

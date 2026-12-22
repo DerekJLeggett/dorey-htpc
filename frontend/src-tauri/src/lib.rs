@@ -135,6 +135,7 @@ mod rss_catalog;
 // When background work may run: the idle gate and the nightly stamp every
 // heavy worker asks before it starts (schedule).
 mod schedule;
+mod sd_artwork;
 mod sd_client;
 mod sd_epg;
 mod series_sweep;
@@ -395,7 +396,7 @@ fn configure(builder: Builder) -> Builder {
             commands::local_asset_base,
             commands::multiplayer_endpoint,
                         commands::drive_leaderboard,
-            commands::drive_assistant,
+            commands::drive_assistant,
             commands::tuner_available,
             commands::tuner_setup,
             commands::stt_status,
@@ -1247,6 +1248,10 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         // thread emits `sd://grab` phase events through the handle.
         sd_client::set_app_handle_for_background(app.handle().clone());
         sd_client::spawn_scheduler();
+        // Show artwork for the Coming up grid: one poster per programme in
+        // the built guide window, fetched in-app into the SD-artwork sidecar
+        // (the old external cron never ran on the media box).
+        sd_artwork::spawn_scheduler();
 
         // Subscribed RSS feeds → local article store, then one Ollama
         // briefing per provider category (the home page's "Today's

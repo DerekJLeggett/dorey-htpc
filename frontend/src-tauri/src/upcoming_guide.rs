@@ -477,6 +477,25 @@ fn wire_page(
     (titles, stations)
 }
 
+/// Distinct programme ids in the built window, in title order (soonest airing
+/// first). The artwork fetcher asks for these so the Coming up grid gets the
+/// posters it actually shows, not every programme in the capture.
+pub fn artwork_program_ids() -> Vec<String> {
+    let Ok(guard) = WINDOW.lock() else {
+        return Vec::new();
+    };
+    let Some(window) = guard.as_ref() else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    window
+        .titles
+        .iter()
+        .filter_map(|title| title.program_id.clone())
+        .filter(|id| seen.insert(id.clone()))
+        .collect()
+}
+
 /// The built `MAX_DAYS` window: reused while fresh, rebuilt when there is none.
 ///
 /// A STALE window is served as it is, and the warmer rebuilds it behind the

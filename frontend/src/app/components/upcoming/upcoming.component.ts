@@ -53,8 +53,10 @@ import {
 
 /** Titles per page: what the grid draws at once, not what the window holds. */
 const PAGE_LIMIT = 300;
-/** Poster lookups per page — a burst of 300 IPCs is not a page load. */
-const POSTER_BUDGET = 72;
+/** Poster lookups per page: every tile the page draws, so art is not only in
+ * the first rows of a full 300-tile grid. Chunked below, so the page stays
+ * responsive while the sidecar reads run. */
+const POSTER_BUDGET = 300;
 /** Chunk size for the sidecar reads. */
 const POSTER_CHUNK = 6;
 /** Typing in the search box is not a filter per keystroke. */

@@ -3,13 +3,19 @@ import { describe, expect, it } from 'vitest';
 import {
   AIRLINE_LIVERIES,
   AIRCRAFT_FRAGMENT_SHADER,
+  AIRCRAFT_KINDS,
   AIRCRAFT_VERTEX_SHADER,
   airlineLivery,
   aircraftColor,
+  aircraftKind,
+  aircraftKindScale,
   aircraftMesh,
+  aircraftModel,
+  liveryRoleTint,
   liveryTint,
   aircraftModelMatrix,
   aircraftSpanMetres,
+  defaultLivery,
   detailedMesh,
   isSoftwareRenderer,
   mat4Identity,
@@ -19,6 +25,7 @@ import {
   mat4Translation,
   mercatorX,
   mercatorY,
+  trailRibbonMesh,
 } from './aircraft-model';
 
 describe('3D aircraft', () => {
@@ -198,7 +205,16 @@ describe('3D aircraft', () => {
     expect(liveryTint(0, livery)).toEqual(liveryTint(1, livery));
     expect(liveryTint(2, livery)).toEqual(liveryTint(3, livery));
     expect(liveryTint(0, livery)).not.toEqual(liveryTint(3, livery));
-    expect(liveryTint(0, livery)).toEqual([0, 45 / 255, 91 / 255]);
+    // Delta's fuselage is white; the navy tail is the accent colour.
+    expect(liveryTint(0, livery)).toEqual([242 / 255, 244 / 255, 247 / 255]);
+    expect(liveryTint(3, livery)).toEqual([0, 45 / 255, 91 / 255]);
+    // The role-based paint: body and engines main colour, fin accent, wings
+    // grey, glass dark, and all five are distinct.
+    expect(liveryRoleTint('fuselage', livery)).toEqual(liveryRoleTint('engine', livery));
+    expect(liveryRoleTint('tail', livery)).toEqual(liveryTint(2, livery));
+    expect(liveryRoleTint('wing', livery)).not.toEqual(liveryRoleTint('fuselage', livery));
+    expect(liveryRoleTint('glass', livery)).not.toEqual(liveryRoleTint('wing', livery));
+    expect(liveryRoleTint('prop', livery)).not.toEqual(liveryRoleTint('glass', livery));
 
     // Every table entry is usable: valid codes, real colours, two distinct ones.
     const icaos = new Set<string>();
@@ -332,6 +348,114 @@ describe('the lofted mesh builder', () => {
         expect(agreement).toBeGreaterThanOrEqual(-1e-6);
       }
     }
+  });
+});
+
+describe('the detailed airliner models', () => {
+  it('classifies aircraft types into the seven model families', () => {
+    expect(aircraftKind('Boeing', '777-200')).toBe('widebody');
+    expect(aircraftKind('Boeing', '747-400')).toBe('jumbo');
+    expect(aircraftKind('Airbus', 'A380-800')).toBe('jumbo');
+    expect(aircraftKind('Airbus', 'A340-600')).toBe('jumbo');
+    expect(aircraftKind('Airbus', 'A330-300')).toBe('widebody');
+    expect(aircraftKind('Airbus', 'A350-900')).toBe('widebody');
+    expect(aircraftKind('Boeing', '787-9')).toBe('widebody');
+    expect(aircraftKind('Boeing', '737-800')).toBe('narrowbody');
+    expect(aircraftKind('Airbus', 'A320-232')).toBe('narrowbody');
+    expect(aircraftKind('Bombardier', 'CRJ-900')).toBe('regional');
+    expect(aircraftKind('Embraer', '175')).toBe('regional');
+    expect(aircraftKind('ATR', 'ATR 72-600')).toBe('prop');
+    expect(aircraftKind('De Havilland', 'Dash 8-400')).toBe('prop');
+    expect(aircraftKind('Cessna', '172N')).toBe('light');
+    expect(aircraftKind('Piper', 'PA-28-181')).toBe('light');
+    expect(aircraftKind('Cessna', 'Citation CJ3')).toBe('bizjet');
+    expect(aircraftKind('Gulfstream', 'G550')).toBe('bizjet');
+    expect(aircraftKind('Bombardier', 'Challenger 350')).toBe('bizjet');
+    // Unknown or missing type still gets a complete airliner.
+    expect(aircraftKind(null, null)).toBe('narrowbody');
+    expect(aircraftKind('', '')).toBe('narrowbody');
+  });
+
+  it('gives an unknown operator a house livery instead of one flat colour', () => {
+    const first = defaultLivery('ZZZ1');
+    const again = defaultLivery(' zzz1 ');
+    expect(first).toEqual(again);
+    // White body, grey wings and a coloured tail: never the single altitude
+    // colour the old fallback gave the whole model.
+    expect(first.primary).toEqual([242, 244, 247]);
+    expect(first.accent).not.toEqual(first.primary);
+    expect(liveryRoleTint('fuselage', first)).not.toEqual(liveryRoleTint('tail', first));
+    expect(liveryRoleTint('wing', first)).not.toEqual(liveryRoleTint('fuselage', first));
+    // Different operators are not all painted the same tail.
+    const tails = new Set(
+      ['AAA1', 'BBB2', 'CCC3', 'DDD4', 'EEE5', 'FFF6'].map((seed) =>
+        defaultLivery(seed).accent.join(','),
+      ),
+    );
+    expect(tails.size).toBeGreaterThan(1);
+  });
+
+  it('builds a multi-part airliner mesh per family, with a role per part', () => {
+    for (const kind of AIRCRAFT_KINDS) {
+      const model = aircraftModel(kind);
+      const mesh = model.mesh;
+      // The old model had four boxes; every detailed airliner has far more
+      // parts: body, cockpit, wings, winglets, tailplane, fin and engines.
+      expect(mesh.ranges?.length ?? 0).toBeGreaterThan(8);
+      expect(model.roles.length).toBe(mesh.ranges?.length ?? 0);
+      expect(mesh.positions.length).toBe(mesh.normals.length);
+      expect(new Set(model.roles).size).toBeGreaterThan(2);
+      for (const index of mesh.indices) {
+        expect(index).toBeLessThan(mesh.positions.length / 3);
+      }
+      for (let index = 0; index < mesh.positions.length; index += 1) {
+        expect(Number.isFinite(mesh.positions[index])).toBe(true);
+      }
+      expect(model.scale).toBe(aircraftKindScale(kind));
+    }
+    // A jumbo is bigger than a widebody, which is bigger than a regional jet.
+    expect(aircraftKindScale('jumbo')).toBeGreaterThan(aircraftKindScale('widebody'));
+    expect(aircraftKindScale('widebody')).toBeGreaterThan(aircraftKindScale('narrowbody'));
+    expect(aircraftKindScale('narrowbody')).toBeGreaterThan(aircraftKindScale('regional'));
+    // The jumbo and the turboprop carry extra parts (engines / propellers).
+    expect(aircraftModel('jumbo').mesh.ranges?.length ?? 0).toBeGreaterThan(
+      aircraftModel('narrowbody').mesh.ranges?.length ?? 0,
+    );
+    expect(aircraftModel('prop').mesh.ranges?.length ?? 0).toBeGreaterThan(
+      aircraftModel('narrowbody').mesh.ranges?.length ?? 0,
+    );
+  });
+
+  it('builds a 3D trail ribbon at each point altitude', () => {
+    const trail = trailRibbonMesh(
+      [
+        { lon: -112.0, lat: 33.0, altFt: 1000 },
+        { lon: -112.01, lat: 33.01, altFt: 3000 },
+      ],
+      100,
+    );
+    // One segment is one quad: four vertices and two triangles.
+    expect(trail.positions.length).toBe(4 * 3);
+    expect(trail.indices.length).toBe(6);
+    const zs: number[] = [];
+    for (let index = 2; index < trail.positions.length; index += 3) {
+      zs.push(trail.positions[index]);
+    }
+    // The first two corners sit at the first point's altitude, the next two at
+    // the second point's, so the ribbon rises with the aircraft's altitude.
+    expect(zs[0]).toBeGreaterThan(0);
+    expect(zs[2]).toBeGreaterThan(zs[0]);
+    expect(zs[0]).toBeCloseTo(zs[1], 12);
+    expect(zs[2]).toBeCloseTo(zs[3], 12);
+    // A stationary point adds no zero-length segment.
+    const repeat = trailRibbonMesh(
+      [
+        { lon: -112.0, lat: 33.0, altFt: 1000 },
+        { lon: -112.0, lat: 33.0, altFt: 2000 },
+      ],
+      100,
+    );
+    expect(repeat.indices.length).toBe(0);
   });
 });
 

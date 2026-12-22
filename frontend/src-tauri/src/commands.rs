@@ -1627,10 +1627,11 @@ pub async fn sd_epg_fetch(
     .map_err(|e| format!("sd epg task failed: {e}"))?
 }
 
-/// Artwork + cast enrichment for one SD program: reads the sidecar tree
-/// `scripts/sd-fetch-artwork.py` maintains (~/.xmltv/SD-artwork/<id>/)
-/// plus the capture's cast list. No network, no SD credentials in the shell.
-/// ASYNC + blocking pool for symmetry with the other sd_epg reads.
+/// Artwork + cast enrichment for one SD program: reads the artwork sidecar
+/// (~/.xmltv/SD-artwork/<id>/), filled by the in-app `sd_artwork` worker or
+/// `scripts/sd-fetch-artwork.py`, plus the capture's cast list. No network,
+/// no SD credentials in the shell. ASYNC + blocking pool for symmetry with
+/// the other sd_epg reads.
 #[tauri::command(async)]
 pub async fn sd_epg_program_detail(
     program_id: String,

@@ -922,6 +922,680 @@ export function detailedAirplaneMesh(): AircraftMesh {
   return detailedMesh(AEROPLANE_PARTS, 0.008);
 }
 
+/**
+ * The families of airliner the world view draws.
+ *
+ * One shape cannot be a 737 and a 747: a jumbo has four engines and a much
+ * longer body, a regional jet is small and straight-winged, and a turboprop
+ * carries propellers on its wings. These are the five families the callsign
+ * lookup can tell apart with only the manufacturer and type string.
+ */
+export type AircraftKind =
+  | 'narrowbody'
+  | 'widebody'
+  | 'jumbo'
+  | 'regional'
+  | 'prop'
+  | 'light'
+  | 'bizjet';
+
+export const AIRCRAFT_KINDS: readonly AircraftKind[] = [
+  'narrowbody',
+  'widebody',
+  'jumbo',
+  'regional',
+  'prop',
+  'light',
+  'bizjet',
+];
+
+/**
+ * Relative size of each family on screen.
+ *
+ * The wingspan is held near 26 px so a plane is visible at every zoom, but a
+ * 747 must still read as bigger than a CRJ beside it: these multiply the
+ * on-screen span and the actual wingspan ratios (about 68 m against 26 m) are
+ * compressed into a factor the eye can still see.
+ */
+export const AIRCRAFT_KIND_SCALE: Record<AircraftKind, number> = {
+  narrowbody: 1,
+  widebody: 1.22,
+  jumbo: 1.35,
+  regional: 0.78,
+  prop: 0.8,
+  light: 0.58,
+  bizjet: 0.86,
+};
+
+export function aircraftKindScale(kind: AircraftKind): number {
+  return AIRCRAFT_KIND_SCALE[kind];
+}
+
+/**
+ * Which family a directory answer names, from the manufacturer and type.
+ *
+ * An unknown or missing type is a narrowbody, the most common airliner, so the
+ * model is always a complete aircraft rather than a default box.
+ */
+export function aircraftKind(
+  manufacturer: string | null | undefined,
+  type: string | null | undefined,
+): AircraftKind {
+  const text = `${manufacturer ?? ''} ${type ?? ''}`.toUpperCase();
+  if (!text.trim()) return 'narrowbody';
+  if (
+    /(^|[^0-9])(747|A380|A340|B74[0-9]|A38[0-9]|A34[0-9])([^0-9]|$)/.test(text)
+  ) {
+    return 'jumbo';
+  }
+  if (
+    /(^|[^0-9])(777|787|767|A330|A350|A332|A333|A359|B77[0-9]|B78[0-9]|MD11|DC10|L1011|IL96)([^0-9]|$)/.test(
+      text,
+    )
+  ) {
+    return 'widebody';
+  }
+  if (
+    /(GULFSTREAM|GLOBAL|CHALLENGER|LEARJET|CITATION|PHENOM|LEGACY|PRAETOR|FALCON|HAWKER|BEECHJET|HONDAJET|PREMIER| INSPIRATION)/.test(
+      text,
+    )
+  ) {
+    return 'bizjet';
+  }
+  if (
+    /(CRJ|ERJ|EMB|EMBRAER|E170|E175|E190|E195|E75[0-9]|RJ85|BAE146|MD8[0-9]|SU95)/.test(text)
+  ) {
+    return 'regional';
+  }
+  if (
+    /(CESSNA|CIRRUS|PIPER|MOONEY|BONANZA|ROBINSON|TECNAM|SKYHAWK|SKYLARK|ARCHER|SR20|SR22|DA40|DA42|PA-?2[68]|PA-?3[24]|PA-?46|172|182)/.test(
+      text,
+    )
+  ) {
+    return 'light';
+  }
+  if (
+    /(ATR|DH8|DASH|DE HAVILLAND|Q400|SF34|SAAB|C130|PC12|KING AIR|BE20|B190)/.test(
+      text,
+    )
+  ) {
+    return 'prop';
+  }
+  return 'narrowbody';
+}
+
+/**
+ * Which paint colour a part of an airliner takes from its airline's livery.
+ *
+ * Real airliners follow the same plan: the fuselage and engine cowlings carry
+ * the main airline colour (often white), the vertical fin carries the second
+ * colour, the wings and tailplane are light grey, and the cockpit glass and
+ * propeller blades stay dark whatever the airline.
+ */
+export type LiveryRole =
+  | 'fuselage'
+  | 'wing'
+  | 'tail'
+  | 'engine'
+  | 'glass'
+  | 'prop'
+  | 'gear';
+
+const WING_GREY: Rgb255 = [208, 212, 218];
+const GLASS_DARK: Rgb255 = [36, 48, 64];
+const PROP_DARK: Rgb255 = [40, 42, 48];
+const GEAR_DARK: Rgb255 = [34, 36, 42];
+
+/**
+ * The detailed airliner mesh for one family, with the role of every part.
+ *
+ * Built in the same units as the old four-box model: wingspan 1.0 across x,
+ * nose at -y, up +z. The parts are lofts, so the body is round, the wings sweep
+ * back and taper, the fin rises and sweeps, and the engines hang under the
+ * wings. The roles line up with `mesh.ranges`, which is how the renderer gives
+ * each part its livery colour in one draw per part.
+ */
+function airlinerParts(kind: AircraftKind): {
+  parts: MeshShape[];
+  roles: LiveryRole[];
+} {
+  const parts: MeshShape[] = [];
+  const roles: LiveryRole[] = [];
+  const add = (role: LiveryRole, shape: MeshShape): void => {
+    parts.push(shape);
+    roles.push(role);
+  };
+  const prop = kind === 'prop';
+  const sweep =
+    kind === 'prop'
+      ? 0.02
+      : kind === 'regional'
+        ? 0.055
+        : kind === 'widebody'
+          ? 0.105
+          : kind === 'jumbo'
+            ? 0.115
+            : 0.085;
+
+  // Fuselage: a rounded body tapering to a nose and an upswept tail cone.
+  add('fuselage', {
+    shape: 'loft',
+    axis: 'y',
+    segments: 16,
+    rings: [
+      { z: -0.53, rx: 0.008, ry: 0.008 },
+      { z: -0.5, rx: 0.035, ry: 0.035 },
+      { z: -0.42, rx: 0.054, ry: 0.054 },
+      { z: -0.2, rx: 0.062, ry: 0.062 },
+      { z: 0.1, rx: 0.062, ry: 0.062 },
+      { z: 0.34, rx: 0.052, ry: 0.05, cx: 0.01 },
+      { z: 0.48, rx: 0.03, ry: 0.028, cx: 0.03 },
+      { z: 0.54, rx: 0.01, ry: 0.012, cx: 0.048 },
+    ],
+  });
+
+  // Cockpit glazing: a dark panel on top of the nose.
+  add('glass', {
+    shape: 'loft',
+    axis: 'y',
+    segments: 10,
+    rings: [
+      { z: -0.47, rx: 0.008, ry: 0.012, cx: 0.026 },
+      { z: -0.43, rx: 0.018, ry: 0.026, cx: 0.036 },
+      { z: -0.39, rx: 0.02, ry: 0.03, cx: 0.038 },
+      { z: -0.35, rx: 0.012, ry: 0.022, cx: 0.036 },
+    ],
+  });
+
+  // Cabin windows: a dark glass strip along each side of the body. At 26 px
+  // this is the one line that reads as an airliner rather than a plain tube.
+  for (const side of [1, -1]) {
+    add('glass', {
+      shape: 'loft',
+      axis: 'y',
+      segments: 6,
+      rings: [
+        { z: -0.34, rx: 0.007, ry: 0.004, cx: 0.012, cy: side * 0.05 },
+        { z: -0.1, rx: 0.009, ry: 0.004, cx: 0.016, cy: side * 0.061 },
+        { z: 0.16, rx: 0.009, ry: 0.004, cx: 0.016, cy: side * 0.061 },
+        { z: 0.32, rx: 0.007, ry: 0.004, cx: 0.022, cy: side * 0.048 },
+      ],
+    });
+  }
+
+  // Cheatline: a thin accent stripe below the windows, in the airline's second
+  // colour, so even an unknown airline keeps the shape of a livery.
+  for (const side of [1, -1]) {
+    add('tail', {
+      shape: 'loft',
+      axis: 'y',
+      segments: 6,
+      rings: [
+        { z: -0.32, rx: 0.005, ry: 0.004, cx: -0.02, cy: side * 0.048 },
+        { z: -0.05, rx: 0.006, ry: 0.004, cx: -0.026, cy: side * 0.06 },
+        { z: 0.2, rx: 0.006, ry: 0.004, cx: -0.02, cy: side * 0.056 },
+        { z: 0.34, rx: 0.005, ry: 0.004, cx: -0.008, cy: side * 0.042 },
+      ],
+    });
+  }
+
+  // Wings: swept back, tapering and rising slightly at the tip.
+  const wingRings: LoftRing[] = [
+    { z: 0.045, rx: 0.105, ry: 0.018, cx: -0.005, cy: -0.018 },
+    { z: 0.16, rx: 0.095, ry: 0.016, cx: 0.02 + sweep * 0.3, cy: -0.012 },
+    { z: 0.3, rx: 0.078, ry: 0.013, cx: 0.05 + sweep * 0.6, cy: -0.002 },
+    { z: 0.42, rx: 0.055, ry: 0.01, cx: 0.075 + sweep * 0.85, cy: 0.008 },
+    { z: 0.5, rx: 0.03, ry: 0.006, cx: 0.09 + sweep, cy: 0.014 },
+  ];
+  add('wing', { shape: 'loft', axis: 'x', segments: 10, rings: wingRings });
+  add('wing', {
+    shape: 'loft',
+    axis: 'x',
+    segments: 10,
+    mirrorX: true,
+    rings: wingRings,
+  });
+
+  // Winglets standing up from each wing tip.
+  const wingletRings: LoftRing[] = [
+    { z: 0.015, rx: 0.005, ry: 0.03, cx: 0.5, cy: 0.09 + sweep + 0.05 },
+    { z: 0.05, rx: 0.004, ry: 0.02, cx: 0.505, cy: 0.09 + sweep + 0.06 },
+    { z: 0.09, rx: 0.002, ry: 0.008, cx: 0.51, cy: 0.09 + sweep + 0.07 },
+  ];
+  add('wing', { shape: 'loft', segments: 6, rings: wingletRings });
+  add('wing', { shape: 'loft', segments: 6, mirrorX: true, rings: wingletRings });
+
+  // Tailplane: the small horizontal stabiliser each side of the tail.
+  const tailRings: LoftRing[] = [
+    { z: 0.03, rx: 0.07, ry: 0.01, cx: 0.4, cy: 0.02 },
+    { z: 0.12, rx: 0.055, ry: 0.008, cx: 0.425, cy: 0.026 },
+    { z: 0.2, rx: 0.03, ry: 0.005, cx: 0.45, cy: 0.034 },
+  ];
+  add('wing', { shape: 'loft', axis: 'x', segments: 8, rings: tailRings });
+  add('wing', {
+    shape: 'loft',
+    axis: 'x',
+    segments: 8,
+    mirrorX: true,
+    rings: tailRings,
+  });
+
+  // Fin: the vertical tail, the part that carries the airline's second colour.
+  add('tail', {
+    shape: 'loft',
+    segments: 8,
+    rings: [
+      { z: 0.02, rx: 0.012, ry: 0.1, cy: 0.38 },
+      { z: 0.1, rx: 0.011, ry: 0.085, cy: 0.42 },
+      { z: 0.19, rx: 0.008, ry: 0.055, cy: 0.47 },
+      { z: 0.25, rx: 0.004, ry: 0.03, cy: 0.51 },
+    ],
+  });
+
+  // Landing gear: three struts and wheels, so a model on the ground sits on
+  // its gear instead of floating inside the terrain.
+  add('gear', { shape: 'box', center: [0, -0.33, -0.09], size: [0.012, 0.018, 0.06] });
+  add('gear', {
+    shape: 'loft',
+    axis: 'x',
+    segments: 8,
+    rings: [
+      { z: -0.009, rx: 0.016, ry: 0.016, cx: -0.33, cy: -0.112 },
+      { z: 0.009, rx: 0.016, ry: 0.016, cx: -0.33, cy: -0.112 },
+    ],
+  });
+  for (const side of [1, -1]) {
+    add('gear', {
+      shape: 'box',
+      center: [side * 0.12, 0.03, -0.09],
+      size: [0.014, 0.02, 0.06],
+    });
+    add('gear', {
+      shape: 'loft',
+      axis: 'x',
+      segments: 8,
+      rings: [
+        { z: side * 0.12 - 0.011, rx: 0.02, ry: 0.02, cx: 0.03, cy: -0.116 },
+        { z: side * 0.12 + 0.011, rx: 0.02, ry: 0.02, cx: 0.03, cy: -0.116 },
+      ],
+    });
+  }
+
+  // Engines: two under the wings, or four for a jumbo. A turboprop gets a
+  // smaller nacelle and a cross of propeller blades instead of a jet pod.
+  const engineScale = prop ? 0.75 : kind === 'jumbo' ? 0.9 : 1;
+  const engineX = kind === 'jumbo' ? [0.23, 0.38] : [0.26];
+  for (const side of [1, -1]) {
+    for (const engine of engineX) {
+      const x = engine * side;
+      add('engine', {
+        shape: 'loft',
+        axis: 'y',
+        segments: 12,
+        rings: [
+          { z: -0.12, rx: 0.03 * engineScale, ry: 0.03 * engineScale, cx: -0.085, cy: x },
+          { z: -0.08, rx: 0.038 * engineScale, ry: 0.038 * engineScale, cx: -0.085, cy: x },
+          { z: 0.05, rx: 0.036 * engineScale, ry: 0.036 * engineScale, cx: -0.082, cy: x },
+          { z: 0.12, rx: 0.026 * engineScale, ry: 0.026 * engineScale, cx: -0.08, cy: x },
+        ],
+      });
+      if (!prop) {
+        // Pylon: the grey blade that joins the pod to the wing.
+        add('wing', {
+          shape: 'box',
+          center: [x, -0.02, -0.042],
+          size: [0.02, 0.07, 0.04],
+        });
+        continue;
+      }
+      add('prop', {
+        shape: 'loft',
+        axis: 'y',
+        segments: 8,
+        rings: [
+          { z: -0.17, rx: 0.006, ry: 0.006, cx: -0.085, cy: x },
+          { z: -0.14, rx: 0.022, ry: 0.022, cx: -0.085, cy: x },
+          { z: -0.12, rx: 0.028, ry: 0.028, cx: -0.085, cy: x },
+        ],
+      });
+      add('prop', {
+        shape: 'loft',
+        segments: 6,
+        rings: [
+          { z: -0.085 - 0.075, rx: 0.004, ry: 0.008, cx: x, cy: -0.15 },
+          { z: -0.085, rx: 0.006, ry: 0.016, cx: x, cy: -0.15 },
+          { z: -0.085 + 0.075, rx: 0.004, ry: 0.008, cx: x, cy: -0.15 },
+        ],
+      });
+      add('prop', {
+        shape: 'loft',
+        axis: 'x',
+        segments: 6,
+        rings: [
+          { z: x - 0.075, rx: 0.008, ry: 0.004, cx: -0.15, cy: -0.085 },
+          { z: x, rx: 0.016, ry: 0.006, cx: -0.15, cy: -0.085 },
+          { z: x + 0.075, rx: 0.008, ry: 0.004, cx: -0.15, cy: -0.085 },
+        ],
+      });
+    }
+  }
+  return { parts, roles };
+}
+
+/** A small single-engine light aircraft: straight wing, fixed gear, nose prop. */
+function lightParts(): { parts: MeshShape[]; roles: LiveryRole[] } {
+  const parts: MeshShape[] = [];
+  const roles: LiveryRole[] = [];
+  const add = (role: LiveryRole, shape: MeshShape): void => {
+    parts.push(shape);
+    roles.push(role);
+  };
+
+  add('fuselage', {
+    shape: 'loft',
+    axis: 'y',
+    segments: 12,
+    rings: [
+      { z: -0.44, rx: 0.018, ry: 0.018 },
+      { z: -0.38, rx: 0.042, ry: 0.04 },
+      { z: -0.2, rx: 0.052, ry: 0.05 },
+      { z: 0.05, rx: 0.054, ry: 0.05 },
+      { z: 0.3, rx: 0.04, ry: 0.036, cx: 0.01 },
+      { z: 0.46, rx: 0.016, ry: 0.014, cx: 0.035 },
+    ],
+  });
+
+  add('glass', {
+    shape: 'loft',
+    axis: 'y',
+    segments: 10,
+    rings: [
+      { z: -0.32, rx: 0.008, ry: 0.012, cx: 0.038 },
+      { z: -0.22, rx: 0.028, ry: 0.03, cx: 0.055 },
+      { z: -0.06, rx: 0.032, ry: 0.034, cx: 0.058 },
+      { z: 0.04, rx: 0.018, ry: 0.022, cx: 0.052 },
+    ],
+  });
+
+  for (const side of [1, -1]) {
+    add('tail', {
+      shape: 'loft',
+      axis: 'y',
+      segments: 6,
+      rings: [
+        { z: -0.3, rx: 0.005, ry: 0.004, cx: -0.012, cy: side * 0.042 },
+        { z: -0.05, rx: 0.006, ry: 0.004, cx: -0.014, cy: side * 0.049 },
+        { z: 0.26, rx: 0.005, ry: 0.004, cx: 0.004, cy: side * 0.038 },
+      ],
+    });
+  }
+
+  const wingRings: LoftRing[] = [
+    { z: 0.02, rx: 0.1, ry: 0.011, cx: -0.06, cy: 0.03 },
+    { z: 0.2, rx: 0.094, ry: 0.01, cx: -0.054, cy: 0.034 },
+    { z: 0.4, rx: 0.072, ry: 0.008, cx: -0.042, cy: 0.038 },
+    { z: 0.5, rx: 0.042, ry: 0.006, cx: -0.03, cy: 0.04 },
+  ];
+  add('wing', { shape: 'loft', axis: 'x', segments: 10, rings: wingRings });
+  add('wing', { shape: 'loft', axis: 'x', segments: 10, mirrorX: true, rings: wingRings });
+
+  const tailRings: LoftRing[] = [
+    { z: 0.02, rx: 0.05, ry: 0.007, cx: 0.4, cy: 0.03 },
+    { z: 0.1, rx: 0.038, ry: 0.005, cx: 0.43, cy: 0.034 },
+    { z: 0.16, rx: 0.02, ry: 0.003, cx: 0.45, cy: 0.038 },
+  ];
+  add('wing', { shape: 'loft', axis: 'x', segments: 8, rings: tailRings });
+  add('wing', {
+    shape: 'loft',
+    axis: 'x',
+    segments: 8,
+    mirrorX: true,
+    rings: tailRings,
+  });
+
+  add('tail', {
+    shape: 'loft',
+    segments: 8,
+    rings: [
+      { z: 0.04, rx: 0.009, ry: 0.085, cy: 0.42 },
+      { z: 0.12, rx: 0.008, ry: 0.065, cy: 0.445 },
+      { z: 0.2, rx: 0.005, ry: 0.038, cy: 0.47 },
+      { z: 0.24, rx: 0.003, ry: 0.018, cy: 0.485 },
+    ],
+  });
+
+  // Nose spinner and a cross of two propeller blades.
+  add('prop', {
+    shape: 'loft',
+    axis: 'y',
+    segments: 8,
+    rings: [
+      { z: -0.5, rx: 0.008, ry: 0.008 },
+      { z: -0.47, rx: 0.022, ry: 0.022 },
+      { z: -0.44, rx: 0.03, ry: 0.03 },
+    ],
+  });
+  add('prop', {
+    shape: 'loft',
+    segments: 6,
+    rings: [
+      { z: -0.12, rx: 0.004, ry: 0.008, cy: -0.49 },
+      { z: 0, rx: 0.007, ry: 0.014, cy: -0.49 },
+      { z: 0.12, rx: 0.004, ry: 0.008, cy: -0.49 },
+    ],
+  });
+  add('prop', {
+    shape: 'loft',
+    axis: 'x',
+    segments: 6,
+    rings: [
+      { z: -0.12, rx: 0.008, ry: 0.004, cx: -0.49, cy: 0 },
+      { z: 0, rx: 0.014, ry: 0.007, cx: -0.49, cy: 0 },
+      { z: 0.12, rx: 0.008, ry: 0.004, cx: -0.49, cy: 0 },
+    ],
+  });
+
+  add('gear', { shape: 'box', center: [0, -0.24, -0.04], size: [0.01, 0.014, 0.05] });
+  add('gear', {
+    shape: 'loft',
+    axis: 'x',
+    segments: 8,
+    rings: [
+      { z: -0.008, rx: 0.018, ry: 0.018, cx: -0.24, cy: -0.075 },
+      { z: 0.008, rx: 0.018, ry: 0.018, cx: -0.24, cy: -0.075 },
+    ],
+  });
+  for (const side of [1, -1]) {
+    add('gear', {
+      shape: 'box',
+      center: [side * 0.14, 0.02, -0.05],
+      size: [0.012, 0.016, 0.05],
+    });
+    add('gear', {
+      shape: 'loft',
+      axis: 'x',
+      segments: 8,
+      rings: [
+        { z: side * 0.14 - 0.008, rx: 0.02, ry: 0.02, cx: 0.02, cy: -0.088 },
+        { z: side * 0.14 + 0.008, rx: 0.02, ry: 0.02, cx: 0.02, cy: -0.088 },
+      ],
+    });
+  }
+
+  return { parts, roles };
+}
+
+/** A business jet: slim body, swept wings, T-tail and two rear-fuselage engines. */
+function bizjetParts(): { parts: MeshShape[]; roles: LiveryRole[] } {
+  const parts: MeshShape[] = [];
+  const roles: LiveryRole[] = [];
+  const add = (role: LiveryRole, shape: MeshShape): void => {
+    parts.push(shape);
+    roles.push(role);
+  };
+
+  add('fuselage', {
+    shape: 'loft',
+    axis: 'y',
+    segments: 14,
+    rings: [
+      { z: -0.53, rx: 0.008, ry: 0.008 },
+      { z: -0.49, rx: 0.03, ry: 0.03 },
+      { z: -0.4, rx: 0.046, ry: 0.046 },
+      { z: -0.15, rx: 0.052, ry: 0.052 },
+      { z: 0.15, rx: 0.052, ry: 0.052 },
+      { z: 0.36, rx: 0.038, ry: 0.038, cx: 0.015 },
+      { z: 0.5, rx: 0.016, ry: 0.018, cx: 0.04 },
+    ],
+  });
+
+  add('glass', {
+    shape: 'loft',
+    axis: 'y',
+    segments: 10,
+    rings: [
+      { z: -0.47, rx: 0.008, ry: 0.012, cx: 0.024 },
+      { z: -0.43, rx: 0.018, ry: 0.024, cx: 0.032 },
+      { z: -0.38, rx: 0.018, ry: 0.026, cx: 0.034 },
+      { z: -0.34, rx: 0.01, ry: 0.018, cx: 0.032 },
+    ],
+  });
+
+  for (const side of [1, -1]) {
+    add('glass', {
+      shape: 'loft',
+      axis: 'y',
+      segments: 6,
+      rings: [
+        { z: -0.3, rx: 0.007, ry: 0.004, cx: 0.01, cy: side * 0.045 },
+        { z: 0.1, rx: 0.008, ry: 0.004, cx: 0.012, cy: side * 0.051 },
+        { z: 0.28, rx: 0.006, ry: 0.004, cx: 0.018, cy: side * 0.041 },
+      ],
+    });
+    add('tail', {
+      shape: 'loft',
+      axis: 'y',
+      segments: 6,
+      rings: [
+        { z: -0.3, rx: 0.005, ry: 0.004, cx: -0.02, cy: side * 0.04 },
+        { z: 0.05, rx: 0.005, ry: 0.004, cx: -0.024, cy: side * 0.05 },
+        { z: 0.3, rx: 0.004, ry: 0.004, cx: -0.006, cy: side * 0.037 },
+      ],
+    });
+  }
+
+  const wingRings: LoftRing[] = [
+    { z: 0.04, rx: 0.1, ry: 0.016, cx: -0.005, cy: -0.015 },
+    { z: 0.16, rx: 0.088, ry: 0.014, cx: 0.03, cy: -0.008 },
+    { z: 0.3, rx: 0.07, ry: 0.011, cx: 0.065, cy: 0.002 },
+    { z: 0.42, rx: 0.048, ry: 0.008, cx: 0.092, cy: 0.01 },
+    { z: 0.5, rx: 0.024, ry: 0.005, cx: 0.108, cy: 0.016 },
+  ];
+  add('wing', { shape: 'loft', axis: 'x', segments: 10, rings: wingRings });
+  add('wing', { shape: 'loft', axis: 'x', segments: 10, mirrorX: true, rings: wingRings });
+
+  const wingletRings: LoftRing[] = [
+    { z: 0.012, rx: 0.004, ry: 0.024, cx: 0.505, cy: 0.112 },
+    { z: 0.045, rx: 0.003, ry: 0.016, cx: 0.512, cy: 0.122 },
+    { z: 0.08, rx: 0.002, ry: 0.006, cx: 0.518, cy: 0.13 },
+  ];
+  add('wing', { shape: 'loft', segments: 6, rings: wingletRings });
+  add('wing', { shape: 'loft', segments: 6, mirrorX: true, rings: wingletRings });
+
+  // T-tail: the tailplane sits on top of the fin.
+  const tailRings: LoftRing[] = [
+    { z: 0.02, rx: 0.055, ry: 0.008, cx: 0.42, cy: 0.1 },
+    { z: 0.12, rx: 0.04, ry: 0.006, cx: 0.45, cy: 0.11 },
+    { z: 0.19, rx: 0.02, ry: 0.004, cx: 0.47, cy: 0.118 },
+  ];
+  add('wing', { shape: 'loft', axis: 'x', segments: 8, rings: tailRings });
+  add('wing', {
+    shape: 'loft',
+    axis: 'x',
+    segments: 8,
+    mirrorX: true,
+    rings: tailRings,
+  });
+
+  add('tail', {
+    shape: 'loft',
+    segments: 8,
+    rings: [
+      { z: 0.02, rx: 0.011, ry: 0.095, cy: 0.37 },
+      { z: 0.1, rx: 0.01, ry: 0.078, cy: 0.42 },
+      { z: 0.18, rx: 0.007, ry: 0.05, cy: 0.47 },
+      { z: 0.24, rx: 0.004, ry: 0.026, cy: 0.5 },
+    ],
+  });
+
+  // Two engines on the rear sides of the fuselage.
+  for (const side of [1, -1]) {
+    add('engine', {
+      shape: 'loft',
+      axis: 'y',
+      segments: 12,
+      rings: [
+        { z: 0.24, rx: 0.028, ry: 0.026, cx: 0.018, cy: side * 0.07 },
+        { z: 0.3, rx: 0.036, ry: 0.032, cx: 0.02, cy: side * 0.085 },
+        { z: 0.42, rx: 0.034, ry: 0.03, cx: 0.024, cy: side * 0.085 },
+        { z: 0.48, rx: 0.022, ry: 0.02, cx: 0.03, cy: side * 0.08 },
+      ],
+    });
+  }
+
+  add('gear', { shape: 'box', center: [0, -0.32, -0.075], size: [0.012, 0.016, 0.05] });
+  add('gear', {
+    shape: 'loft',
+    axis: 'x',
+    segments: 8,
+    rings: [
+      { z: -0.008, rx: 0.014, ry: 0.014, cx: -0.32, cy: -0.092 },
+      { z: 0.008, rx: 0.014, ry: 0.014, cx: -0.32, cy: -0.092 },
+    ],
+  });
+  for (const side of [1, -1]) {
+    add('gear', {
+      shape: 'box',
+      center: [side * 0.1, 0.02, -0.075],
+      size: [0.012, 0.018, 0.05],
+    });
+    add('gear', {
+      shape: 'loft',
+      axis: 'x',
+      segments: 8,
+      rings: [
+        { z: side * 0.1 - 0.01, rx: 0.018, ry: 0.018, cx: 0.02, cy: -0.096 },
+        { z: side * 0.1 + 0.01, rx: 0.018, ry: 0.018, cx: 0.02, cy: -0.096 },
+      ],
+    });
+  }
+
+  return { parts, roles };
+}
+
+export interface AircraftModel {
+  mesh: AircraftMesh;
+  roles: readonly LiveryRole[];
+  scale: number;
+}
+
+const AIRCRAFT_MODEL_CACHE = new Map<AircraftKind, AircraftModel>();
+
+/** The detailed model for one family, built once and kept. */
+export function aircraftModel(kind: AircraftKind): AircraftModel {
+  const cached = AIRCRAFT_MODEL_CACHE.get(kind);
+  if (cached) return cached;
+  const { parts, roles } =
+    kind === 'light' ? lightParts() : kind === 'bizjet' ? bizjetParts() : airlinerParts(kind);
+  const model: AircraftModel = {
+    mesh: detailedMesh(parts, 0.006),
+    roles,
+    scale: AIRCRAFT_KIND_SCALE[kind],
+  };
+  AIRCRAFT_MODEL_CACHE.set(kind, model);
+  return model;
+}
+
 /** A column-major 4x4, which is what WebGL's `uniformMatrix4fv` reads. */
 export type Mat4 = Float32Array;
 
@@ -1174,6 +1848,82 @@ export function altitudeStemMatrix(stem: AltitudeStem): Mat4 {
   return out;
 }
 
+/** One point of an aircraft's path: where it was, and how high it was then. */
+export interface TrailPoint {
+  lon: number;
+  lat: number;
+  /** Altitude in feet above sea level; 0 when it was on the ground. */
+  altFt: number;
+  /** Ground elevation in metres below it, so the ribbon meets the terrain. */
+  groundMetres?: number;
+}
+
+/**
+ * A 3D ribbon along an aircraft's path, at each point's own altitude.
+ *
+ * The old trail was a flat GeoJSON line on the ground: a plane at 35,000 ft
+ * dragged a shadow across the map instead of a tail in the sky. Every point here
+ * has its own mercator z, and each segment is a thin horizontal ribbon wide
+ * enough to read (in world units, so it keeps a roughly constant pixel width as
+ * the map zooms). Vertices are in mercator space, so the model matrix is the
+ * identity and the caller only supplies the view-projection matrix and colour.
+ */
+export function trailRibbonMesh(
+  points: readonly TrailPoint[],
+  widthMetres: number,
+): AircraftMesh {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  const width = Math.max(0.01, widthMetres);
+  const place = (point: TrailPoint): [number, number, number] => {
+    const units = mercatorUnitsPerMetre(point.lat);
+    const altitude = Math.max(0, Number.isFinite(point.altFt) ? point.altFt : 0) * 0.3048;
+    const ground = Math.max(0, point.groundMetres ?? 0);
+    return [
+      mercatorX(point.lon),
+      mercatorY(point.lat),
+      (ground + altitude) * units,
+    ];
+  };
+  for (let step = 1; step < points.length; step += 1) {
+    const a = place(points[step - 1]);
+    const b = place(points[step]);
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const dz = b[2] - a[2];
+    const horizontal = Math.hypot(dx, dy);
+    if (horizontal < 1e-12) continue;
+    // A horizontal side vector, perpendicular to the segment's ground track.
+    const side: [number, number, number] = [dy / horizontal, -dx / horizontal, 0];
+    const units = mercatorUnitsPerMetre(points[step].lat);
+    const half = width * units;
+    const base = positions.length / 3;
+    const corner = (
+      point: [number, number, number],
+      sign: number,
+    ): void => {
+      positions.push(
+        point[0] + side[0] * half * sign,
+        point[1] + side[1] * half * sign,
+        point[2],
+      );
+      normals.push(0, 0, 1);
+    };
+    corner(a, -1);
+    corner(a, 1);
+    corner(b, 1);
+    corner(b, -1);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    void dz;
+  }
+  return {
+    positions: new Float32Array(positions),
+    normals: new Float32Array(normals),
+    indices: new Uint16Array(indices),
+  };
+}
+
 type Rgb = [number, number, number];
 
 /** The same palette the flat dot uses, so a model's colour means one thing. */
@@ -1241,38 +1991,93 @@ export interface AirlineLivery {
 }
 
 export const AIRLINE_LIVERIES: readonly AirlineLivery[] = [
-  { icao: 'AAL', iata: 'AA', airline: 'American Airlines', primary: [200, 38, 29], accent: [7, 135, 185] },
-  { icao: 'UAL', iata: 'UA', airline: 'United Airlines', primary: [1, 85, 167], accent: [131, 172, 212] },
+  { icao: 'AAL', iata: 'AA', airline: 'American Airlines', primary: [196, 200, 205], accent: [0, 45, 91] },
+  { icao: 'UAL', iata: 'UA', airline: 'United Airlines', primary: [242, 244, 247], accent: [1, 85, 167] },
   { icao: 'SWA', iata: 'WN', airline: 'Southwest Airlines', primary: [48, 76, 178], accent: [255, 191, 39] },
-  { icao: 'DAL', iata: 'DL', airline: 'Delta Air Lines', primary: [0, 45, 91], accent: [153, 25, 51] },
-  { icao: 'ASA', iata: 'AS', airline: 'Alaska Airlines', primary: [15, 43, 81], accent: [0, 163, 173] },
-  { icao: 'JBU', iata: 'B6', airline: 'JetBlue', primary: [8, 48, 93], accent: [151, 168, 187] },
+  { icao: 'DAL', iata: 'DL', airline: 'Delta Air Lines', primary: [242, 244, 247], accent: [0, 45, 91] },
+  { icao: 'ASA', iata: 'AS', airline: 'Alaska Airlines', primary: [242, 244, 247], accent: [15, 43, 81] },
+  { icao: 'JBU', iata: 'B6', airline: 'JetBlue', primary: [242, 244, 247], accent: [0, 56, 120] },
   { icao: 'NKS', iata: 'NK', airline: 'Spirit Airlines', primary: [236, 189, 27], accent: [30, 30, 30] },
-  { icao: 'FFT', iata: 'F9', airline: 'Frontier Airlines', primary: [42, 116, 91], accent: [163, 195, 184] },
-  { icao: 'HAL', iata: 'HA', airline: 'Hawaiian Airlines', primary: [189, 52, 129], accent: [87, 44, 122] },
-  { icao: 'SCX', iata: 'SY', airline: 'Sun Country Airlines', primary: [238, 119, 37], accent: [2, 70, 134] },
-  { icao: 'FDX', iata: 'FX', airline: 'FedEx Express', primary: [77, 20, 140], accent: [255, 102, 0] },
+  { icao: 'FFT', iata: 'F9', airline: 'Frontier Airlines', primary: [242, 244, 247], accent: [42, 116, 91] },
+  { icao: 'HAL', iata: 'HA', airline: 'Hawaiian Airlines', primary: [242, 244, 247], accent: [87, 44, 122] },
+  { icao: 'SCX', iata: 'SY', airline: 'Sun Country Airlines', primary: [242, 244, 247], accent: [2, 70, 134] },
+  { icao: 'FDX', iata: 'FX', airline: 'FedEx Express', primary: [242, 244, 247], accent: [77, 20, 140] },
   { icao: 'UPS', iata: '5X', airline: 'UPS Airlines', primary: [53, 25, 20], accent: [255, 178, 0] },
-  { icao: 'AAY', iata: 'G4', airline: 'Allegiant Air', primary: [8, 76, 140], accent: [255, 167, 0] },
-  { icao: 'ACA', iata: 'AC', airline: 'Air Canada', primary: [240, 19, 40], accent: [253, 214, 216] },
-  { icao: 'VOI', iata: 'Y4', airline: 'Volaris', primary: [13, 54, 168], accent: [247, 73, 183] },
-  { icao: 'VIV', iata: 'VB', airline: 'VivaAerobús', primary: [112, 189, 85], accent: [234, 53, 55] },
-  { icao: 'BAW', iata: 'BA', airline: 'British Airways', primary: [10, 50, 90], accent: [217, 64, 73] },
-  { icao: 'DLH', iata: 'LH', airline: 'Lufthansa', primary: [6, 24, 57], accent: [250, 186, 0] },
-  { icao: 'AFR', iata: 'AF', airline: 'Air France', primary: [48, 54, 105], accent: [216, 38, 47] },
-  { icao: 'KLM', iata: 'KL', airline: 'KLM', primary: [0, 156, 221], accent: [117, 202, 237] },
-  { icao: 'UAE', iata: 'EK', airline: 'Emirates', primary: [204, 55, 62], accent: [232, 165, 169] },
-  { icao: 'QFA', iata: 'QF', airline: 'Qantas', primary: [237, 39, 37], accent: [216, 101, 105] },
-  { icao: 'ANA', iata: 'NH', airline: 'All Nippon Airways', primary: [26, 56, 150], accent: [1, 181, 243] },
-  { icao: 'JAL', iata: 'JL', airline: 'Japan Airlines', primary: [230, 1, 19], accent: [246, 165, 171] },
-  { icao: 'KAL', iata: 'KE', airline: 'Korean Air', primary: [87, 187, 236], accent: [6, 22, 103] },
-  { icao: 'CCA', iata: 'CA', airline: 'Air China', primary: [228, 50, 43], accent: [243, 204, 200] },
-  { icao: 'CPA', iata: 'CX', airline: 'Cathay Pacific', primary: [0, 98, 83], accent: [167, 200, 195] },
-  { icao: 'SIA', iata: 'SQ', airline: 'Singapore Airlines', primary: [251, 173, 38], accent: [254, 214, 135] },
-  { icao: 'THY', iata: 'TK', airline: 'Turkish Airlines', primary: [206, 33, 39], accent: [221, 104, 102] },
-  { icao: 'ASH', iata: 'YV', airline: 'Mesa Airlines', primary: [104, 40, 120], accent: [252, 222, 45] },
-  { icao: 'SKW', iata: 'OO', airline: 'SkyWest Airlines', primary: [40, 118, 184], accent: [236, 24, 42] },
-  { icao: 'WJA', iata: 'WS', airline: 'WestJet', primary: [0, 145, 138], accent: [28, 43, 91] },
+  { icao: 'AAY', iata: 'G4', airline: 'Allegiant Air', primary: [242, 244, 247], accent: [8, 76, 140] },
+  { icao: 'ACA', iata: 'AC', airline: 'Air Canada', primary: [242, 244, 247], accent: [240, 19, 40] },
+  { icao: 'VOI', iata: 'Y4', airline: 'Volaris', primary: [242, 244, 247], accent: [13, 54, 168] },
+  { icao: 'VIV', iata: 'VB', airline: 'VivaAerobús', primary: [242, 244, 247], accent: [112, 189, 85] },
+  { icao: 'BAW', iata: 'BA', airline: 'British Airways', primary: [242, 244, 247], accent: [10, 50, 90] },
+  { icao: 'DLH', iata: 'LH', airline: 'Lufthansa', primary: [242, 244, 247], accent: [6, 24, 57] },
+  { icao: 'AFR', iata: 'AF', airline: 'Air France', primary: [242, 244, 247], accent: [48, 54, 105] },
+  { icao: 'KLM', iata: 'KL', airline: 'KLM', primary: [242, 244, 247], accent: [0, 156, 221] },
+  { icao: 'UAE', iata: 'EK', airline: 'Emirates', primary: [242, 244, 247], accent: [204, 55, 62] },
+  { icao: 'QFA', iata: 'QF', airline: 'Qantas', primary: [242, 244, 247], accent: [237, 39, 37] },
+  { icao: 'ANA', iata: 'NH', airline: 'All Nippon Airways', primary: [242, 244, 247], accent: [26, 56, 150] },
+  { icao: 'JAL', iata: 'JL', airline: 'Japan Airlines', primary: [242, 244, 247], accent: [230, 1, 19] },
+  { icao: 'KAL', iata: 'KE', airline: 'Korean Air', primary: [242, 244, 247], accent: [87, 187, 236] },
+  { icao: 'CCA', iata: 'CA', airline: 'Air China', primary: [242, 244, 247], accent: [228, 50, 43] },
+  { icao: 'CPA', iata: 'CX', airline: 'Cathay Pacific', primary: [242, 244, 247], accent: [0, 98, 83] },
+  { icao: 'SIA', iata: 'SQ', airline: 'Singapore Airlines', primary: [242, 244, 247], accent: [251, 173, 38] },
+  { icao: 'THY', iata: 'TK', airline: 'Turkish Airlines', primary: [242, 244, 247], accent: [206, 33, 39] },
+  { icao: 'ASH', iata: 'YV', airline: 'Mesa Airlines', primary: [242, 244, 247], accent: [104, 40, 120] },
+  { icao: 'SKW', iata: 'OO', airline: 'SkyWest Airlines', primary: [242, 244, 247], accent: [40, 118, 184] },
+  { icao: 'WJA', iata: 'WS', airline: 'WestJet', primary: [242, 244, 247], accent: [0, 145, 138] },
+  { icao: 'VIR', iata: 'VS', airline: 'Virgin Atlantic', primary: [242, 244, 247], accent: [218, 41, 28] },
+  { icao: 'EZY', iata: 'U2', airline: 'easyJet', primary: [242, 244, 247], accent: [255, 102, 0] },
+  { icao: 'RYR', iata: 'FR', airline: 'Ryanair', primary: [242, 244, 247], accent: [0, 70, 145] },
+  { icao: 'RPA', iata: 'YX', airline: 'Republic Airways', primary: [242, 244, 247], accent: [0, 87, 168] },
+  { icao: 'ENY', iata: 'MQ', airline: 'Envoy Air', primary: [242, 244, 247], accent: [0, 45, 91] },
+  { icao: 'JIA', iata: 'OH', airline: 'PSA Airlines', primary: [242, 244, 247], accent: [28, 78, 128] },
+  { icao: 'QXE', iata: 'QX', airline: 'Horizon Air', primary: [242, 244, 247], accent: [0, 100, 145] },
+  { icao: 'AIR', iata: 'ZW', airline: 'Air Wisconsin', primary: [242, 244, 247], accent: [0, 76, 140] },
+  { icao: 'JZA', iata: 'QK', airline: 'Jazz Aviation', primary: [242, 244, 247], accent: [219, 29, 44] },
+  { icao: 'EDV', iata: '9E', airline: 'Endeavor Air', primary: [242, 244, 247], accent: [0, 45, 91] },
+  { icao: 'VXP', iata: 'XP', airline: 'Avelo Airlines', primary: [242, 244, 247], accent: [0, 74, 153] },
+  { icao: 'KAP', iata: '9K', airline: 'Cape Air', primary: [242, 244, 247], accent: [0, 97, 163] },
+  { icao: 'ABX', iata: 'GB', airline: 'ABX Air', primary: [242, 244, 247], accent: [0, 132, 61] },
+  { icao: 'GTI', iata: '5Y', airline: 'Atlas Air', primary: [242, 244, 247], accent: [0, 102, 153] },
+  { icao: 'CLX', iata: 'CV', airline: 'Cargolux', primary: [242, 244, 247], accent: [0, 60, 150] },
+  { icao: 'MAS', iata: 'MH', airline: 'Malaysia Airlines', primary: [242, 244, 247], accent: [0, 51, 102] },
+  { icao: 'EVA', iata: 'BR', airline: 'EVA Air', primary: [242, 244, 247], accent: [0, 111, 66] },
+  { icao: 'CAL', iata: 'CI', airline: 'China Airlines', primary: [242, 244, 247], accent: [0, 65, 145] },
+  { icao: 'CSN', iata: 'CZ', airline: 'China Southern', primary: [242, 244, 247], accent: [0, 86, 167] },
+  { icao: 'CES', iata: 'MU', airline: 'China Eastern', primary: [242, 244, 247], accent: [0, 46, 100] },
+  { icao: 'AAR', iata: 'OZ', airline: 'Asiana Airlines', primary: [242, 244, 247], accent: [221, 43, 56] },
+  { icao: 'APJ', iata: 'MM', airline: 'Peach Aviation', primary: [242, 244, 247], accent: [230, 0, 80] },
+  { icao: 'JJP', iata: 'GK', airline: 'Jetstar', primary: [242, 244, 247], accent: [255, 102, 0] },
+  { icao: 'VOZ', iata: 'VA', airline: 'Virgin Australia', primary: [242, 244, 247], accent: [220, 0, 40] },
+  { icao: 'ANZ', iata: 'NZ', airline: 'Air New Zealand', primary: [242, 244, 247], accent: [20, 20, 24] },
+  { icao: 'ETD', iata: 'EY', airline: 'Etihad Airways', primary: [242, 244, 247], accent: [189, 141, 66] },
+  { icao: 'QTR', iata: 'QR', airline: 'Qatar Airways', primary: [242, 244, 247], accent: [128, 0, 54] },
+  { icao: 'SVA', iata: 'SV', airline: 'Saudia', primary: [242, 244, 247], accent: [0, 104, 80] },
+  { icao: 'MSR', iata: 'MS', airline: 'EgyptAir', primary: [242, 244, 247], accent: [0, 77, 152] },
+  { icao: 'ETH', iata: 'ET', airline: 'Ethiopian Airlines', primary: [242, 244, 247], accent: [0, 115, 62] },
+  { icao: 'IBE', iata: 'IB', airline: 'Iberia', primary: [242, 244, 247], accent: [208, 0, 30] },
+  { icao: 'TAP', iata: 'TP', airline: 'TAP Air Portugal', primary: [242, 244, 247], accent: [3, 99, 58] },
+  { icao: 'SAS', iata: 'SK', airline: 'Scandinavian Airlines', primary: [242, 244, 247], accent: [0, 59, 120] },
+  { icao: 'FIN', iata: 'AY', airline: 'Finnair', primary: [242, 244, 247], accent: [0, 88, 163] },
+  { icao: 'NAX', iata: 'DY', airline: 'Norwegian', primary: [242, 244, 247], accent: [215, 0, 30] },
+  { icao: 'VLG', iata: 'VY', airline: 'Vueling', primary: [242, 244, 247], accent: [255, 204, 0] },
+  { icao: 'WZZ', iata: 'W6', airline: 'Wizz Air', primary: [242, 244, 247], accent: [198, 0, 108] },
+  { icao: 'LOT', iata: 'LO', airline: 'LOT Polish Airlines', primary: [242, 244, 247], accent: [0, 64, 128] },
+  { icao: 'SWR', iata: 'LX', airline: 'Swiss', primary: [242, 244, 247], accent: [227, 0, 27] },
+  { icao: 'AUA', iata: 'OS', airline: 'Austrian Airlines', primary: [242, 244, 247], accent: [196, 22, 28] },
+  { icao: 'BEL', iata: 'SN', airline: 'Brussels Airlines', primary: [242, 244, 247], accent: [0, 51, 153] },
+  { icao: 'TOM', iata: 'BY', airline: 'TUI Airways', primary: [242, 244, 247], accent: [0, 102, 170] },
+  { icao: 'CFG', iata: 'DE', airline: 'Condor', primary: [242, 244, 247], accent: [0, 51, 102] },
+  { icao: 'EWG', iata: 'EW', airline: 'Eurowings', primary: [242, 244, 247], accent: [102, 0, 102] },
+  { icao: 'ALK', iata: 'UL', airline: 'SriLankan Airlines', primary: [242, 244, 247], accent: [0, 90, 148] },
+  { icao: 'AIC', iata: 'AI', airline: 'Air India', primary: [242, 244, 247], accent: [227, 33, 24] },
+  { icao: 'IGO', iata: '6E', airline: 'IndiGo', primary: [242, 244, 247], accent: [0, 48, 135] },
+  { icao: 'SEJ', iata: 'SG', airline: 'SpiceJet', primary: [242, 244, 247], accent: [229, 0, 0] },
+  { icao: 'THA', iata: 'TG', airline: 'Thai Airways', primary: [242, 244, 247], accent: [93, 44, 98] },
+  { icao: 'AMX', iata: 'AM', airline: 'Aeroméxico', primary: [242, 244, 247], accent: [0, 20, 137] },
+  { icao: 'CMP', iata: 'CM', airline: 'Copa Airlines', primary: [242, 244, 247], accent: [0, 62, 126] },
+  { icao: 'LAN', iata: 'LA', airline: 'LATAM Airlines', primary: [242, 244, 247], accent: [0, 45, 112] },
+  { icao: 'AVA', iata: 'AV', airline: 'Avianca', primary: [242, 244, 247], accent: [218, 0, 0] },
+  { icao: 'GLO', iata: 'G3', airline: 'Gol', primary: [242, 244, 247], accent: [255, 119, 0] },
+  { icao: 'AZU', iata: 'AD', airline: 'Azul', primary: [242, 244, 247], accent: [0, 44, 156] },
 ];
 
 const LIVERY_BY_ICAO = new Map(AIRLINE_LIVERIES.map((entry) => [entry.icao, entry]));
@@ -1299,6 +2104,44 @@ export function airlineLivery(
   return code ? LIVERY_BY_IATA.get(code) ?? null : null;
 }
 
+/** Tail colours for an operator the livery table does not name. */
+const DEFAULT_TAIL_COLOURS: readonly Rgb255[] = [
+  [0, 45, 91],
+  [170, 30, 40],
+  [196, 120, 20],
+  [55, 55, 70],
+  [90, 40, 120],
+  [0, 110, 120],
+  [120, 30, 30],
+  [30, 70, 150],
+  [180, 80, 20],
+];
+
+/**
+ * The house livery for an aircraft whose airline is not in the table.
+ *
+ * Before this, an unknown airline or a private aircraft was drawn in one flat
+ * altitude colour — a blue or green solid shape. A white airframe with grey
+ * wings, dark glass and a tail colour seeded by the operator keeps the model
+ * readable as an aircraft, and the same operator always gets the same tail.
+ */
+export function defaultLivery(seed: string): AirlineLivery {
+  const text = (seed ?? '').trim().toUpperCase();
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  const accent = DEFAULT_TAIL_COLOURS[(hash >>> 0) % DEFAULT_TAIL_COLOURS.length];
+  return {
+    airline: 'Unknown operator',
+    icao: '',
+    iata: '',
+    primary: [242, 244, 247],
+    accent,
+  };
+}
+
 /**
  * The colour of one part of the aeroplane under a livery, as 0…1 floats for
  * `uniform3f`. Parts 0 and 1 are the fuselage and the wings (the main colour);
@@ -1306,6 +2149,32 @@ export function airlineLivery(
  */
 export function liveryTint(part: number, livery: AirlineLivery): [number, number, number] {
   const rgb = part < 2 ? livery.primary : livery.accent;
+  return [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
+}
+
+/**
+ * The colour of one part of the detailed airliner under an airline's livery.
+ *
+ * Fuselage and engines take the main colour, the vertical fin takes the second
+ * colour, and the wings, glass and propellers keep the neutral shades every
+ * airliner has whatever the airline paints on its body.
+ */
+export function liveryRoleTint(
+  role: LiveryRole,
+  livery: AirlineLivery,
+): [number, number, number] {
+  const rgb =
+    role === 'fuselage' || role === 'engine'
+      ? livery.primary
+      : role === 'tail'
+        ? livery.accent
+        : role === 'wing'
+          ? WING_GREY
+          : role === 'glass'
+            ? GLASS_DARK
+            : role === 'gear'
+              ? GEAR_DARK
+              : PROP_DARK;
   return [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
 }
 

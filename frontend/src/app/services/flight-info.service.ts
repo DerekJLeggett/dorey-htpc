@@ -41,18 +41,30 @@ export class FlightInfoService {
   private draining = false;
 
   /**
-   * One aircraft's airline, route and airframe. Null when the callsign is not
-   * an airline flight or the directory has no entry for it.
+   * One aircraft's airline, route and airframe. The airframe is looked up for
+   * every hex, including private and ground aircraft; a scheduled route is
+   * asked for only when the callsign is an airline flight. Null only when the
+   * directory has no entry for either half.
    */
   async lookup(hex: string, flight: string | null): Promise<FlightInfo | null> {
     const callsign = normalizeCallsign(flight);
-    if (!callsign || !isAirlineCallsign(callsign)) return null;
+    const airlineFlight = isAirlineCallsign(callsign);
     const modeS = hex.trim().toLowerCase();
+    if (!airlineFlight && !modeS) return null;
     const [route, details] = await Promise.all([
-      this.fetchRoute(callsign),
+      airlineFlight ? this.fetchRoute(callsign) : Promise.resolve(null),
       modeS ? this.fetchAircraft(modeS) : Promise.resolve(null),
     ]);
-    return route ? withAircraftDetails(route, details) : null;
+    if (route) return withAircraftDetails(route, details);
+    if (!details) return null;
+    return {
+      callsign,
+      airline: null,
+      origin: null,
+      destination: null,
+      aircraft: details,
+      fetchedMs: Date.now(),
+    };
   }
 
   private fetchRoute(callsign: string): Promise<FlightInfo | null> {

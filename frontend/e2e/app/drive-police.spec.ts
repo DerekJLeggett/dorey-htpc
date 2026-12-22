@@ -77,19 +77,22 @@ const metresEast = (lat: number, metres: number): number =>
   metres / (111320 * Math.cos((lat * Math.PI) / 180));
 
 /**
- * The stop sign test 2 seeds: 12 m along the street, 6 m off the centre line.
+ * The stop sign test 2 seeds: along the street, 6 m off the centre line.
  *
- * Close to the start ON PURPOSE. Bench 2026-12-06 on the live box: a synthetic
- * street north of the Phoenix corner meets a building footprint about 5 m in,
- * and the car stops against it before reaching 12 m. The sign is entered at
- * ~1.6 m (12 m north, 6 m east, radius 12 m), so the offence fires before the
- * wall, and the pursuit must start even though the car never passes 5 m. It is
- * still beside the road rather than on the line (a sign on the line is knocked
- * over instead).
+ * Close to the start ON PURPOSE. Bench 2026-12-22 on the live box: a synthetic
+ * street north of the Phoenix corner now meets a building footprint about
+ * 2.7 m from the start, and the car stops against it and slides west before
+ * reaching 2.5 m north. A sign 12 m north was then never inside the 12 m
+ * circle (the car is also pushed west, off the line). At 10.5 m north the
+ * circle begins 0.11 m north of the start, so the moving car enters it before
+ * the wall, and the pursuit must start even though the car never passes 2.5 m.
+ * It is still beside the road rather than on the line (a sign on the line is
+ * knocked over instead).
  */
 const SIGN_EAST_M = 6;
+const SIGN_NORTH_M = 10.5;
 const SIGN = {
-  lat: metresNorth(CORNER.lat, 12),
+  lat: metresNorth(CORNER.lat, SIGN_NORTH_M),
   lon: CORNER.lon + metresEast(CORNER.lat, SIGN_EAST_M),
 };
 

@@ -6325,7 +6325,15 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       if (mph > 1) {
         this.knockAt(moved, mph);
       }
-      this.checkStopSigns(moved, mph);
+    }
+    // The stop sign is checked on the pose EVERY branch leaves the car at, with
+    // the speed it carried into the step. A wall hit (or a slide along it) can
+    // be the step that carries the car inside the sign's radius and stop it in
+    // the same frame; checking only the clear-step branch lost that offence.
+    const posedLat = this.driveLat();
+    const posedLon = this.driveLon();
+    if (posedLat !== null && posedLon !== null) {
+      this.checkStopSigns({ lat: posedLat, lon: posedLon }, mph);
     }
     this.updateSoloBots(dt);
     this.updateHillAir(dt);

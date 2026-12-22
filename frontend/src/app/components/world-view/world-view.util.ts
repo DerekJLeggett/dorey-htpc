@@ -532,8 +532,16 @@ export function stepAircraft(
   return next.map((craft) => interpolateAircraft(before.get(craft.hex), craft, t));
 }
 
-/** One aircraft's path, keyed by ICAO address: `[lon, lat]` in draw order. */
-export type AircraftTrails = Record<string, [number, number][]>;
+/** One point of an aircraft's path: where it was and how high it was then. */
+export interface AircraftTrailPoint {
+  lon: number;
+  lat: number;
+  /** Altitude in feet above sea level; 0 when it was on the ground. */
+  altFt: number;
+}
+
+/** One aircraft's path, keyed by ICAO address, in draw order. */
+export type AircraftTrails = Record<string, AircraftTrailPoint[]>;
 
 /**
  * Extend every heard aircraft's trail with where it is now.
@@ -557,10 +565,17 @@ export function pushTrails(
     // point is a zero-length segment, not a movement.
     const moved =
       !last ||
-      Math.abs(last[0] - craft.lon) > 1e-6 ||
-      Math.abs(last[1] - craft.lat) > 1e-6;
-    const points: [number, number][] = moved
-      ? [...previous, [craft.lon, craft.lat]]
+      Math.abs(last.lon - craft.lon) > 1e-6 ||
+      Math.abs(last.lat - craft.lat) > 1e-6;
+    const points: AircraftTrailPoint[] = moved
+      ? [
+          ...previous,
+          {
+            lon: craft.lon,
+            lat: craft.lat,
+            altFt: craft.ground ? 0 : Math.max(0, craft.altitudeFt ?? 0),
+          },
+        ]
       : previous.slice();
     next[craft.hex] =
       points.length > maxPoints ? points.slice(points.length - maxPoints) : points;
@@ -580,7 +595,10 @@ export function trailCollection(trails: AircraftTrails): FeatureCollection {
       .map(([hex, points]) => ({
         type: 'Feature' as const,
         properties: { hex },
-        geometry: { type: 'LineString' as const, coordinates: points },
+        geometry: {
+          type: 'LineString' as const,
+          coordinates: points.map((point) => [point.lon, point.lat]),
+        },
       })),
   };
 }

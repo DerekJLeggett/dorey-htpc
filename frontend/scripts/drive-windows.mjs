@@ -20,11 +20,14 @@ let pressureTimer;
 const pressureEvents = [];
 const latest = [];
 const duel = process.env.DRIVE_TEST_CORNER === '1';
-const firstStreet = process.env.DRIVE_TEST_CITY === 'first';
-const fourth = process.env.DRIVE_TEST_CITY === 'fourth';
+// DRIVE_TEST_CORNER=1 plus DRIVE_TEST_CITY=ladder or switchbacks.
+const ladder = process.env.DRIVE_TEST_CITY === 'ladder';
+const switchbacks = process.env.DRIVE_TEST_CITY === 'switchbacks';
+const firstStreet = ladder || process.env.DRIVE_TEST_CITY === 'first';
+const fourth = ladder || switchbacks || process.env.DRIVE_TEST_CITY === 'fourth';
 const technical = fourth || process.env.DRIVE_TEST_CITY === 'technical';
 const city = firstStreet || technical || process.env.DRIVE_TEST_CITY === '1';
-const out = 'test-results/drive-windows' + (duel ? '/corners' : '') + (firstStreet ? '/first' : fourth ? '/fourth' : technical ? '/technical' : city ? '/city' : '');
+const out = 'test-results/drive-windows' + (duel ? '/corners' : '') + (ladder ? '/ladder' : switchbacks ? '/switchbacks' : firstStreet ? '/first' : fourth ? '/fourth' : technical ? '/technical' : city ? '/city' : '');
 const circuit = city || process.env.DRIVE_TEST_CIRCUIT === '1';
 const race = circuit || process.env.DRIVE_TEST_RACE === '1';
 const histories = [[],[]];
@@ -101,7 +104,7 @@ try {
         }
       });
     });
-    await page.addInitScript(({i, hour, circuit, city, technical, fourth, firstStreet}) => {
+    await page.addInitScript(({i, hour, circuit, city, technical, fourth, firstStreet, ladder, switchbacks}) => {
       sessionStorage.setItem('thedorey.guest', String(21+i));
       localStorage.setItem('thedorey.drive.time', hour);
       const points = circuit ? [] : Array.from({length:101},(_,k)=>({lat:33.4484+k*10/111320,lon:-112.07384}));
@@ -129,9 +132,14 @@ try {
           ...(technical ? [
             [33.448228,-112.075101],[33.447163,-112.075117],
             [33.447189,-112.076072],[33.447154,-112.077692],
-            [33.446066,-112.077702],[33.446070,-112.078952],
-            // Final left on South 4th Avenue, braking again after one block.
-            ...(fourth ? [[33.445100,-112.078943]] : [])
+            // Alternate north to Washington before turning south again.
+            ...(switchbacks ? [
+              [33.448241,-112.077708],[33.448232,-112.078968],
+              [33.447131,-112.078947],[33.446151,-112.078952]
+            ] : [
+              [33.446066,-112.077702],[33.446070,-112.078952],
+              ...(fourth ? [[ladder ? 33.44555 : 33.445100,-112.078943]] : [])
+            ])
           ] : [[33.450300,-112.073824]])
         ];
         distanceM = 0;
@@ -161,7 +169,7 @@ try {
         key:'33.448,-112.074',atMs:Date.now(),road:{name,highway:'primary',points,
           distanceM,segments:[{fromM:0,name,highway:'primary'}],startDistanceM:0},
       }]));
-    }, {i, circuit, city, technical, fourth, firstStreet, hour: i === 0 ? 'day' : process.env.DRIVE_TEST_HOUR ?? 'dusk'});
+    }, {i, circuit, city, technical, fourth, firstStreet, ladder, switchbacks, hour: i === 0 ? 'day' : process.env.DRIVE_TEST_HOUR ?? 'dusk'});
     await page.goto('http://127.0.0.1:4287/drive?room=ws://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
     await page.locator('#drive-start-melee-drive').waitFor({timeout:15000});
   }));
@@ -265,6 +273,18 @@ try {
               (lat-lead[1])*111320>4.3) passed.add(name);
         }
       }
+      // Preserve the approach and exit around every contact, even when
+      // only one browser received the impact snapshot. Keep this small
+      // enough to replay without the full two-client race recording.
+      const frames=new Map(histories.flat());
+      const replay=new Set();
+      for(const hit of allHits) {
+        for(let t=hit-40;t<=hit+10;t++) if(frames.has(t)) replay.add(t);
+      }
+      await writeFile(out+'/contacts.json',JSON.stringify({
+        ticks:ticks.size, impacts:[...allHits].sort((a,b)=>a-b),
+        frames:[...replay].sort((a,b)=>a-b).map(t=>[t,frames.get(t)])
+      }));
       console.log('Simultaneous bot impacts at any speed',botHits.size);
       console.log('Race coverage', {ticks:ticks.size, impactTicks:allHits.size});
       console.log('Browser pair impact ticks above 2.5 m/s',browserHits.size);

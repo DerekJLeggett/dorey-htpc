@@ -53,6 +53,9 @@ pub(super) fn plane(live: &LivePlayer) -> Option<(Vec2, f64)> {
     Some((n, -distance.dot(n)))
 }
 
+pub(super) const HALF_LENGTH: f64 = 2.15;
+pub(super) const HALF_WIDTH: f64 = 0.85;
+
 struct Body<'a> {
     car: &'a mut Player,
     nose: Vec2,
@@ -63,7 +66,7 @@ struct Body<'a> {
 
 impl Body<'_> {
     fn radius(&self, axis: Vec2) -> f64 {
-        2.15 * self.nose.dot(axis).abs() + 0.85 * self.nose.right().dot(axis).abs()
+        HALF_LENGTH * self.nose.dot(axis).abs() + HALF_WIDTH * self.nose.right().dot(axis).abs()
     }
 
     fn move_by(&mut self, shift: Vec2) {
@@ -174,8 +177,8 @@ fn resolve<'a>(a: &mut Body<'a>, b: &mut Body<'a>) {
     let d = delta(a.car, b.car.lat, b.car.lon);
     for body in [a, b] {
         if !body.held && closing > 2.5 {
-            let forward = (d.dot(body.nose) * 0.5).clamp(-2.15, 2.15);
-            let side = (d.dot(body.nose.right()) * 0.5).clamp(-0.85, 0.85);
+            let forward = (d.dot(body.nose) * 0.5).clamp(-HALF_LENGTH, HALF_LENGTH);
+            let side = (d.dot(body.nose.right()) * 0.5).clamp(-HALF_WIDTH, HALF_WIDTH);
             let lever = side * n.dot(body.nose) - forward * n.dot(body.nose.right());
             let yaw = (lever * (closing - 2.5) * 0.22).clamp(-7.0, 7.0);
             body.car.bearing = (body.car.bearing + yaw).rem_euclid(360.0);

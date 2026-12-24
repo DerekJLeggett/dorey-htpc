@@ -21,6 +21,12 @@
   display: none;
 }
 
+/* The controls sheet sits at the page root so the landing button can open it;
+   keep it visible while a drive is immersive too. */
+.drive-page--immersive > .drive-controls {
+  display: flex;
+}
+
 /*
  * The landing page is the two choices and nothing else. The stage used to sit
  * under them as an empty "Pick a city, then a ride" box (measured 2026-12-13);

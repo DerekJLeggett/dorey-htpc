@@ -63,6 +63,38 @@ function usable(sample: PoseSample): boolean {
   );
 }
 
+/** A row that carries a pose, which a `PoseTrack` can draw between snapshots. */
+export interface DrawablePose {
+  lat: number;
+  lon: number;
+  bearing: number;
+  speedMph: number;
+  altitude?: number;
+}
+
+/**
+ * One row with its pose replaced by the track's sampled pose at `nowMs`.
+ *
+ * Every other field (name, health, mode, turret) stays the newest row's own.
+ * A row with no track yet, or an empty one, is answered as itself.
+ */
+export function drawnPose<T extends DrawablePose>(
+  row: T,
+  track: PoseTrack | undefined,
+  nowMs: number,
+): T {
+  const drawn = track?.sample(nowMs);
+  if (!drawn) return row;
+  return {
+    ...row,
+    lat: drawn.lat,
+    lon: drawn.lon,
+    bearing: drawn.bearing,
+    speedMph: drawn.speedMph,
+    altitude: drawn.altitude ?? row.altitude,
+  };
+}
+
 export class PoseTrack {
   private samples: PoseSample[] = [];
 

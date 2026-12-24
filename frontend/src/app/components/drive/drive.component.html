@@ -1532,165 +1532,6 @@
         </div>
       </div>
 
-      @if (controlsOpen()) {
-        <!--
-          Keyboard and controller are separate tabs on purpose: they are two
-          devices, and rebinding one must not silently move the other.
-        -->
-        <div
-          class="drive-sheet drive-controls"
-          id="drive-controls-sheet"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="drive-controls-heading"
-        >
-          <div class="drive-sheet__panel">
-            <div class="drive-sheet__head">
-              <h2 id="drive-controls-heading">Controls</h2>
-              <button
-                type="button"
-                class="drive-btn drive-btn--quiet"
-                id="drive-controls-close"
-                (click)="closeControls()"
-                title="Back to the street (Escape)"
-              >✕ Close</button>
-            </div>
-            <div class="drive-controls__tabs" role="tablist" aria-label="Device">
-              <button
-                type="button"
-                role="tab"
-                id="drive-controls-tab-keys"
-                class="drive-chip"
-                [attr.aria-selected]="controlsTab() === 'keys'"
-                (click)="setControlsTab('keys')"
-              >⌨ Keyboard</button>
-              <button
-                type="button"
-                role="tab"
-                id="drive-controls-tab-pad"
-                class="drive-chip"
-                [attr.aria-selected]="controlsTab() === 'pad'"
-                (click)="setControlsTab('pad')"
-              >🎮 Controller</button>
-            </div>
-
-            @if (controlsTab() === 'keys') {
-              <p class="drive-hint">
-                Click a binding, then press the key you want. Escape cancels —
-                and no key is bound to two actions, so the one that had it is
-                swapped rather than silenced.
-              </p>
-              @if (controlsNotice(); as notice) {
-                <p class="drive-hint drive-controls__notice" role="status">{{ notice }}</p>
-              }
-              <ul class="drive-controls__list" id="drive-controls-keys">
-                @for (row of controlActions; track row.action) {
-                  <li>
-                    <span class="drive-controls__what">
-                      <strong>{{ row.label }}</strong>
-                      <small>{{ row.hint }}</small>
-                    </span>
-                    <button
-                      type="button"
-                      class="drive-bind"
-                      [id]="'drive-bind-' + row.action"
-                      [class.drive-bind--waiting]="isRemapping('keys', row.action)"
-                      [attr.aria-label]="'Change ' + row.label"
-                      (click)="beginRemap('keys', row.action)"
-                    >{{ isRemapping('keys', row.action) ? 'Press a key…' : controlLabel(row.action) }}</button>
-                  </li>
-                }
-              </ul>
-              <p class="drive-hint drive-controls__page-keys">
-                Page shortcuts: <kbd>Esc</kbd> closes the round result, and
-                <kbd>Shift</kbd>+<kbd>R</kbd> puts a moved result back and unpins it.
-              </p>
-            } @else {
-              <p class="drive-hint">
-                Press a binding, then a button on the pad. The sticks and the
-                analog triggers stay where they are: left stick steers and
-                pedals, right stick looks, RT accelerates and LT brakes.
-              </p>
-              <ul class="drive-controls__list" id="drive-controls-pad">
-                @for (row of padActions; track row.action) {
-                  <li>
-                    <span class="drive-controls__what">
-                      <strong>{{ row.label }}</strong>
-                      <small>{{ row.hint }}</small>
-                    </span>
-                    <button
-                      type="button"
-                      class="drive-bind"
-                      [id]="'drive-bind-pad-' + row.action"
-                      [class.drive-bind--waiting]="isRemapping('pad', row.action)"
-                      [attr.aria-label]="'Change controller ' + row.label"
-                      (click)="beginRemap('pad', row.action)"
-                    >{{ isRemapping('pad', row.action) ? 'Press a button…' : padLabel(row.action) }}</button>
-                  </li>
-                }
-              </ul>
-              @if (controllerName(); as controller) {
-                <p class="drive-hint">🎮 {{ controller }} connected</p>
-              } @else {
-                <p class="drive-hint">No controller is connected yet.</p>
-              }
-            }
-
-            <div class="drive-controls__map">
-              <span class="drive-controls__what">
-                <strong>Map size</strong>
-                <small>
-                  @if (mapSizeLocked()) {
-                    Only the room's host can resize the map.
-                  } @else if (mapRoundUsed()) {
-                    One map size change per round.
-                  } @else {
-                    How far either side of the street is in the map. Online the
-                    room takes the change at once and pulls every car inside it.
-                  }
-                </small>
-                @if (mapUndoHint(); as hint) {
-                  <small class="drive-controls__ghost" role="status">
-                    Undo would restore {{ hint }}
-                  </small>
-                }
-              </span>
-              <div class="drive-controls__map-actions">
-                <select
-                  class="drive-controls__select"
-                  id="drive-map-radius"
-                  aria-label="Map size"
-                  [value]="mapRadiusShown()"
-                  [disabled]="mapSizeLocked() || mapRoundUsed()"
-                  (change)="setMapRadiusMiles($event)"
-                >
-                  @for (miles of mapRadiusChoices; track miles) {
-                    <option [value]="miles">{{ miles }} mi</option>
-                  }
-                  @if (!mapRadiusIsChoice(mapRadiusShown())) {
-                    <option [value]="mapRadiusShown()">{{ mapRadiusShown() }} mi</option>
-                  }
-                </select>
-                @if (mapUndo(); as undo) {
-                  <button
-                    type="button"
-                    class="drive-controls__undo"
-                    title="Take back the resize you just made"
-                    (click)="undoMapResize()"
-                  >↩ {{ undo.label }} · {{ undo.seconds }}s</button>
-                }
-              </div>
-            </div>
-
-            <div class="drive-controls__foot">
-              <button type="button" class="drive-btn drive-btn--quiet" id="drive-controls-reset" (click)="resetControls()">
-                ↻ Reset {{ controlsTab() === 'pad' ? 'controller' : 'keyboard' }} to defaults
-              </button>
-            </div>
-          </div>
-        </div>
-      }
-
       @if (sequence().length > 1 && overtureOpen()) {
         <!-- The same panel, over the street. A dialog because a drive is
              immersive: the setup form is hidden, and this is the one control
@@ -1979,5 +1820,165 @@
         and the answer is spoken locally. 👂 Wake listens for “Hey Dorey”.
       </p>
     </section>
+
+      @if (controlsOpen()) {
+        <!--
+          Keyboard and controller are separate tabs on purpose: they are two
+          devices, and rebinding one must not silently move the other.
+        -->
+        <div
+          class="drive-sheet drive-controls"
+          id="drive-controls-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drive-controls-heading"
+        >
+          <div class="drive-sheet__panel">
+            <div class="drive-sheet__head">
+              <h2 id="drive-controls-heading">Controls</h2>
+              <button
+                type="button"
+                class="drive-btn drive-btn--quiet"
+                id="drive-controls-close"
+                (click)="closeControls()"
+                title="Back to the street (Escape)"
+              >✕ Close</button>
+            </div>
+            <div class="drive-controls__tabs" role="tablist" aria-label="Device">
+              <button
+                type="button"
+                role="tab"
+                id="drive-controls-tab-keys"
+                class="drive-chip"
+                [attr.aria-selected]="controlsTab() === 'keys'"
+                (click)="setControlsTab('keys')"
+              >⌨ Keyboard</button>
+              <button
+                type="button"
+                role="tab"
+                id="drive-controls-tab-pad"
+                class="drive-chip"
+                [attr.aria-selected]="controlsTab() === 'pad'"
+                (click)="setControlsTab('pad')"
+              >🎮 Controller</button>
+            </div>
+
+            @if (controlsTab() === 'keys') {
+              <p class="drive-hint">
+                Click a binding, then press the key you want. Escape cancels —
+                and no key is bound to two actions, so the one that had it is
+                swapped rather than silenced.
+              </p>
+              @if (controlsNotice(); as notice) {
+                <p class="drive-hint drive-controls__notice" role="status">{{ notice }}</p>
+              }
+              <ul class="drive-controls__list" id="drive-controls-keys">
+                @for (row of controlActions; track row.action) {
+                  <li>
+                    <span class="drive-controls__what">
+                      <strong>{{ row.label }}</strong>
+                      <small>{{ row.hint }}</small>
+                    </span>
+                    <button
+                      type="button"
+                      class="drive-bind"
+                      [id]="'drive-bind-' + row.action"
+                      [class.drive-bind--waiting]="isRemapping('keys', row.action)"
+                      [attr.aria-label]="'Change ' + row.label"
+                      (click)="beginRemap('keys', row.action)"
+                    >{{ isRemapping('keys', row.action) ? 'Press a key…' : controlLabel(row.action) }}</button>
+                  </li>
+                }
+              </ul>
+              <p class="drive-hint drive-controls__page-keys">
+                Page shortcuts: <kbd>Esc</kbd> closes the round result, and
+                <kbd>Shift</kbd>+<kbd>R</kbd> puts a moved result back and unpins it.
+              </p>
+            } @else {
+              <p class="drive-hint">
+                Press a binding, then a button on the pad. The sticks and the
+                analog triggers stay where they are: left stick steers and
+                pedals, right stick looks, RT accelerates and LT brakes.
+              </p>
+              <ul class="drive-controls__list" id="drive-controls-pad">
+                @for (row of padActions; track row.action) {
+                  <li>
+                    <span class="drive-controls__what">
+                      <strong>{{ row.label }}</strong>
+                      <small>{{ row.hint }}</small>
+                    </span>
+                    <button
+                      type="button"
+                      class="drive-bind"
+                      [id]="'drive-bind-pad-' + row.action"
+                      [class.drive-bind--waiting]="isRemapping('pad', row.action)"
+                      [attr.aria-label]="'Change controller ' + row.label"
+                      (click)="beginRemap('pad', row.action)"
+                    >{{ isRemapping('pad', row.action) ? 'Press a button…' : padLabel(row.action) }}</button>
+                  </li>
+                }
+              </ul>
+              @if (controllerName(); as controller) {
+                <p class="drive-hint">🎮 {{ controller }} connected</p>
+              } @else {
+                <p class="drive-hint">No controller is connected yet.</p>
+              }
+            }
+
+            <div class="drive-controls__map">
+              <span class="drive-controls__what">
+                <strong>Map size</strong>
+                <small>
+                  @if (mapSizeLocked()) {
+                    Only the room's host can resize the map.
+                  } @else if (mapRoundUsed()) {
+                    One map size change per round.
+                  } @else {
+                    How far either side of the street is in the map. Online the
+                    room takes the change at once and pulls every car inside it.
+                  }
+                </small>
+                @if (mapUndoHint(); as hint) {
+                  <small class="drive-controls__ghost" role="status">
+                    Undo would restore {{ hint }}
+                  </small>
+                }
+              </span>
+              <div class="drive-controls__map-actions">
+                <select
+                  class="drive-controls__select"
+                  id="drive-map-radius"
+                  aria-label="Map size"
+                  [value]="mapRadiusShown()"
+                  [disabled]="mapSizeLocked() || mapRoundUsed()"
+                  (change)="setMapRadiusMiles($event)"
+                >
+                  @for (miles of mapRadiusChoices; track miles) {
+                    <option [value]="miles">{{ miles }} mi</option>
+                  }
+                  @if (!mapRadiusIsChoice(mapRadiusShown())) {
+                    <option [value]="mapRadiusShown()">{{ mapRadiusShown() }} mi</option>
+                  }
+                </select>
+                @if (mapUndo(); as undo) {
+                  <button
+                    type="button"
+                    class="drive-controls__undo"
+                    title="Take back the resize you just made"
+                    (click)="undoMapResize()"
+                  >↩ {{ undo.label }} · {{ undo.seconds }}s</button>
+                }
+              </div>
+            </div>
+
+            <div class="drive-controls__foot">
+              <button type="button" class="drive-btn drive-btn--quiet" id="drive-controls-reset" (click)="resetControls()">
+                ↻ Reset {{ controlsTab() === 'pad' ? 'controller' : 'keyboard' }} to defaults
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
   }
 </section>

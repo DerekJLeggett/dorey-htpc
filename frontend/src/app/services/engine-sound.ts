@@ -70,6 +70,28 @@ export const ROTOR = {
  * which is what "pronounced" actually means here — not a bigger number on each
  * node, but a mix that survives being loud.
  */
+/**
+ * Every one-shot this page asked for, newest last. A probe reads
+ * `window.__driveSounds` to tell a missing sound is a logic fault and not a
+ * muted speaker; it is a debug log, not a mixer.
+ */
+export interface SoundEvent {
+  name: string;
+  atMs: number;
+}
+
+const soundLog: SoundEvent[] = [];
+if (typeof window !== 'undefined') {
+  (window as unknown as { __driveSounds?: SoundEvent[] }).__driveSounds = soundLog;
+}
+
+function noteSound(name: string): void {
+  soundLog.push({ name, atMs: Date.now() });
+  if (soundLog.length > 200) {
+    soundLog.shift();
+  }
+}
+
 export class EngineSound {
   private ctx: AudioContext | null = null;
   /** The one node every sound reaches the destination through. */
@@ -388,6 +410,7 @@ export class EngineSound {
    * because that is the one a driver has to hear over their own engine.
    */
   splat(kind: 'hit' | 'tagged' = 'hit'): void {
+    noteSound(`splat:${kind}`);
     if (kind === 'tagged') {
       this.burst(920, 260, 0.26, 0.3);
       return;
@@ -404,8 +427,41 @@ export class EngineSound {
    * that a held trigger's cooldown reads as a rhythm rather than a drone.
    */
   shot(): void {
+    noteSound('shot');
     this.burst(2400, 900, 0.07, 0.16);
     this.burst(520, 190, 0.09, 0.12);
+  }
+
+  /**
+   * The street's foe rising: a low roar that climbs as the monster comes in.
+   *
+   * Two noise sweeps UP, so it reads as a rising rather than a hit, with a low
+   * tone under them for the growl. Long enough to be noticed before the first
+   * volley, and unlike any one-shot the car itself makes.
+   */
+  bossRise(): void {
+    noteSound('bossRise');
+    this.burst(110, 620, 1.5, 0.4);
+    this.burst(62, 180, 1.8, 0.32);
+    this.tone(96, 0.05, 1.3, 0.22);
+    this.tone(144, 0.35, 1.2, 0.16);
+  }
+
+  /** The Phoenix spitting fire: a hot whoosh that falls away fast. */
+  bossShot(): void {
+    noteSound('bossShot');
+    this.burst(1100, 180, 0.45, 0.34);
+    this.burst(260, 70, 0.35, 0.3);
+    this.tone(150, 0, 0.28, 0.16);
+  }
+
+  /** A battleship's main gun: a sharp crack over a long, deep boom. */
+  shipShot(): void {
+    noteSound('shipShot');
+    this.burst(2400, 240, 0.24, 0.3);
+    this.burst(150, 36, 1.2, 0.5);
+    this.tone(72, 0, 0.85, 0.34);
+    this.tone(52, 0.04, 1.1, 0.28);
   }
 
   /** A car wrecked: the thud first, then the glass over it. */

@@ -25,7 +25,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
  * preset's key.
  */
 export const PRESETS = {
-  Phoenix: { lat: 33.4484, lon: -112.074 },
+  Phoenix: { lat: 33.4302, lon: -111.936 },
   Tempe: { lat: 33.4332, lon: -111.9355 },
   Manhattan: { lat: 40.758, lon: -73.9855 },
   London: { lat: 51.5074, lon: -0.1278 },

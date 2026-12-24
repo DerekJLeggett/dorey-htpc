@@ -224,7 +224,10 @@ export interface DrivePlace {
 
 /** A few streets worth starting on, one per continent and a couple of islands. */
 export const PRESETS: readonly DrivePlace[] = [
-  { name: 'Phoenix', lat: 33.4484, lon: -112.074 },
+  // Tempe Town Lake, on East Rio Salado Parkway: the Phoenix boss's street runs
+  // beside the lake, inside the USS Arizona's 650 m gun reach. Downtown Phoenix
+  // is 13 km away, where the ship could never be part of the fight.
+  { name: 'Phoenix', lat: 33.4302, lon: -111.936 },
   // Tempe Town Lake, where the USS Arizona is at anchor: the one city on this
   // list whose street has a landmark to fly over.
   { name: 'Tempe', lat: 33.4332, lon: -111.9355 },

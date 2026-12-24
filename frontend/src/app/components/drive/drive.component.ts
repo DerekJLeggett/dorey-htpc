@@ -59,7 +59,7 @@ import {
   racePlace,
   racePositionText,
 } from './race-hud.util';
-import { PoseTrack } from '../../services/multiplayer-motion.util';
+import { PoseTrack, drawnPose } from '../../services/multiplayer-motion.util';
 import {
   OVERTURE_LEGACY_KEY,
   OVERTURE_STREETS_KEY,
@@ -355,6 +355,7 @@ import {
 import type {
   MultiplayerMode,
   MultiplayerPlayer,
+  MultiplayerPolice,
   MultiplayerInput,
   MultiplayerShot,
   MultiplayerSplat,
@@ -636,6 +637,12 @@ const SOLO_SHOT_FLIGHT_MS = 600;
  * beat; this is only the nose gun's rate.
  */
 const GATLING_INTERVAL_MS = 100;
+/** The room's shooter id for the anchored battleship's main battery. */
+const ARIZONA_SHOOTER = 'arizona';
+/** One sound per volley: the room sends a volley as several shots at once. */
+const VOLLEY_SOUND_GAP_MS = 450;
+/** The shortest gap between two of this car's own paint-on-scenery hits. */
+const SELF_IMPACT_SOUND_GAP_MS = 120;
 /** A place's name on a plate: shopfront signage rather than a map caption. */
 const SHOP_SIGN_LAYER = 'drive-shop-signs';
 const LAMP_GLOW_LAYER = 'drive-lamp-glow';
@@ -3530,6 +3537,15 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    * a client hides a snapshot rate.
    */
   private readonly selfTrack = new PoseTrack(WALL_CACHE_REFRESH_M);
+  /**
+   * The room's other vehicles (players, planes, cruisers), drawn between their
+   * snapshots like the local car.
+   *
+   * The room answers at 20 Hz, so writing a row straight into the model stepped
+   * every other car 20 times a second while the screen painted at its own rate.
+   * Keyed `p:<playerId>` and `pol:<cruiserId>`.
+   */
+  private readonly roomTracks = new Map<string, PoseTrack>();
   /** The newest splat already announced, so one hit is said once. */
   private lastSplatId = 0;
   /** Whether the foe was aloft last time, so a rising is a TRANSITION. */
@@ -3538,6 +3554,13 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   private foeName = 'The monster';
   /** Whether the splat list has been read since joining (see the effect below). */
   private paintSeeded = false;
+  /** The newest room shot already heard, so a volley makes one sound. */
+  private lastShotSoundId = 0;
+  /** Whether the shot list has been read since joining (see the effect below). */
+  private shotSoundSeeded = false;
+  private lastFoeShotSoundAt = 0;
+  private lastShipShotSoundAt = 0;
+  private lastSelfImpactSoundAt = 0;
   private paintHitTimer: ReturnType<typeof setTimeout> | null = null;
   /** The street's own rigid bodies: a prop the car has thrown (see prop-physics). */
   private readonly propPhysics = new PropPhysics();
@@ -3639,6 +3662,39 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
           this.finished.set(false);
           this.kick();
         }
+      }
+      // Buffer the room's other vehicles too, so their models move between
+      // snapshots instead of jumping at the room's 20 Hz.
+      const at = performance.now();
+      const selfId = this.multiplayer.playerId();
+      const seen = new Set<string>();
+      for (const player of this.multiplayer.players()) {
+        if (player.id === selfId) continue;
+        const key = `p:${player.id}`;
+        seen.add(key);
+        this.trackFor(key).push({
+          atMs: at,
+          lat: player.lat,
+          lon: player.lon,
+          bearing: player.bearing,
+          speedMph: player.speedMph,
+          lateralMps: player.lateralMps,
+          altitude: player.altitude,
+        });
+      }
+      for (const unit of this.multiplayer.police()) {
+        const key = `pol:${unit.id}`;
+        seen.add(key);
+        this.trackFor(key).push({
+          atMs: at,
+          lat: unit.lat,
+          lon: unit.lon,
+          bearing: unit.bearing,
+          speedMph: unit.speedMph,
+        });
+      }
+      for (const key of [...this.roomTracks.keys()]) {
+        if (!seen.has(key)) this.roomTracks.delete(key);
       }
       const route = this.multiplayer.route();
       if (route.length > 1 && this.routeChanged(route)) {
@@ -3800,6 +3856,51 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         this.engineSound.splat('tagged');
       }
     });
+    // A shot by the foe or the anchored battleship has a sound of its own. The
+    // room sends a volley as several shots at once, so one sound covers each
+    // burst rather than piling five or twelve pops on the same moment.
+    effect(() => {
+      const self = this.multiplayer.playerId();
+      const shots = this.multiplayer.shots();
+      if (!self) {
+        this.shotSoundSeeded = false;
+        this.lastShotSoundId = 0;
+        return;
+      }
+      if (!this.shotSoundSeeded) {
+        this.shotSoundSeeded = true;
+        this.lastShotSoundId = shots.reduce((best, shot) => Math.max(best, shot.id), 0);
+        return;
+      }
+      const fresh = shots.filter((shot) => shot.id > this.lastShotSoundId);
+      if (!fresh.length) {
+        return;
+      }
+      this.lastShotSoundId = fresh.reduce(
+        (best, shot) => Math.max(best, shot.id),
+        this.lastShotSoundId,
+      );
+      if (!this.soundOn()) {
+        return;
+      }
+      const now = performance.now();
+      if (
+        fresh.some((shot) => isBossId(shot.shooter)) &&
+        now - this.lastFoeShotSoundAt >= VOLLEY_SOUND_GAP_MS
+      ) {
+        this.lastFoeShotSoundAt = now;
+        this.engineSound.enable();
+        this.engineSound.bossShot();
+      }
+      if (
+        fresh.some((shot) => shot.shooter === ARIZONA_SHOOTER) &&
+        now - this.lastShipShotSoundAt >= VOLLEY_SOUND_GAP_MS
+      ) {
+        this.lastShipShotSoundAt = now;
+        this.engineSound.enable();
+        this.engineSound.shipShot();
+      }
+    });
     // The foe is announced once per rising, not once per snapshot, and the
     // sentence carries the rule a driver has to know: its paint costs a point.
     effect(() => {
@@ -3812,6 +3913,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       }
       if (!this.multiplayer.playerId() || aloft === was) {
         return;
+      }
+      if (aloft && this.soundOn()) {
+        this.engineSound.enable();
+        this.engineSound.bossRise();
       }
       this.sayPaint(
         aloft
@@ -4032,7 +4137,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.soloPitch.set(0);
     if (this.multiplayer.status() !== 'off') {
       this.multiplayer.leave();
-      this.selfTrack.clear();
+      this.clearTracks();
     }
     await this.roamHere();
   }
@@ -4055,7 +4160,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // connected, so choosing before leaving would join the old ride again.
     if (this.multiplayer.status() !== 'off') {
       this.multiplayer.leave();
-      this.selfTrack.clear();
+      this.clearTracks();
     }
     this.onJoinMode(mode);
     let preview = this.roomPreview();
@@ -4139,7 +4244,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     } catch {
       // A browser that refuses storage still joins as the chosen mode now.
     }
-    this.selfTrack.clear();
+    this.clearTracks();
     // The preview is a fact about the room BEFORE this page joined; once the
     // socket answers, the scoreboard is the same fact with every field on it.
     this.roomPreview.set(null);
@@ -4385,7 +4490,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.lastGatlingShotAt = 0;
     this.lastGatlingSoundAt = 0;
     this.multiplayer.leave();
-    this.selfTrack.clear();
+    this.clearTracks();
     this.message.set('Left the room. The drive is local again.');
     void this.loadHostBoard();
   }
@@ -6796,19 +6901,19 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
 
   /** Where the road's traffic is this second, as the model layer draws it. */
   /** Everything on the road this frame: the cruisers first, then the traffic. */
-  private roadPlacements(): TrafficPlacement[] {
-    const police = this.policePlacements();
+  private roadPlacements(now = performance.now()): TrafficPlacement[] {
+    const police = this.policePlacements(now);
     const traffic = this.trafficPlacements();
     return police.length ? police.concat(traffic) : traffic;
   }
 
   /** Where the patrol cars are, as the model layer draws them. */
-  private policePlacements(): TrafficPlacement[] {
+  private policePlacements(now = performance.now()): TrafficPlacement[] {
     // In a room the CRUISERS are the room's: it owns their pursuit and the
     // points their rounds cost. A page-side patrol here would be a second police
     // force that could not touch the score.
     if (this.multiplayer.playerId()) {
-      return this.multiplayer.police().map((unit) => ({
+      return this.sampledRoomPolice(now).map((unit) => ({
         id: `cruiser-${unit.id}`,
         lat: unit.lat,
         lon: unit.lon,
@@ -10442,6 +10547,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
             continue;
           }
           if (ballPassesProp(previous, shot, prop, ARENA.paintKnockM)) {
+            this.selfImpactSound(shot.shooter);
             this.dropArenaProp(prop.id);
           }
         }
@@ -10471,6 +10577,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
               lon: hit.lon,
               atMs: Date.now(),
             });
+            this.selfImpactSound(shot.shooter);
           }
         }
       }
@@ -10508,6 +10615,24 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       }
       this.addPaintDecal(at.lat, at.lon, at.color);
     }
+  }
+
+  /**
+   * A paintball of THIS car breaking on the page's own scenery (a traffic car
+   * or an arena prop). The room never sees those hits, so the pop is played
+   * here; the room's own splats already sound through the splat effect.
+   */
+  private selfImpactSound(shooter: string): void {
+    if (shooter !== this.multiplayer.playerId() || !this.soundOn()) {
+      return;
+    }
+    const now = performance.now();
+    if (now - this.lastSelfImpactSoundAt < SELF_IMPACT_SOUND_GAP_MS) {
+      return;
+    }
+    this.lastSelfImpactSoundAt = now;
+    this.engineSound.enable();
+    this.engineSound.splat('hit');
   }
 
   /** Keep a ball's last few positions, which is what its tail is drawn from. */
@@ -12109,15 +12234,16 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       this.refreshPaintDecals();
     }
     const selfId = this.multiplayer.playerId();
+    const now = performance.now();
     // Offline the street has no room behind it, so its opponents are this page's
-    // own rows; online the room's rows are the whole field.
+    // own rows; online the room's rows are the whole field. The room's rows are
+    // drawn between their snapshots (see `roomTracks`).
     const players =
       this.multiplayer.online() || this.pilotActive()
-        ? this.multiplayer.players()
-        : [...this.multiplayer.players(), ...soloBotRows(this.soloBots)];
-    const traffic = this.roadPlacements();
+        ? this.sampledRoomPlayers(now)
+        : [...this.sampledRoomPlayers(now), ...soloBotRows(this.soloBots)];
+    const traffic = this.roadPlacements(now);
     const source = map.getSource(MULTIPLAYER_SOURCE) as maplibregl.GeoJSONSource | undefined;
-    const now = performance.now();
     if (source) {
       this.setVehiclePlayers(players, selfId);
       this.setVehicleTraffic(traffic);
@@ -12368,7 +12494,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     if (this.addVehicleModels(map)) {
       this.modelsSkipped.set(false);
       this.removeTrafficDots();
-      this.setVehiclePlayers(this.multiplayer.players(), this.multiplayer.playerId());
+      this.setVehiclePlayers(this.sampledRoomPlayers(performance.now()), this.multiplayer.playerId());
       this.setVehicleTraffic(this.roadPlacements());
       this.setVehiclePaint(this.visibleShots(), this.visibleSplats());
       // The models exist now, so the standing hydrants become bodies and their
@@ -12675,6 +12801,39 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         )
         .join(' '),
     );
+  }
+
+  /** The track that buffers one room vehicle's poses. */
+  private trackFor(key: string): PoseTrack {
+    let track = this.roomTracks.get(key);
+    if (!track) {
+      track = new PoseTrack(WALL_CACHE_REFRESH_M);
+      this.roomTracks.set(key, track);
+    }
+    return track;
+  }
+
+  /** Drop every buffered pose: joining or leaving a room, or a reset. */
+  private clearTracks(): void {
+    this.selfTrack.clear();
+    this.roomTracks.clear();
+  }
+
+  /** The room's cars and planes at `now`, drawn between their snapshots. */
+  private sampledRoomPlayers(now: number): MultiplayerPlayer[] {
+    const selfId = this.multiplayer.playerId();
+    return this.multiplayer.players().map((player) =>
+      player.id === selfId
+        ? drawnPose(player, this.selfTrack, now)
+        : drawnPose(player, this.roomTracks.get(`p:${player.id}`), now),
+    );
+  }
+
+  /** The room's cruisers at `now`, drawn between their snapshots. */
+  private sampledRoomPolice(now: number): MultiplayerPolice[] {
+    return this.multiplayer
+      .police()
+      .map((unit) => drawnPose(unit, this.roomTracks.get(`pol:${unit.id}`), now));
   }
 
   /** Hand the road's traffic to the custom layer, beside the room's players. */

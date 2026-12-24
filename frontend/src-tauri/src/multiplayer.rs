@@ -934,11 +934,12 @@ fn enter(room: &mut Room, join: Join) -> Option<String> {
         }
     }
     let first_bearing = route_bearing(room.route.first(), room.route.get(1));
-    let (lat, lon) = if room.race.is_some() && mode == Mode::Drive {
+    let (lat, lon, bearing) = if room.race.is_some() && mode == Mode::Drive {
         // Take the first vacant slot. A late join must not displace a moving car.
-        open_grid_position(room, lat, lon, first_bearing)
+        let (slot_lat, slot_lon) = open_grid_position(room, lat, lon, first_bearing);
+        (slot_lat, slot_lon, first_bearing)
     } else {
-        (lat, lon)
+        spawn_on_route(room, &id, lat, lon, first_bearing, &[])
     };
     room.players.insert(
         id.clone(),
@@ -949,7 +950,7 @@ fn enter(room: &mut Room, join: Join) -> Option<String> {
                 bot: false,
                 lat,
                 lon,
-                bearing: first_bearing,
+                bearing,
                 speed_mph: 0.0,
                 lateral_mps: 0.0,
                 impact_mps: None,
@@ -990,6 +991,95 @@ fn enter(room: &mut Room, join: Join) -> Option<String> {
 fn grid_position(lat: f64, lon: f64, bearing: f64, slot: usize) -> (f64, f64) {
     // Leave a car length of free space for a stalled launch.
     offset(lat, lon, -9.0 * slot as f64, bearing)
+}
+
+/// The room's spawn spacing along the street, in metres: about six car lengths
+/// between neighbours, so a melee field starts spread down the road.
+const SPAWN_SPACING_M: f64 = 28.0;
+/// How far a spawn must stay from every live car already on the street.
+const SPAWN_CLEAR_M: f64 = 8.0;
+
+/// Distance along the whole route, in metres.
+fn route_metres(route: &[Point]) -> f64 {
+    route
+        .windows(2)
+        .map(|pair| distance_m(pair[0].lat, pair[0].lon, pair[1].lat, pair[1].lon))
+        .sum()
+}
+
+/// A point `metres` along the route's centreline, with the route's bearing
+/// there. Past the far end, the last point keeps the last leg's direction.
+fn route_point_at(route: &[Point], metres: f64) -> (f64, f64, f64) {
+    if route.len() < 2 {
+        return route
+            .first()
+            .map(|point| (point.lat, point.lon, 0.0))
+            .unwrap_or((0.0, 0.0, 0.0));
+    }
+    let mut left = metres.max(0.0);
+    for pair in route.windows(2) {
+        let along = distance_m(pair[0].lat, pair[0].lon, pair[1].lat, pair[1].lon);
+        if along <= 1e-6 {
+            continue;
+        }
+        let bearing = route_bearing(Some(&pair[0]), Some(&pair[1]));
+        if left <= along {
+            let (lat, lon) = offset(pair[0].lat, pair[0].lon, left, bearing);
+            return (lat, lon, bearing);
+        }
+        left -= along;
+    }
+    let last = route.len() - 1;
+    let bearing = route_bearing(Some(&route[last - 1]), Some(&route[last]));
+    (route[last].lat, route[last].lon, bearing)
+}
+
+/// Where a player joins the street, or returns after a wreck: its own point
+/// along the route, clear of every live car.
+///
+/// Every car used to land on `route[0]`, so a full room started as a pile on
+/// the first point and every respawn was another pile on it. Player `pN`
+/// prefers the N-th `SPAWN_SPACING_M` stretch of the street; if that stretch is
+/// taken it walks on down the route, then falls back to the grid behind the
+/// start line. `taken` holds positions already promised in the same pass, so
+/// two cars respawning together do not land on each other.
+fn spawn_on_route(
+    room: &Room,
+    id: &str,
+    lat: f64,
+    lon: f64,
+    bearing: f64,
+    taken: &[(f64, f64)],
+) -> (f64, f64, f64) {
+    if room.route.len() < 2 {
+        return (lat, lon, bearing);
+    }
+    let seat: usize = id
+        .trim_start_matches('p')
+        .parse::<usize>()
+        .unwrap_or(1)
+        .saturating_sub(1);
+    let length = route_metres(&room.route);
+    let count = ((length / SPAWN_SPACING_M).floor() as usize).max(1) + 1;
+    for step in 0..count {
+        let slot = (seat + step) % count;
+        let (plat, plon, pbearing) = route_point_at(&room.route, slot as f64 * SPAWN_SPACING_M);
+        let clear = taken
+            .iter()
+            .all(|&(tlat, tlon)| distance_m(plat, plon, tlat, tlon) >= SPAWN_CLEAR_M)
+            && room.players.iter().all(|(other, live)| {
+                other == id
+                    || !live.player.connected
+                    || live.dead_at.is_some()
+                    || distance_m(plat, plon, live.player.lat, live.player.lon) >= SPAWN_CLEAR_M
+            });
+        if clear {
+            return (plat, plon, pbearing);
+        }
+    }
+    let start = &room.route[0];
+    let (glat, glon) = open_grid_position(room, start.lat, start.lon, bearing);
+    (glat, glon, bearing)
 }
 
 fn open_grid_position(room: &Room, lat: f64, lon: f64, bearing: f64) -> (f64, f64) {
@@ -1229,6 +1319,22 @@ fn step_room(room: &mut Room) {
     } else {
         Vec::new()
     };
+    // Wrecked cars come back at their own point on the route, clear of the
+    // drivers already there. Computed before the loop's mutable borrow; `taken`
+    // keeps two cars respawning in the same tick off the same stretch.
+    let mut respawns: HashMap<String, (f64, f64, f64)> = HashMap::new();
+    let mut taken: Vec<(f64, f64)> = Vec::new();
+    for (id, live) in &room.players {
+        if live
+            .dead_at
+            .is_some_and(|dead_at| now.duration_since(dead_at) >= RESPAWN)
+        {
+            let bearing = route_bearing(room.route.first(), room.route.get(1));
+            let pos = spawn_on_route(room, id, live.player.lat, live.player.lon, bearing, &taken);
+            taken.push((pos.0, pos.1));
+            respawns.insert(id.clone(), pos);
+        }
+    }
     let ids: Vec<String> = room.players.keys().cloned().collect();
     for id in &ids {
         let Some(live) = room.players.get_mut(id) else {
@@ -1245,8 +1351,8 @@ fn step_room(room: &mut Room) {
                 };
             }
         }
-        if let Some(dead_at) = live.dead_at {
-            if now.duration_since(dead_at) >= RESPAWN {
+        if live.dead_at.is_some() {
+            if let Some(&(lat, lon, bearing)) = respawns.get(id) {
                 live.player.health = 100;
                 live.player.altitude = match mode_of(Some(live.player.mode)) {
                     Mode::Fly => FLY_START_ALT_M,
@@ -1254,11 +1360,9 @@ fn step_room(room: &mut Room) {
                 };
                 live.hop_mps = 0.0;
                 live.player.lateral_mps = 0.0;
-                if let Some(start) = room.route.first() {
-                    live.player.lat = start.lat;
-                    live.player.lon = start.lon;
-                    live.player.bearing = route_bearing(room.route.first(), room.route.get(1));
-                }
+                live.player.lat = lat;
+                live.player.lon = lon;
+                live.player.bearing = bearing;
                 live.dead_at = None;
             } else {
                 continue;
@@ -5322,6 +5426,89 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn players_join_at_different_points_on_the_route() {
+        let mut room = Room::default();
+        let route = vec![
+            Point { lat: 33.43, lon: -111.94 },
+            Point { lat: 33.43, lon: -111.92 },
+        ];
+        let a = enter(
+            &mut room,
+            Join {
+                name: "A".into(),
+                resume_token: None,
+                route,
+                mode: None,
+            },
+        )
+        .unwrap();
+        let b = enter(
+            &mut room,
+            Join {
+                name: "B".into(),
+                resume_token: None,
+                route: vec![],
+                mode: None,
+            },
+        )
+        .unwrap();
+        let pa = &room.players[&a].player;
+        let pb = &room.players[&b].player;
+        assert_eq!(pa.lat, room.route[0].lat);
+        assert_eq!(pa.lon, room.route[0].lon);
+        let apart = distance_m(pa.lat, pa.lon, pb.lat, pb.lon);
+        assert!(apart >= 20.0, "the second car joined {apart:.1} m from the first");
+        assert!((pb.bearing - 90.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn wrecked_cars_respawn_on_separate_stretches_of_the_route() {
+        let mut room = Room::default();
+        let route = vec![
+            Point { lat: 33.43, lon: -111.94 },
+            Point { lat: 33.43, lon: -111.92 },
+        ];
+        let a = enter(
+            &mut room,
+            Join {
+                name: "A".into(),
+                resume_token: None,
+                route,
+                mode: None,
+            },
+        )
+        .unwrap();
+        let b = enter(
+            &mut room,
+            Join {
+                name: "B".into(),
+                resume_token: None,
+                route: vec![],
+                mode: None,
+            },
+        )
+        .unwrap();
+        let long_ago = Instant::now() - RESPAWN - Duration::from_secs(1);
+        let start = room.route[0].clone();
+        for id in [&a, &b] {
+            let live = room.players.get_mut(id).unwrap();
+            live.player.health = 0;
+            live.dead_at = Some(long_ago);
+            // Both cars wrecked at the first point: the respawns must still
+            // spread out instead of landing on each other.
+            live.player.lat = start.lat;
+            live.player.lon = start.lon;
+        }
+        step_room(&mut room);
+        let pa = &room.players[&a].player;
+        let pb = &room.players[&b].player;
+        assert_eq!(pa.health, 100);
+        assert_eq!(pb.health, 100);
+        let apart = distance_m(pa.lat, pa.lon, pb.lat, pb.lon);
+        assert!(apart >= 8.0, "the respawned cars are only {apart:.1} m apart");
     }
 
     #[test]

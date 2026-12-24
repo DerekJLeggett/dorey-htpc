@@ -4,6 +4,7 @@ import {
   POSE_EXTRAPOLATE_MS,
   POSE_RENDER_DELAY_MS,
   PoseTrack,
+  drawnPose,
   type PoseSample,
 } from './multiplayer-motion.util';
 
@@ -110,6 +111,31 @@ describe('PoseTrack', () => {
     // A pose the decoder could not place is not a pose.
     track.push(pose(99_999, { lat: Number.NaN }));
     expect(track.latest()!.atMs).toBeLessThan(99_000);
+  });
+
+  it('draws another vehicle between its snapshots and keeps its other fields', () => {
+    const track = new PoseTrack();
+    track.push(pose(0, { lat: 33.4484, bearing: 0, altitude: 80 }));
+    track.push(pose(100, { lat: 33.4584, bearing: 0, altitude: 120 }));
+    const row = {
+      id: 'other',
+      name: 'Other',
+      lat: 33.4584,
+      lon: -112.074,
+      bearing: 0,
+      speedMph: 60,
+      health: 85,
+      altitude: 40,
+    };
+    // 170 ms now is 50 ms behind the newest snapshot (the 120 ms delay).
+    const mid = drawnPose(row, track, 170);
+    expect(mid.lat).toBeCloseTo(33.4534, 6);
+    expect(mid.name).toBe('Other');
+    expect(mid.health).toBe(85);
+    expect(mid.altitude ?? 0).toBeCloseTo(100, 6);
+    // A row with no track, or an empty one, is answered unchanged.
+    expect(drawnPose(row, undefined, 50)).toBe(row);
+    expect(drawnPose(row, new PoseTrack(), 50)).toBe(row);
   });
 
   it('is a snapshot behind by default, so the buffer is never empty', () => {

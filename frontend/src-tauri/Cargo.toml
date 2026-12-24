@@ -91,7 +91,7 @@ tauri = { version = "2", default-features = false, features = [
 tauri-plugin-fs = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 # SD login password hashing (the grabber's sha1-hex convention).
-sha1 = "0.10"
+sha1 = "0.11"
 # MCP host (rmcp) runs on tokio: child-process transport needs process +
 # io-util, the client loop needs time; macros/rt-multi-thread are for the
 # async unit tests that exercise the agent loop without a model.

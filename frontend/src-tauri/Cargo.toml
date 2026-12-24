@@ -149,7 +149,7 @@ flate2 = "1"
 # CMaps, which a hand-rolled `Tj` scanner does not.
 pdf-extract = "0.12"
 quick-xml = "0.42"
-base64 = "0.22"
+base64 = "0.23"
 percent-encoding = "2"
 tiny_http = "0.12"
 tokio-tungstenite = "0.26"

@@ -13,6 +13,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - README section on deployment shapes: headless service, Wayland kiosk with
   native or browser client, Tauri shell app, LAN browser access and optional
   VNC desktops.
+- Diagnostics page (`/diagnostics`, in the More menu and linked from About):
+  host load and disk, tuners, media store, Ollama and update state, plus a
+  copyable report with a fallback text box when the clipboard is refused.
+- World view: compass ring and elevation ladder, keyless clouds, rain radar,
+  wind arrows and freeway markers, and a farthest-heard aircraft record per
+  profile.
+- Drive: single-shot sounds for the boss and the battleship, a
+  `window.__driveSounds` debug log of one-shot sounds, and a Playwright spec
+  that a solo fire press logs `shot`.
+- Kiosk streaming windows: a streaming tile or voice command on the browser
+  kiosk opens the site in its own Chromium window, so the app, voice and phone
+  remote stay loaded behind it. Home closes the window again.
+- Phone remote: Home button, and remote keys now drive an open in-app browser
+  window (Home closes it). Remote clicks over the LAN arrive at once instead
+  of waiting in an 8 KiB write buffer.
+- Drive rooms: players join and respawn at spread points along the route
+  instead of piling on the first point; cars are drawn at the pose track's
+  sampled position between room snapshots.
+- LAN gateway: gzip, ETag/304 and immutable caching for content-hashed static
+  assets; an `adsb_stop` from a LAN tab is refused.
+- Nightly explorer crawls and axe-checks both the light and dark themes, and
+  keeps a separate history for each.
+
+### Changed
+
+- Initial bundle: removed the unused Leaflet JavaScript and CSS and the
+  Bootstrap JavaScript bundle from the page (the built main chunk is 180 KB).
+- YouTube history rows are normalised, so the shell's flat rows and the nested
+  rows older pages used both read the same way.
+- The Phoenix drive preset is now at Tempe Town Lake, inside the USS Arizona's
+  gun reach, and the drive seed matches.
+- Radio's record button uses the box's recorder when a shell is available and
+  shows the native recording state; IPTV's guide says why it is empty when a
+  language filter matches nothing and offers Show all languages.
+- The explorer click walk uses accessible names and re-finds a control right
+  before pressing it.
 
 ### Fixed
 
@@ -21,6 +57,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Header tab colours now switch without a fade, so the accessibility gate no
   longer catches a low-contrast midpoint during route load.
 - Home dashboard activity unit test no longer fails just after local midnight.
+- Accessibility labels for the home link, profile chip and phone-remote volume
+  buttons; contrast fixes in Upcoming, Home, Grocery, Twitch and the
+  recordings list; the resumed button is no longer nested in the show tile.
+- A profile choice is kept across a transient IPC failure instead of falling
+  back to Default.
+- The world AZ 511 spec finds its coordinate fields by label (the inputs now
+  have `world-lat` and `world-lon` ids).
+- Windows CI fixes: Python tests run with UTF-8 stdio, the lineup nightly
+  compares real paths, and the issues script prints forward-slash paths.
+- Flaky e2e fixes: the About parity test waits for `domcontentloaded`, and the
+  app shell and airliner mesh tests have 20 s timeouts.
+- Removed an unused `scheduleRecording` stub and an empty TODO comment.
 
 ## [0.2.1032] - 2026-12-18
 

@@ -4,13 +4,9 @@
 import { bootstrapApplication } from '@angular/platform-browser';
 import { appConfig } from './app/app.config';
 import { App } from './app/app';
-import * as L from 'leaflet';
-import 'leaflet-polylinedecorator';
 import { Buffer } from 'buffer';
 import 'hammerjs';
 
-// Attach L to window for plugin compatibility
-(window as any).L = L;
 // Provide Buffer global for libraries that expect Node Buffer
 if (!(window as any).Buffer) {
   (window as any).Buffer = Buffer;

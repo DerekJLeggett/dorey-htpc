@@ -7,6 +7,7 @@ import {
   followsChip,
   historyWhen,
   itemCountLabel,
+  normalizeYoutubeHistory,
   planSentence,
   privacyLabel,
   quotaChip,
@@ -125,6 +126,25 @@ describe('YouTube sentences', () => {
     expect(historyWhen(now - 2 * 3_600_000, now)).toBe('2 h ago');
     expect(historyWhen(now - 26 * 3_600_000, now)).toBe('yesterday');
     expect(historyWhen(now - 3 * 86_400_000, now)).toBe('3 days ago');
+  });
+
+  it('reads history rows in the flat shape the shell writes, and the nested shape older pages used', () => {
+    const flat = normalizeYoutubeHistory({
+      searches: [{ query: 'cats', atMs: 5 }],
+      watched: [{ videoId: 'vid1', title: 'A video', channel: 'C', description: '', publishedAt: null, thumbnailUrl: null, atMs: 10 }],
+      saved: [
+        { video: { videoId: 'vid2', title: 'Nested', channel: 'C', description: '', publishedAt: null, thumbnailUrl: null }, atMs: 20 },
+        { title: 'No id', atMs: 30 },
+      ],
+    });
+    expect(flat?.searches).toEqual([{ query: 'cats', atMs: 5 }]);
+    // The shell's flat row is the one that crashed `entry.video.videoId` before.
+    expect(flat?.watched[0].video.videoId).toBe('vid1');
+    expect(flat?.watched[0].atMs).toBe(10);
+    expect(flat?.saved[0].video.title).toBe('Nested');
+    // A row with no video id is dropped rather than drawn as an empty tile.
+    expect(flat?.saved.length).toBe(1);
+    expect(normalizeYoutubeHistory(null)).toBeNull();
   });
 
   it('keeps the small labels honest', () => {

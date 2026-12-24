@@ -216,6 +216,57 @@ export interface YoutubeHistory {
   saved: YoutubeHistoryVideo[];
 }
 
+/**
+ * One row of the local record, from EITHER shape the shell has used.
+ *
+ * The shell writes history entries FLAT (`{videoId, title, …, atMs}` — Rust's
+ * `HistoryVideo` flattens its video), while this app's model keeps the video
+ * nested under `video`. Reading the flat row as nested made `entry.video`
+ * undefined and crashed the whole page on `entry.video.videoId`. Both shapes
+ * are accepted here, and a row with no video id is dropped rather than drawn.
+ */
+export function normalizeYoutubeHistory(raw: unknown): YoutubeHistory | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const source = raw as Record<string, unknown>;
+  const row = (value: unknown): YoutubeHistoryVideo | null => {
+    if (!value || typeof value !== 'object') return null;
+    const entry = value as Record<string, unknown>;
+    const nested = entry['video'];
+    const video = (nested && typeof nested === 'object' ? nested : entry) as Record<string, unknown>;
+    const videoId = typeof video['videoId'] === 'string' ? video['videoId'].trim() : '';
+    if (!videoId) return null;
+    const atMs = typeof entry['atMs'] === 'number' && Number.isFinite(entry['atMs']) ? entry['atMs'] : 0;
+    return {
+      atMs,
+      video: {
+        videoId,
+        title: typeof video['title'] === 'string' ? video['title'] : '',
+        channel: typeof video['channel'] === 'string' ? video['channel'] : '',
+        channelId: typeof video['channelId'] === 'string' ? video['channelId'] : undefined,
+        description: typeof video['description'] === 'string' ? video['description'] : '',
+        publishedAt: typeof video['publishedAt'] === 'string' ? video['publishedAt'] : null,
+        thumbnailUrl: typeof video['thumbnailUrl'] === 'string' ? video['thumbnailUrl'] : null,
+      },
+    };
+  };
+  const rows = (value: unknown): YoutubeHistoryVideo[] =>
+    (Array.isArray(value) ? value : [])
+      .map(row)
+      .filter((item): item is YoutubeHistoryVideo => item !== null);
+  const searches = (Array.isArray(source['searches']) ? source['searches'] : [])
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    .filter((item) => typeof item['query'] === 'string')
+    .map((item) => ({
+      query: item['query'] as string,
+      atMs: typeof item['atMs'] === 'number' && Number.isFinite(item['atMs']) ? item['atMs'] : 0,
+    }));
+  return {
+    searches,
+    watched: rows(source['watched']),
+    saved: rows(source['saved']),
+  };
+}
+
 /** `3 min ago` / `yesterday` — the local record is read at a glance. */
 export function historyWhen(atMs: number, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - atMs) / 60_000));

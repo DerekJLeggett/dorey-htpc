@@ -14,7 +14,7 @@
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <rest-assured.version>5.5.1</rest-assured.version>
+    <rest-assured.version>7.0.1</rest-assured.version>
     <junit.version>5.11.4</junit.version>
   </properties>
 

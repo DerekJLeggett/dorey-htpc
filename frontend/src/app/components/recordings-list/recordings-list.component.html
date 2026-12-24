@@ -1,4 +1,4 @@
-<div style="background:#111;box-shadow:none;border-radius:0;min-height:100vh;width:100vw;overflow:hidden;">
+<div style="background:#111;color:#fff;box-shadow:none;border-radius:0;min-height:100vh;width:100vw;overflow:hidden;">
   <!-- Local in-browser recordings (WebCodecs, feature-flagged; hidden when unsupported) -->
   <div style="max-width:1100px;margin:0 auto 0;padding:0 1rem;">
     <app-local-iptv-recordings />
@@ -195,6 +195,9 @@
        a real button for the D-pad (without tabindex/role a TV remote could not
        reach the tiles at all — they are clickable divs). -->
   <ng-template #showTile let-group>
+    <!-- The tile and the resumed press are SIBLINGS: a button inside a
+         role=button tile is a nested interactive control (axe). -->
+    <div class="show-tile-wrap">
     <div class="show-tile" (click)="selectShow(group.title)" tabindex="0" role="button"
       [attr.aria-label]="'Open ' + group.title + ', ' + group.recordings.length + ' episode' + (group.recordings.length === 1 ? '' : 's')"
       (keydown.enter)="selectShow(group.title)" (keydown.space)="selectShow(group.title)">
@@ -222,20 +225,21 @@
           </div>
         }
       }
-      <!-- "Which of my shows did that update damage?" is asked from the grid,
-           and the per-episode marker only exists once the show is opened. The
-           press opens the show NARROWED to the interrupted episodes. -->
-      @if (showResumedCount(group); as cut) {
-        <button
-          type="button"
-          class="show-resumed"
-          aria-label="Resumed after an update"
-          [attr.title]="showResumedNote(group)"
-          (click)="openShowResumed(group, $event)"
-        >
-          ✂ {{ cut }} begun mid-programme
-        </button>
-      }
+    </div>
+    <!-- "Which of my shows did that update damage?" is asked from the grid,
+         and the per-episode marker only exists once the show is opened. The
+         press opens the show NARROWED to the interrupted episodes. -->
+    @if (showResumedCount(group); as cut) {
+      <button
+        type="button"
+        class="show-resumed"
+        aria-label="Resumed after an update"
+        [attr.title]="showResumedNote(group)"
+        (click)="openShowResumed(group, $event)"
+      >
+        ✂ {{ cut }} begun mid-programme
+      </button>
+    }
     </div>
   </ng-template>
   @if (loading()) {

@@ -1,7 +1,7 @@
 <div class="pp-root">
   <button type="button" class="pp-chip" (click)="toggle()"
     aria-haspopup="dialog" [attr.aria-expanded]="open()"
-    aria-label="Switch profile"
+    [attr.aria-label]="'Switch profile: ' + (profiles.activeProfile()?.name ?? 'Default')"
     [title]="'Profile: ' + (profiles.activeProfile()?.name ?? 'Default')">
     <span class="pp-chip__icon" aria-hidden="true">{{ iconFor(profiles.activeProfile()?.icon) }}</span>
     <span class="pp-chip__name">{{ profiles.activeProfile()?.name ?? 'Default' }}</span>

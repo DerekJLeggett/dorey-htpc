@@ -76,6 +76,13 @@
 /* Live streams the host stopped because nothing was watching them. Neutral,
    not amber: nothing needs a decision and nothing failed — this is the answer
    to "why did that channel end on its own?". */
+/* One grid cell: the tile plus its optional resumed press beneath it. */
+.show-tile-wrap {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	min-width: 0;
+}
 .show-tile {
 	background: #23283a;
 	border-radius: 12px;
@@ -132,7 +139,7 @@
 .show-resumed {
 	font-size: 0.85rem;
 	color: #ffb74d;
-	margin-top: 0.35rem;
+	margin: 0.35rem auto 0;
 	/* A button that reads as the label it replaced, so it is D-pad reachable. */
 	background: none;
 	border: 0;

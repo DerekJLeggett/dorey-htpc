@@ -750,16 +750,18 @@ export class RadioBrowserComponent implements OnInit, OnDestroy {
       return;
     }
     if (this.nativeMedia.available) {
-      if (this.nativeRecordingSessionId) {
-        await this.nativeMedia.stop(this.nativeRecordingSessionId);
-        this.nativeRecordingSessionId = null;
+      const running = this.nativeRecording();
+      if (running) {
+        await this.nativeMedia.stop(running);
+        this.nativeRecording.set(null);
       } else {
-        this.nativeRecordingSessionId = await this.nativeMedia.startRadioRecording({
+        const sessionId = await this.nativeMedia.startRadioRecording({
           streamUrl: station.url,
           stationName: station.name,
           stationUuid: station.stationUuid,
         });
-        if (this.nativeRecordingSessionId) {
+        this.nativeRecording.set(sessionId);
+        if (sessionId) {
           this.captureToasts.push({
             tone: 'success',
             title: `Recording ${station.name}`,
@@ -786,8 +788,8 @@ export class RadioBrowserComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** Active native radio recording session (desktop shell only). */
-  private nativeRecordingSessionId: string | null = null;
+  /** Active native radio recording session (desktop shell and LAN client). */
+  readonly nativeRecording = signal<string | null>(null);
 
   /**
    * Streaming-radio speech-to-text (desktop shell only): a headless ffmpeg

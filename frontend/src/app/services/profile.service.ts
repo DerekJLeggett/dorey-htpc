@@ -96,15 +96,33 @@ export class ProfileService {
     }
     if (rows && rows.length > 0) {
       this.profiles.set(rows);
-    } else {
-      // No store (plain browser) or stubbed shell: a single implicit Default
-      // profile keeps the picker and per-device scoping coherent.
-      this.profiles.set([
-        { id: ProfileService.DEFAULT_ID, name: 'Default', icon: 'person', created_at_ms: 0 },
-      ]);
+      // Reset to a valid profile only when the server list no longer has the
+      // stored choice (the profile was deleted elsewhere).
+      if (!this.profiles().some((p) => p.id === this.activeProfileId())) {
+        this.setActiveProfile(ProfileService.DEFAULT_ID);
+      }
+      return;
     }
-    // Reset to a valid profile if the stored choice disappeared elsewhere.
-    if (!this.profiles().some((p) => p.id === this.activeProfileId())) {
+    if (this.serverBacked && rows === null) {
+      // A transient IPC failure is not proof the pick is gone: keep it, and add
+      // a placeholder row so the picker still names it. Resetting here used to
+      // throw the device back to Default after one busy-box timeout.
+      const active = this.activeProfileId();
+      const fallback: ProfileInfo[] = [
+        { id: ProfileService.DEFAULT_ID, name: 'Default', icon: 'person', created_at_ms: 0 },
+      ];
+      if (active !== ProfileService.DEFAULT_ID) {
+        fallback.push({ id: active, name: `Profile ${active}`, icon: 'person', created_at_ms: 0 });
+      }
+      this.profiles.set(fallback);
+      return;
+    }
+    // No store (plain browser) or stubbed shell: a single implicit Default
+    // profile keeps the picker and per-device scoping coherent.
+    this.profiles.set([
+      { id: ProfileService.DEFAULT_ID, name: 'Default', icon: 'person', created_at_ms: 0 },
+    ]);
+    if (this.activeProfileId() !== ProfileService.DEFAULT_ID) {
       this.setActiveProfile(ProfileService.DEFAULT_ID);
     }
   }

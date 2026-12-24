@@ -485,7 +485,8 @@
   margin: 0 0 8px;
   font-size: 0.95rem;
   font-weight: 650;
-  color: #e8c07a;
+  /* Theme tokens: the pale amber failed contrast on the light theme. */
+  color: var(--text-primary, #e8c07a);
 }
 
 .up-trouble__help {
@@ -518,19 +519,15 @@
 
 .up-trouble__why {
   flex: 1 1 240px;
-  color: #f0c98a;
+  color: var(--text-primary, #f0c98a);
 }
 
 /* The deadline beside a row that is still waiting: a slot may free up in an
    hour, but only while the airing is on. */
 .up-trouble__left {
-  color: #f0c98a;
+  color: var(--text-secondary, #f0c98a);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.up-trouble--deferred .up-trouble__left {
-  color: #c3d6ec;
 }
 
 .up-trouble__actions {
@@ -560,7 +557,7 @@
 
 .up-trouble__open {
   border: 1px solid rgba(158, 197, 255, 0.45);
-  color: #9ec5ff;
+  color: var(--link-hover, #9ec5ff);
 }
 
 /* Recording the show again is the useful press; it reads as the primary one
@@ -568,14 +565,14 @@
 .up-trouble__fix {
   border: 1px solid rgba(126, 168, 217, 0.7);
   background: rgba(126, 168, 217, 0.12);
-  color: #bcd8ff;
+  color: var(--link-hover, #bcd8ff);
   cursor: pointer;
 }
 
 .up-trouble__series {
   border: 1px solid rgba(129, 199, 132, 0.6);
   background: rgba(129, 199, 132, 0.12);
-  color: #b9e5bb;
+  color: var(--text-primary, #b9e5bb);
   cursor: pointer;
 }
 
@@ -588,8 +585,12 @@
 .up-trouble__cancel {
   border: 1px solid rgba(229, 57, 53, 0.6);
   background: transparent;
-  color: #ef9a9a;
+  color: #b3261e;
   cursor: pointer;
+}
+
+:host-context([data-theme="dark"]) .up-trouble__cancel {
+  color: #ef9a9a;
 }
 
 .up-trouble__cancel:disabled {
@@ -601,7 +602,7 @@
   display: inline-block;
   margin-top: 8px;
   font-size: 0.85rem;
-  color: #9ec5ff;
+  color: var(--link-hover, #9ec5ff);
 }
 
 /* The sweep's waiting list: blue rather than amber, because nothing here is
@@ -610,14 +611,6 @@
   border-color: rgba(126, 168, 217, 0.35);
   border-left-color: #7ea8d9;
   background: rgba(126, 168, 217, 0.08);
-}
-
-.up-trouble--deferred .up-trouble__title {
-  color: #a9c8ea;
-}
-
-.up-trouble--deferred .up-trouble__why {
-  color: #c3d6ec;
 }
 
 /* The clash a press created. Drawn over the page because the choice belongs to

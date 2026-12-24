@@ -15,13 +15,19 @@
     <div class="rb-controls">
       <a routerLink="/radio/recordings" class="rb-mode-btn" title="Your recorded songs and playlists">Recorded Songs</a>
       <a [routerLink]="['/about']" [queryParams]="{ tab: 'tuners' }" class="rb-mode-btn" title="Tuner Admin — scanning and station mappings">Tuner Admin</a>
-      @if (localRecording.enabled() && localRecording.isSupported) {
-        <button class="rb-mode-btn" [class.active]="localRecording.isRecording()"
+      @if ((localRecording.enabled() && localRecording.isSupported) || nativeMedia.available) {
+        <button class="rb-mode-btn" [class.active]="nativeRecording() || localRecording.isRecording()"
           (click)="toggleLocalRecording()" [disabled]="!nowPlayingStation()"
-          [title]="localRecording.isRecording()
-            ? 'Stop recording (' + localRecording.elapsedSeconds() + 's)'
-            : 'Record the current station into this browser'">
-          {{ localRecording.isRecording() ? '⏺ Recording ' + localRecording.elapsedSeconds() + 's' : '⏺ Record' }}
+          [title]="nativeRecording() || localRecording.isRecording()
+            ? 'Stop the recording'
+            : (nativeMedia.available
+                ? 'Record the current station on the box'
+                : 'Record the current station into this browser')">
+          @if (nativeMedia.available) {
+            {{ nativeRecording() ? '⏺ Recording' : '⏺ Record' }}
+          } @else {
+            {{ localRecording.isRecording() ? '⏺ Recording ' + localRecording.elapsedSeconds() + 's' : '⏺ Record' }}
+          }
         </button>
       }
       @if (nativeMedia.available) {

@@ -16,6 +16,4 @@ import { PodcastSubscribedListComponent } from '../podcast-subscribed-list/podca
   templateUrl: './unified-media-player.component.html',
   styleUrls: ['./unified-media-player.component.css']
 })
-export class UnifiedMediaPlayerComponent {
-  // TODO: Add unified state and cross-component logic
-}
+export class UnifiedMediaPlayerComponent {}

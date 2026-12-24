@@ -1115,6 +1115,7 @@
         (wheel)="disarmFavoriteScrollRestore()"
         (pointerdown)="disarmFavoriteScrollRestore()"
         style="flex:1 1 0%;overflow-y:auto;min-height:0;min-height:80vh;width:100vw;">
+        @if (displayedChannelCount() > 0) {
         <table #epgGridTable class="epg-html-grid"
           [attr.data-ghost-diag]="ghostDiag()"
           style="width:100%;min-width:1200px;border-collapse:collapse;background:var(--epg-bg);table-layout:fixed;height:auto;"
@@ -1259,6 +1260,21 @@
             }
           </tbody>
         </table>
+        } @else {
+        <div role="status" style="padding:2rem 1rem;color:#cbd5e1;text-align:center;font-size:1rem;line-height:1.5;">
+          @if (selectedLanguage()) {
+            <p style="margin:0 0 0.75rem;">No channels match the {{ selectedLanguageLabel() }} language filter.</p>
+            <button type="button" (click)="showAllLanguages()"
+              style="background:#1976d2;color:#fff;border:none;border-radius:999px;padding:0.5em 1.2em;cursor:pointer;font-size:0.95rem;font-weight:600;">
+              Show all languages
+            </button>
+          } @else if (channelMode() === 'lineup') {
+            <p style="margin:0;">No channels in My Lineup yet. Star channels in IPTV or Broadcast to add them here.</p>
+          } @else {
+            <p style="margin:0;">No channels to show in this guide.</p>
+          }
+        </div>
+        }
       </div>
       }
       <!-- Static grid CSS lives outside the control-flow block: a bare `}` in

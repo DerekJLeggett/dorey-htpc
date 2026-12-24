@@ -329,7 +329,8 @@ a.output-chip:hover {
 
 .dash-note a,
 .bar-empty a {
-  color: var(--link-color);
+  /* The hover shade: --link-color measured 4.35:1 on the tinted card. */
+  color: var(--link-hover, #0b5ed7);
 }
 
 /* ---- KPI tiles ----------------------------------------------------- */
@@ -636,9 +637,14 @@ a.output-chip:hover {
 }
 
 .claim--ok {
-  color: #2e7d32;
+  /* Darker green: #2e7d32 measured 4.35:1 on the tinted pill. */
+  color: #1f5f23;
   background: rgba(46, 125, 50, 0.12);
   border-color: rgba(46, 125, 50, 0.35);
+}
+
+:host-context([data-theme="dark"]) .claim--ok {
+  color: #81c784;
 }
 
 .claim--bad {

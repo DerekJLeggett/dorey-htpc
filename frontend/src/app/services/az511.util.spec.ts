@@ -602,7 +602,7 @@ describe('AZ 511 traffic incidents', () => {
   it('paints closures red and other incidents amber', () => {
     const layer = eventLayers()[0];
     expect(layer.id).toBe(EVENT_LAYER_ID);
-    expect(layer.source).toBe(EVENT_SOURCE_ID);
+    expect((layer as { source?: string }).source).toBe(EVENT_SOURCE_ID);
     const paint = JSON.stringify((layer as { paint?: unknown }).paint);
     expect(paint).toContain('#dc2626');
     expect(paint).toContain('#f59e0b');

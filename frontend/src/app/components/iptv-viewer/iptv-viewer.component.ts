@@ -5318,15 +5318,6 @@ export class IptvViewerComponent {
   private recordAbortController?: AbortController;
   private recordingWritable?: any; // FileSystemWritableFileStream
   private recordingDirHandle?: any; // FileSystemDirectoryHandle
-  scheduleRecording(channel: any, show: any) {
-    // TODO: Implement actual recording logic or API call
-    alert(
-      `Recording scheduled for: ${show.title}\n` +
-      `Channel: ${channel.name}\n` +
-      `Start: ${this.formatDate(show.start_time ?? show.startTime)}\n` +
-      `End: ${this.formatDate(show.end_time ?? show.endTime)}`
-    );
-  }
   canRecord(): boolean {
     // Only allow if video is playing and browser supports MediaRecorder
     return !!(this.videoPlayer?.nativeElement &&
@@ -6088,6 +6079,11 @@ export class IptvViewerComponent {
   onLanguageFilterChange(event: Event): void {
     const select = event.target as HTMLSelectElement;
     this.locale.setEpgLanguage(select.value);
+  }
+
+  /** Empty guide's press: drop the language filter so every channel shows. */
+  showAllLanguages(): void {
+    this.locale.setEpgLanguage('');
   }
 
   onSearchChange(event: Event): void {

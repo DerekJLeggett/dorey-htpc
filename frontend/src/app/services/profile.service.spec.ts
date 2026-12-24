@@ -66,6 +66,44 @@ describe('ProfileService', () => {
     expect(svc.activeProfileId()).toBe(1);
   });
 
+  it('keeps the stored profile when the server list fails', async () => {
+    localStorage.setItem('active_profile_id', '40');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{
+        provide: NativeMediaService,
+        useValue: { available: true, profilesList: () => Promise.reject(new Error('busy')) },
+      }],
+    });
+    const svc = TestBed.inject(ProfileService);
+    await svc.reload();
+
+    expect(svc.activeProfileId()).toBe(40);
+    expect(localStorage.getItem('active_profile_id')).toBe('40');
+    expect(svc.profiles().some((p) => p.id === 40)).toBe(true);
+  });
+
+  it('resets to Default only when the server list lacks the stored profile', async () => {
+    localStorage.setItem('active_profile_id', '40');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{
+        provide: NativeMediaService,
+        useValue: {
+          available: true,
+          profilesList: () => Promise.resolve([
+            { id: 1, name: 'Default', icon: 'person', created_at_ms: 0 },
+          ]),
+        },
+      }],
+    });
+    const svc = TestBed.inject(ProfileService);
+    await svc.reload();
+
+    expect(svc.activeProfileId()).toBe(1);
+    expect(localStorage.getItem('active_profile_id')).toBe('1');
+  });
+
   it('exposes a built-in avatar set with unique keys and a person fallback', () => {
     const keys = PROFILE_ICONS.map((i) => i.key);
     expect(new Set(keys).size).toBe(keys.length);

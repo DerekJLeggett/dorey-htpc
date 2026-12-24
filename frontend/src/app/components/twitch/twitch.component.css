@@ -782,7 +782,8 @@
 
 .steam-lib__time {
   font-size: 0.75rem;
-  color: #94a3b8;
+  /* Theme token: the fixed grey failed contrast on the light theme. */
+  color: var(--text-secondary, #94a3b8);
 }
 
 /* A game opened: a dialog over the library. The grid is what a person

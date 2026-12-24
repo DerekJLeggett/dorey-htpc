@@ -1,0 +1,102 @@
+:host {
+  display: block;
+  padding: 1.5rem;
+  color: var(--text-primary);
+}
+
+.diag-page {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.diag-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin: 0 0 0.35rem;
+}
+
+.diag-lead,
+.diag-note {
+  color: var(--text-secondary);
+  margin: 0.25rem 0;
+}
+
+.diag-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.diag-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.diag-card h2 {
+  font-size: 1.15rem;
+  margin: 0 0 0.5rem;
+}
+
+.diag-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.diag-table th,
+.diag-table td {
+  text-align: left;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: top;
+}
+
+.diag-table thead th {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.diag-table tbody th {
+  font-weight: 600;
+  width: 32%;
+}
+
+.diag-pill {
+  display: inline-block;
+  padding: 0 0.4rem;
+  margin-right: 0.4rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.diag-errors {
+  margin: 0.25rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.diag-report {
+  width: 100%;
+  margin-top: 0.35rem;
+  padding: 0.5rem;
+  font-family: monospace;
+  color: var(--text-primary);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 0.35rem;
+}
+
+a {
+  color: var(--link-hover);
+}

@@ -13,7 +13,7 @@
     <button type="button" class="gh-icon-btn" (click)="uiState.toggleFiltersPanel()"
         aria-label="Show or hide filters" title="Filters"
         [attr.aria-expanded]="uiState.showFiltersPanel()">☰</button>
-    <h1 class="gh-brand"><a routerLink="/" aria-label="TheDorey home">TheDorey.com</a></h1>
+    <h1 class="gh-brand"><a routerLink="/" aria-label="TheDorey.com home">TheDorey.com</a></h1>
     <nav class="gh-nav" aria-label="Sections">
         <a class="gh-tab" routerLink="/iptv" routerLinkActive="active"
             [routerLinkActiveOptions]="{ exact: true }"
@@ -289,6 +289,8 @@
          (this page sends keys to the screen showing the app), but it has to be
          findable from the box you are trying to drive. -->
     <a class="gh-menu__item" role="menuitem" routerLink="/remote" (click)="closeHeaderMenu()">📱 Phone remote</a>
+    <!-- Host, tuner, AI and update checks with a copyable report. -->
+    <a class="gh-menu__item" role="menuitem" routerLink="/diagnostics" (click)="closeHeaderMenu()">🩺 Diagnostics</a>
     <div class="gh-menu__sep" role="separator"></div>
     <button type="button" class="gh-menu__item" role="menuitem"
         (click)="onVoiceButton(); closeHeaderMenu(true)">

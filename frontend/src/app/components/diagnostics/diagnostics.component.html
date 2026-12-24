@@ -1,0 +1,71 @@
+<section class="diag-page">
+  <header class="diag-head">
+    <div>
+      <h1>Diagnostics</h1>
+      <p class="diag-lead">
+        Host status, tuner, AI and update checks in one place. Read once on open, or press Refresh.
+      </p>
+    </div>
+    <div class="diag-actions">
+      <button type="button" class="btn btn-secondary" (click)="refresh()" [disabled]="loading()">
+        {{ loading() ? 'Checking…' : 'Refresh' }}
+      </button>
+      <button type="button" class="btn btn-primary" (click)="copyReport()" [disabled]="loading()">
+        Copy report
+      </button>
+    </div>
+  </header>
+
+  @if (loading()) {
+  <p class="diag-note" role="status">Checking the host…</p>
+  }
+  @if (copyNote()) {
+  <p class="diag-note" role="status">{{ copyNote() }}</p>
+  }
+
+  <section class="diag-card" aria-labelledby="diag-checks-title">
+    <h2 id="diag-checks-title">Checks</h2>
+    <table class="diag-table">
+      <thead>
+        <tr>
+          <th scope="col">Check</th>
+          <th scope="col">Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.label) {
+        <tr>
+          <th scope="row">{{ row.label }}</th>
+          <td>
+            <span class="diag-pill">{{ stateLabel(row.state) }}</span>
+            {{ row.value }}
+          </td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section class="diag-card" aria-labelledby="diag-errors-title">
+    <h2 id="diag-errors-title">Last errors</h2>
+    @if (errors().length) {
+    <ul class="diag-errors">
+      @for (error of errors(); track error) {
+      <li>{{ error }}</li>
+      }
+    </ul>
+    } @else {
+    <p class="diag-note">No error came back from this check.</p>
+    }
+  </section>
+
+  @if (showReport()) {
+  <section class="diag-card" aria-labelledby="diag-report-title">
+    <h2 id="diag-report-title">Report text</h2>
+    <label class="diag-note" for="diag-report">Select all and copy</label>
+    <textarea id="diag-report" class="diag-report" readonly rows="12">{{ reportText() }}</textarea>
+  </section>
+  }
+
+  <p class="diag-note"><a routerLink="/about">Back to About</a></p>
+</section>

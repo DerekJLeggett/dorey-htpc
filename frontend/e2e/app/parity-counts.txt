@@ -8,6 +8,7 @@
 1 about-storage-limits.spec.ts
 1 car-docs.spec.ts
 10 car-shopper.spec.ts
+1 diagnostics.spec.ts
 4 drive-civic.spec.ts
 3 drive-city.spec.ts
 3 drive-ground.spec.ts
@@ -15,6 +16,7 @@
 7 drive.spec.ts
 3 drive-police.spec.ts
 2 drive-signage.spec.ts
+1 drive-sounds.spec.ts
 6 gateway-ipc.spec.ts
 3 gateway-parity.spec.ts
 1 gateway-proxy.spec.ts

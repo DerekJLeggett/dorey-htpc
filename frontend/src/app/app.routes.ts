@@ -134,5 +134,11 @@ export const routes: Routes = [
     path: 'sigint',
     loadComponent: () => import('./components/sigint/sigint.component').then(m => m.SigintComponent),
   },
+  {
+    // One place to answer "is the box healthy?" without a shell on it: host,
+    // tuners, media store, local AI and updates, plus a copyable report.
+    path: 'diagnostics',
+    loadComponent: () => import('./components/diagnostics/diagnostics.component').then(m => m.DiagnosticsComponent),
+  },
   { path: '**', redirectTo: '' }
 ];

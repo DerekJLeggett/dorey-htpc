@@ -124,18 +124,34 @@ pub fn has_clients() -> bool {
         .map(|mut subs| {
             // Drop the ones whose connection closed and tell the caller whether
             // anything survived.
-            subs.retain(|tx| tx.send(": ping\n\n".to_string()).is_ok());
+            subs.retain(|tx| tx.send(pad_sse(": ping\n\n".to_string())).is_ok());
             !subs.is_empty()
         })
         .unwrap_or(false)
 }
 
+/// tiny_http writes a chunked response body through an 8 KiB encoder buffer
+/// that only sends a chunk when the next write overflows it. A small SSE
+/// event (a phone-remote key press is ~60 bytes) would therefore sit in that
+/// buffer until 8 KiB of later events arrived — the key never reached the
+/// screen. Each SSE message is padded with comment lines (EventSource ignores
+/// them) to just past one 8 KiB copy buffer, so tiny_http sends the chunk that
+/// carries the event at once.
+const SSE_MIN_MESSAGE: usize = 8 * 1024 + 1;
+
+fn pad_sse(mut message: String) -> String {
+    while message.len() < SSE_MIN_MESSAGE {
+        message.push_str(":\n");
+    }
+    message
+}
+
 fn broadcast(name: &str, payload: &str) {
-    let msg = format!(
+    let msg = pad_sse(format!(
         "data: {{\"event\":{},\"payload\":{}}}\n\n",
         serde_json::to_string(name).unwrap_or_default(),
         if payload.is_empty() { "null" } else { payload }
-    );
+    ));
     if let Ok(mut subs) = subscribers().lock() {
         subs.retain(|tx| tx.send(msg.clone()).is_ok());
     }
@@ -156,7 +172,7 @@ impl Read for SseReader {
             }
             let next = match self.rx.recv_timeout(std::time::Duration::from_secs(15)) {
                 Ok(m) => m,
-                Err(mpsc::RecvTimeoutError::Timeout) => ": keep-alive\n\n".to_string(),
+                Err(mpsc::RecvTimeoutError::Timeout) => pad_sse(": keep-alive\n\n".to_string()),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
             };
             self.buf = Cursor::new(next.into_bytes());
@@ -411,7 +427,7 @@ fn handle(app: AppHandle, req: Request) {
             }
             let reader = SseReader {
                 rx,
-                buf: Cursor::new(b": connected\n\n".to_vec()),
+                buf: Cursor::new(pad_sse(": connected\n\n".to_string()).into_bytes()),
             };
             let resp = Response::new(
                 StatusCode(200),
@@ -551,12 +567,13 @@ fn static_asset(app: AppHandle, req: Request, path: &str) {
         Some(a) => {
             let mut bytes = a.bytes().to_vec();
             let mime = corrected_mime(&key, a.mime_type());
+            let shell = is_html_shell(&key, a.mime_type());
             // Tauri's resolver maps extensions it doesn't know to text/html,
             // so /manifest.webmanifest used to arrive as text/html WITH the
             // shim tag prepended — the browser rejected it ("Manifest:
             // Syntax error", console 2026-10-06). Only the HTML shell carries
             // the shim; every other asset is served verbatim.
-            if is_html_shell(&key, a.mime_type()) {
+            if shell {
                 let html = String::from_utf8_lossy(&bytes).to_string();
                 let tag = "<script src=\"/__lan/shim.js\"></script>";
                 let out = match html.to_lowercase().find("<head>") {
@@ -565,11 +582,140 @@ fn static_asset(app: AppHandle, req: Request, path: &str) {
                 };
                 bytes = out.into_bytes();
             }
-            let _ =
-                req.respond(Response::from_data(bytes).with_header(header("Content-Type", mime)));
+            // Text assets are most of the app bundle (main.js + styles.css
+            // alone are ~660 KB). Gzip cuts that to a quarter, and the ETag
+            // below turns a repeat load into a 304 instead of a re-download.
+            let compressible = is_compressible_mime(mime);
+            let mut gzipped = false;
+            if compressible
+                && bytes.len() >= 512
+                && client_accepts_gzip(get_header(&req, "accept-encoding").as_deref())
+            {
+                if let Some(z) = gzip_bytes(&bytes) {
+                    bytes = z;
+                    gzipped = true;
+                }
+            }
+            let etag = format!("\"{}\"", asset_etag(&bytes));
+            let cache = asset_cache_control(&key, shell);
+            let mut headers = vec![
+                header("ETag", &etag),
+                header("Cache-Control", cache),
+            ];
+            if compressible {
+                headers.push(header("Vary", "Accept-Encoding"));
+            }
+            if etag_matches(get_header(&req, "if-none-match").as_deref(), &etag) {
+                let mut resp = Response::empty(StatusCode(304));
+                for h in headers {
+                    resp = resp.with_header(h);
+                }
+                let _ = req.respond(resp);
+                return;
+            }
+            headers.push(header("Content-Type", mime));
+            if gzipped {
+                headers.push(header("Content-Encoding", "gzip"));
+            }
+            let mut resp = Response::from_data(bytes);
+            for h in headers {
+                resp = resp.with_header(h);
+            }
+            let _ = req.respond(resp);
         }
         None => text(req, 404, "not found"),
     }
+}
+
+/// How long the browser may keep a served SPA asset. Content-hashed names
+/// (`chunk-OZEDHRGK.js`, `main-ABCD1234.js`, `styles-4F2K9ZQ1.css`) change
+/// with every build, so they can be kept for a year; the HTML shell, the
+/// unhashed entry files and the icons must revalidate — the ETag on the
+/// response makes that one 304, not a re-download.
+fn asset_cache_control(key: &str, html_shell: bool) -> &'static str {
+    if !html_shell && is_hashed_asset(key) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
+}
+
+/// Angular's build output carries an 8-character content hash in the file
+/// name (`chunk-OZEDHRGK.js`). Plain names (`main.js` with hashing off,
+/// `maplibre-gl-worker.mjs`, `icon-192x192.png`) do not match.
+fn is_hashed_asset(key: &str) -> bool {
+    let last = key.rsplit('/').next().unwrap_or("");
+    let Some((stem, _ext)) = last.rsplit_once('.') else {
+        return false;
+    };
+    let Some((name, hash)) = stem.rsplit_once('-') else {
+        return false;
+    };
+    !name.is_empty()
+        && hash.len() == 8
+        && hash
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+/// Text formats worth gzipping. Images, fonts and media are already packed.
+fn is_compressible_mime(mime: &str) -> bool {
+    let m = mime.to_ascii_lowercase();
+    m.starts_with("text/")
+        || m.contains("javascript")
+        || m.contains("json")
+        || m.contains("xml")
+        || m.contains("svg")
+}
+
+/// Does an `Accept-Encoding` header ask for gzip (and not refuse it with
+/// `q=0`)? A bare `*` is ignored: every real browser names gzip itself.
+fn client_accepts_gzip(accept_encoding: Option<&str>) -> bool {
+    let Some(header) = accept_encoding else {
+        return false;
+    };
+    header.split(',').any(|part| {
+        let mut fields = part.split(';');
+        let coding = fields.next().unwrap_or("").trim();
+        if !coding.eq_ignore_ascii_case("gzip") {
+            return false;
+        }
+        fields.all(|field| {
+            let field = field.trim();
+            match field.to_ascii_lowercase().strip_prefix("q=") {
+                Some(q) => q.trim().parse::<f32>().map(|v| v > 0.0).unwrap_or(false),
+                None => true,
+            }
+        })
+    })
+}
+
+fn gzip_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write as _;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    enc.write_all(bytes).ok()?;
+    enc.finish().ok()
+}
+
+/// Stable, cheap ETag for a response body (FNV-1a 64-bit), so a revalidating
+/// browser gets a 304 for an unchanged file.
+fn asset_etag(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn etag_matches(if_none_match: Option<&str>, etag: &str) -> bool {
+    let Some(value) = if_none_match else {
+        return false;
+    };
+    value.split(',').any(|tag| {
+        let tag = tag.trim();
+        tag == "*" || tag == etag || tag.strip_prefix("W/") == Some(etag)
+    })
 }
 
 fn mime_for(path: &str) -> &'static str {
@@ -1456,6 +1602,14 @@ fn serve_cached_image(req: Request, path: &std::path::Path, mime: &str) {
 /// the gateway's only access control is private-IP + same-origin with no
 /// per-user auth — so that one action stays a desktop decision. Returns the
 /// refusal sentence.
+/// The aircraft tracker is ONE decoder owned by the box's process: a remote LAN
+/// browser may stop showing aircraft, but it may not stop the shared decoder —
+/// closing a LAN tab would otherwise leave the box deaf. The box's own page
+/// (loopback, e.g. the browser kiosk) can still stop it.
+fn lan_adsb_stop_refused(cmd: &str, loopback: bool) -> bool {
+    cmd == "adsb_stop" && !loopback
+}
+
 fn lan_arg_refused(cmd: &str, body: &InvokeBody) -> Option<&'static str> {
     if cmd == "music_library_organize" {
         // Only a preview may come from the LAN; deleting songs is a desktop action.
@@ -1592,6 +1746,13 @@ fn ipc(app: AppHandle, mut req: Request, cmd: String) {
     // action like a D-pad press. What bounds it is the shell's allowlist — the
     // body names an ID from `launcher::APPS`, never a program — so a peer can
     // start nothing the box would not offer on its own page.
+    if lan_adsb_stop_refused(&cmd, peer_is_loopback(&req)) {
+        return text(
+            req,
+            403,
+            "stopping the aircraft tracker is a desktop action — refused over the LAN; this page only stops its own view",
+        );
+    }
     let mut body = Vec::new();
     if req.as_reader().read_to_end(&mut body).is_err() {
         return text(req, 400, "bad body");
@@ -1725,11 +1886,29 @@ fn ipc(app: AppHandle, mut req: Request, cmd: String) {
 #[cfg(test)]
 mod tests {
     use super::{
-        corrected_mime, is_html_shell, is_lenient_ipc_command, is_shell_origin, lan_arg_refused,
-        mime_for, peer_allowed, proxy_get_with, proxy_target_from_query,
-        rewrite_asset_hls_playlist, rewrite_hls_playlist,
+        asset_cache_control, asset_etag, client_accepts_gzip, corrected_mime, etag_matches,
+        gzip_bytes, is_compressible_mime, is_hashed_asset, is_html_shell,
+        is_lenient_ipc_command, is_shell_origin, lan_adsb_stop_refused, lan_arg_refused,
+        mime_for, pad_sse, peer_allowed, proxy_get_with, proxy_target_from_query,
+        rewrite_asset_hls_playlist, rewrite_hls_playlist, SSE_MIN_MESSAGE,
     };
     use tauri::ipc::InvokeBody;
+
+    /// A small SSE event must fill one 8 KiB copy buffer, or tiny_http keeps it
+    /// buffered and the phone remote's key never reaches the screen.
+    #[test]
+    fn every_sse_message_is_padded_past_tiny_https_buffer() {
+        let event = pad_sse("data: {\"event\":\"remote://key\",\"payload\":\"home\"}\n\n".to_string());
+        assert!(event.len() >= SSE_MIN_MESSAGE);
+        assert!(event.starts_with("data: {\"event\":\"remote://key\""));
+        assert!(event.ends_with(":\n"));
+        // Padding is comment lines only: EventSource ignores them.
+        let padding = &event["data: {\"event\":\"remote://key\",\"payload\":\"home\"}\n\n".len()..];
+        assert!(padding.chars().all(|c| c == ':' || c == '\n'));
+        // A long message is left as it is.
+        let long = "x".repeat(SSE_MIN_MESSAGE + 10);
+        assert_eq!(pad_sse(long.clone()), long);
+    }
 
     /// The app's own webview is the ONE cross-origin caller the asset route
     /// accepts (WebKitGTK cannot play `asset://` media, so the shell streams
@@ -2022,6 +2201,16 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn a_remote_lan_tab_cannot_stop_the_boxes_aircraft_tracker() {
+        assert!(lan_adsb_stop_refused("adsb_stop", false));
+        assert!(!lan_adsb_stop_refused("adsb_stop", true));
+        assert!(!lan_adsb_stop_refused("adsb_start", false));
+        assert!(!lan_adsb_stop_refused("adsb_aircraft", false));
+        assert!(!lan_adsb_stop_refused("adsb_status", false));
+    }
+
+    #[test]
     fn the_lan_bridge_keeps_deleting_failed_captures_on_the_host() {
         let json = |value: serde_json::Value| InvokeBody::Json(value);
         // The destructive action a LAN client must not reach — and every
@@ -2061,6 +2250,60 @@ mod tests {
         // no action to read.
         assert!(lan_arg_refused("delete_failed", &json(serde_json::json!({}))).is_none());
         assert!(lan_arg_refused("library_organize", &InvokeBody::Raw(b"{}".to_vec())).is_none());
+    }
+
+    #[test]
+    #[test]
+    fn hashed_assets_are_cached_and_the_rest_revalidates() {
+        assert!(is_hashed_asset("/chunk-OZEDHRGK.js"));
+        assert!(is_hashed_asset("/main-ABCD1234.js"));
+        assert!(is_hashed_asset("styles-4F2K9ZQ1.css"));
+        assert!(!is_hashed_asset("/main.js"));
+        assert!(!is_hashed_asset("/styles.css"));
+        assert!(!is_hashed_asset("/index.html"));
+        assert!(!is_hashed_asset("/maplibre-gl-worker.mjs"));
+        assert!(!is_hashed_asset("/icons/icon-192x192.png"));
+
+        assert_eq!(
+            asset_cache_control("chunk-OZEDHRGK.js", false),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(asset_cache_control("main.js", false), "no-cache");
+        assert_eq!(asset_cache_control("index.html", true), "no-cache");
+    }
+
+    #[test]
+    fn text_assets_gzip_and_revalidate_by_etag() {
+        let body = b"console.log('hello');".repeat(200);
+        assert!(client_accepts_gzip(Some("gzip, deflate, br")));
+        assert!(client_accepts_gzip(Some("GZIP;q=0.8")));
+        assert!(!client_accepts_gzip(Some("gzip;q=0")));
+        assert!(!client_accepts_gzip(Some("br, deflate")));
+        assert!(!client_accepts_gzip(None));
+
+        assert!(is_compressible_mime("text/javascript"));
+        assert!(is_compressible_mime("text/css"));
+        assert!(is_compressible_mime("image/svg+xml"));
+        assert!(!is_compressible_mime("image/png"));
+        assert!(!is_compressible_mime("font/woff2"));
+
+        let z = gzip_bytes(&body).unwrap();
+        assert!(z.len() < body.len() / 2);
+        let mut back = Vec::new();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(z.as_slice()), &mut back)
+            .unwrap();
+        assert_eq!(back, body);
+
+        let etag = asset_etag(&body);
+        assert_eq!(etag, asset_etag(&body));
+        assert_ne!(etag, asset_etag(&z));
+        let quoted = format!("\"{etag}\"");
+        assert!(etag_matches(Some(&quoted), &quoted));
+        assert!(etag_matches(Some(&format!("W/{quoted}")), &quoted));
+        assert!(etag_matches(Some("\"other\", \"x\""), "\"x\""));
+        assert!(etag_matches(Some("*"), &quoted));
+        assert!(!etag_matches(Some("\"other\""), &quoted));
+        assert!(!etag_matches(None, &quoted));
     }
 
     #[test]

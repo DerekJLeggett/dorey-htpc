@@ -148,7 +148,7 @@ flate2 = "1"
 # poppler, no ghostscript) and handles Chrome's subset fonts and ToUnicode
 # CMaps, which a hand-rolled `Tj` scanner does not.
 pdf-extract = "0.12"
-quick-xml = "0.42"
+quick-xml = "0.43"
 base64 = "0.22"
 percent-encoding = "2"
 tiny_http = "0.12"

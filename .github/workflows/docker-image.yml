@@ -93,7 +93,7 @@ jobs:
           printf '%s' '${{ steps.build.outputs.digest }}' > "digests/digest-${{ matrix.arch }}"
 
       - name: Upload the platform digest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: digest-${{ matrix.arch }}
           path: digests/digest-${{ matrix.arch }}

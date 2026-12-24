@@ -74,7 +74,7 @@ jobs:
           pip3 install --quiet --upgrade meson
       - name: Stage wingetless tuner tools as sidecar binaries
         run: ./scripts/stage-windows-sidecars.sh --zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-sidecars
           path: windows-sidecars.tar.gz
@@ -212,7 +212,7 @@ jobs:
             -exec cp {} dist/ \;
           ls -la dist/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: thedorey-${{ matrix.os }}-${{ matrix.target }}
           path: dist/*

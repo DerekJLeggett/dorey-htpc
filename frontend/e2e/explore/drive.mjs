@@ -103,7 +103,16 @@ const SYSTEM = [
 async function discover(page) {
   const found = await page.evaluate(
     ({ selectorSource, max }) => {
-      const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+      const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      // The name Playwright's getByRole matches is the ACCESSIBLE name, which
+      // leaves out aria-hidden children (the emoji icons). Raw textContent
+      // included them, so the locator never matched and the control read as
+      // "vanished" — one cause of 24 skipped presses in the first walk.
+      const accessibleText = (el) => {
+        const clone = el.cloneNode(true);
+        clone.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
+        return clean(clone.textContent || '');
+      };
       const visible = (el) => {
         const rect = el.getBoundingClientRect();
         const style = getComputedStyle(el);
@@ -127,10 +136,20 @@ async function discover(page) {
         .filter(visible)
         .map((el) => {
           const tag = el.tagName.toLowerCase();
+          const labelledBy = el.getAttribute('aria-labelledby');
+          const labelText = labelledBy
+            ? clean(
+                labelledBy
+                  .split(/\s+/)
+                  .map((id) => el.ownerDocument.getElementById(id)?.textContent || '')
+                  .join(' '),
+              )
+            : '';
           const named =
             el.getAttribute('aria-label') ||
+            labelText ||
+            accessibleText(el) ||
             el.getAttribute('placeholder') ||
-            el.textContent ||
             '';
           return {
             tag,
@@ -365,9 +384,20 @@ try {
         }
 
         try {
-          const locator = control.testId
-            ? page.getByTestId(control.testId).first()
-            : page.getByRole(role, { name: control.name, exact: true }).first();
+          // The list was measured before the model thought; the page may have
+          // re-rendered since. Look the SAME control up in a fresh snapshot
+          // right before the press, and press only what is still there.
+          const fresh = await discover(page).catch(() => null);
+          const same = fresh?.allowed.find(
+            (c) =>
+              (roleOf(c) ?? c.tag) === (role ?? control.tag) &&
+              c.name === control.name &&
+              (c.href ?? null) === (control.href ?? null),
+          );
+          const target = same ?? control;
+          const locator = target.testId
+            ? page.getByTestId(target.testId).first()
+            : page.getByRole(roleOf(target), { name: target.name, exact: true }).first();
           if (!(await locator.count().catch(() => 0))) {
             step.error = 'control vanished between discovery and the press';
             run.steps.push(step);

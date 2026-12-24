@@ -107,7 +107,9 @@ check_python_tests() {
     local i
     for i in "${!files[@]}"; do
         logs[$i]="$run_dir/$i.log"
-        python3 "${files[$i]}" >"${logs[$i]}" 2>&1 &
+        # PYTHONUTF8=1: Windows Python defaults its stdio to the legacy code
+        # page, which turns the UTF-8 output of these tests into a crash.
+        PYTHONUTF8=1 python3 "${files[$i]}" >"${logs[$i]}" 2>&1 &
         pids[$i]=$!
     done
 

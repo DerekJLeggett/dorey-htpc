@@ -26,6 +26,8 @@
  * Knobs:
  * - `THEDOREY_APP_URL` — which host's snapshots to use (default media-box).
  * - `EXPLORE_HISTORY_KEEP` — snapshots retained (default 30, oldest pruned).
+ * - `EXPLORE_THEME` — `light` or `dark` reads `explore-out/<host>-<theme>/`,
+ *   the folder `crawl.mjs` writes for a forced theme.
  *
  * Output: `regressions.md`, `trend.csv` (one row per route per run).
  */
@@ -38,7 +40,9 @@ const { readAppRoutes } = require('../fixtures/app-routes.cjs');
 
 const target = (process.env.THEDOREY_APP_URL ?? 'http://media-box:8780').replace(/\/+$/, '');
 const hostSlug = new URL(target).hostname.replace(/[^\w.-]+/g, '_');
-const outDir = path.join(process.cwd(), 'explore-out', hostSlug);
+const rawTheme = (process.env.EXPLORE_THEME ?? '').trim().toLowerCase();
+const theme = rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : null;
+const outDir = path.join(process.cwd(), 'explore-out', theme ? `${hostSlug}-${theme}` : hostSlug);
 const keep = Math.max(2, Number(process.env.EXPLORE_HISTORY_KEEP ?? 30));
 /** A resource slower than this is reported as a regression, by name. */
 const slowResourceMs = Math.max(1, Number(process.env.EXPLORE_SLOW_RESOURCE_MS ?? 1000));

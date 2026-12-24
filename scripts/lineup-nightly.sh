@@ -95,9 +95,12 @@ def verdicts(rows):
     return out
 
 now = verdicts(rows)
-previous = None
+# Compare real paths: the snapshot argument and the glob can spell the same
+# file differently on Windows (drive letter, separators), and a mismatch made
+# the first sweep treat itself as the previous one.
+snapshot_real = os.path.realpath(snapshot)
 others = sorted(p for p in glob.glob(os.path.join(out_dir, 'history', '*.json'))
-                if p != snapshot)
+                if os.path.realpath(p) != snapshot_real)
 for path in reversed(others):
     try:
         prev_rows = json.load(open(path, encoding='utf-8'))
@@ -106,6 +109,8 @@ for path in reversed(others):
     prev_rows = prev_rows if isinstance(prev_rows, list) else prev_rows.get('stations', [])
     previous = verdicts(prev_rows)
     break
+
+previous = previous if others else None
 
 counts = {}
 for verdict in now.values():

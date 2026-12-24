@@ -21,6 +21,9 @@
  * - `EXPLORE_SETTLE_MS` — how long to let a page settle before measuring
  *   (default 2500; the LAN shim polls the shell, so `networkidle` never comes).
  * - `EXPLORE_AXE=0` — skip axe (e.g. the page's CSP refused the injection).
+ * - `EXPLORE_THEME` — `light` or `dark` forces the theme for every route and
+ *   writes the run under `explore-out/<host>-<theme>/`, so the two themes never
+ *   diff against each other. Unset = the page's own default (OS preference).
  * - `EXPLORE_CLICK=1` — walk the route like a user: press each benign control
  *   once in a fresh page and record what changed. OFF by default, because this
  *   box is a real TV server: a stray press can start a recording.
@@ -45,6 +48,8 @@ const settleMs = Number(process.env.EXPLORE_SETTLE_MS ?? 2500);
 const clicksPerRoute = Number(process.env.EXPLORE_CLICKS ?? 4);
 const walk = process.env.EXPLORE_CLICK === '1';
 const axeEnabled = process.env.EXPLORE_AXE !== '0';
+const rawTheme = (process.env.EXPLORE_THEME ?? '').trim().toLowerCase();
+const theme = rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : null;
 
 /** Pressing one of these on a live TV box has side effects, so never do it. */
 const DESTRUCTIVE = new RegExp(
@@ -79,7 +84,7 @@ const chosen = (process.env.EXPLORE_ROUTES ?? '')
 const declared = readAppRoutes();
 const routes = chosen.length ? chosen : declared;
 
-const outDir = path.join(process.cwd(), 'explore-out', hostSlug);
+const outDir = path.join(process.cwd(), 'explore-out', theme ? `${hostSlug}-${theme}` : hostSlug);
 fs.mkdirSync(outDir, { recursive: true });
 
 /** One flat, filesystem-safe name per route: `/settings/flags` -> `settings-flags`. */
@@ -489,13 +494,25 @@ const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   ignoreHTTPSErrors: true,
 });
+if (theme) {
+  // Runs before the app's own scripts on every navigation, so ThemeService
+  // reads the stored value instead of the OS colour-scheme preference.
+  await context.addInitScript((wanted) => {
+    try {
+      localStorage.setItem('app-theme', wanted);
+      document.documentElement.setAttribute('data-theme', wanted);
+    } catch {
+      // A page that refuses storage keeps its own default theme.
+    }
+  }, theme);
+}
 const summary = [];
 const startedAt = Date.now();
 
 try {
   for (const route of routes) {
     const { page, facts } = await newPage(context);
-    const record = { route, target, atMs: Date.now() };
+    const record = { route, target, theme, atMs: Date.now() };
     // The last crawl of THIS route is its baseline shape. Read before the new
     // record overwrites the file.
     const previous = readPreviousRoute(route);
@@ -645,6 +662,7 @@ if (shrunk.length) {
 const index = {
   target,
   host,
+  theme,
   atMs: startedAt,
   finishedAt: Date.now(),
   walked: walk,

@@ -13,7 +13,9 @@ type Internals = {
 
 test.describe('Desktop parity over the LAN', () => {
   test('About → Connection & Storage renders live host-backed panels', async ({ page }) => {
-    await page.goto('/about');
+    // domcontentloaded: this reads panel text, not subresources, and waiting
+    // for `load` spent the whole 60 s timeout on a loaded box.
+    await page.goto('/about', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('app-root')).toBeVisible();
 
     const connection = page.getByRole('tab', { name: 'Connection & Storage' });

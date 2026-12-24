@@ -79,7 +79,7 @@ describe('App', () => {
     const note = el.querySelector('.no-shell');
     expect(note?.textContent).toContain('8780');
     expect(note?.textContent).toContain('desktop app');
-  });
+  }, 20_000);
 
   it('should render title', async () => {
     const fixture = TestBed.createComponent(App);

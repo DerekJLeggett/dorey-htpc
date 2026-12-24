@@ -108,7 +108,7 @@
     "@types/sockjs-client": "^1.5.4",
     "@types/stompjs": "^2.3.10",
     "jsdom": "^27.4.0",
-    "typescript": "~6.0.3",
+    "typescript": "~7.1.2",
     "vitest": "^4.1.11"
   },
   "optionalDependencies": {

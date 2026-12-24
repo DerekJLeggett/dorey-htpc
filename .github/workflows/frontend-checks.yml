@@ -197,7 +197,7 @@ jobs:
         run: npx playwright test e2e/drive-resume.spec.ts --project=chromium --project=firefox --project=webkit --retries=0
       - name: Upload the recorded videos
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: drive-resume-videos
           path: frontend/test-results
@@ -226,7 +226,7 @@ jobs:
         run: npm run e2e:a11y
       - name: Upload the recorded videos
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: accessibility-videos
           path: frontend/test-results
@@ -255,7 +255,7 @@ jobs:
         run: npm run e2e:security
       - name: Upload the report and recorded videos
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: security-report
           path: |
@@ -305,7 +305,7 @@ jobs:
         run: mvn -B -f api-tests/pom.xml test -Dstatic.base=http://127.0.0.1:4200
       - name: Upload the test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: api-test-reports
           path: api-tests/target/surefire-reports

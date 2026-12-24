@@ -86,7 +86,7 @@
     "buffer": "^6.0.3",
     "event-source-polyfill": "^1.0.31",
     "hammerjs": "^2.0.8",
-    "maplibre-gl": "^6.19.0",
+    "maplibre-gl": "^6.23.1",
     "mediabunny": "^1.57.0",
     "meshoptimizer": "1.3.0",
     "mp4box": "^2.4.1",

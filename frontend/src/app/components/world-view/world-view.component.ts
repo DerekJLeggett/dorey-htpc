@@ -124,8 +124,14 @@ import {
   satelliteLayer,
   satelliteSource,
   worldWaterInsertBefore,
+  NIGHT_SEA_VEIL_ALPHA,
   NIGHT_VEIL_LAYER_ID,
+  nightVeilColor,
   nightVeilLayer,
+  compassName,
+  rimPoint,
+  sunPosition,
+  sunScene,
   parseViewPrefs,
   serializeViewPrefs,
   viewPrefsKey,
@@ -159,6 +165,32 @@ import {
   formatCoords,
   geoFailureMessage,
   hillshadeLayer,
+  // Compass/elevation HUD, weather, freeway markers and the farthest tally.
+  CLOUD_LAYER_ID,
+  CLOUD_SOURCE_ID,
+  RAIN_LAYER_ID,
+  RAIN_SOURCE_ID,
+  RAINVIEWER_MAPS_URL,
+  ROADS_SOURCE_ID,
+  aircraftDistanceMiles,
+  cloudLayer,
+  cloudSource,
+  compassMarks,
+  distanceText,
+  elevationScale,
+  farthestKey,
+  freewayLayers,
+  freewaySource,
+  latestRainFrame,
+  parseFarthest,
+  parseWind,
+  rainLayer,
+  rainSource,
+  serializeFarthest,
+  updateFarthest,
+  windArrowRotation,
+  windGrid,
+  windUrl,
   overlayKindFor,
   overlayLayers,
   overlaySource,
@@ -169,7 +201,15 @@ import {
   terrainSource,
   MAPLIBRE_WORKER_URL,
 } from './world-view.util';
-import type { AircraftTrails, ViewPrefs } from './world-view.util';
+import type {
+  AircraftTrails,
+  CompassMark,
+  ElevationScale,
+  FarthestHeard,
+  RimPoint,
+  ViewPrefs,
+  WindSample,
+} from './world-view.util';
 import {
   AIRCRAFT_FRAGMENT_SHADER,
   AIRCRAFT_KINDS,
@@ -181,7 +221,10 @@ import {
   aircraftKindScale,
   aircraftModel,
   aircraftModelMatrix,
+  aircraftShadowMatrix,
   aircraftSpanMetres,
+  AIRCRAFT_SHADOW_ALPHA,
+  AIRCRAFT_SHADOW_RGB,
   defaultLivery,
   isSoftwareRenderer,
   liveryRoleTint,
@@ -312,6 +355,22 @@ export class WorldViewComponent {
   readonly coords = signal<{ lat: number; lon: number } | null>(null);
   readonly latText = signal('33.4484');
   readonly lonText = signal('-112.0740');
+  // Compass ring and elevation ladder around the map's own view.
+  readonly hudOn = signal(true);
+  readonly hudSize = signal({ w: 0, h: 0 });
+  readonly compassMarks = signal<CompassMark[]>([]);
+  readonly elevation = signal<ElevationScale | null>(null);
+
+  // Weather and freeway overlays: keyless public sources, fetched by the page.
+  readonly cloudsOn = signal(false);
+  readonly rainOn = signal(false);
+  readonly windOn = signal(false);
+  readonly freewaysOn = signal(false);
+  readonly weatherBusy = signal(false);
+  readonly weatherNote = signal(
+    'Clouds, rain radar, wind and freeway markers — all keyless (NASA GIBS, RainViewer, Open-Meteo, OpenStreetMap).',
+  );
+
   readonly overlayUrl = signal('');
   readonly pmtilesText = signal('');
   readonly overlayNote = signal('No overlay loaded.');
@@ -336,6 +395,54 @@ export class WorldViewComponent {
   // painted images, so a night pass dims them without waiting for the sun (see
   // `toggleSeaNight`), and the profile that chose it gets it back.
   readonly nightSea = signal(this.storedView.nightSea);
+
+  // Time of day: the sun's own place at the map's centre, for the clock's hour
+  // or a chosen one. `timeOfDay` is minutes from midnight in the box's local
+  // time, or null to follow the clock ("Now"). The sun moves the map's light,
+  // the sky, the terrain's hillshade, the aircraft's own shading and the
+  // shadow each aircraft lays on the ground. Nothing is stored: a reload is
+  // the real hour again.
+  readonly timeOfDay = signal<number | null>(null);
+  readonly liveNow = signal(Date.now());
+  readonly timeScene = computed(() => {
+    const now = this.liveNow();
+    const minutes = this.timeOfDay();
+    let atMs = now;
+    if (minutes !== null) {
+      const base = new Date(now);
+      const at = new Date(
+        base.getFullYear(),
+        base.getMonth(),
+        base.getDate(),
+        Math.floor(minutes / 60),
+        minutes % 60,
+        0,
+        0,
+      );
+      atMs = at.getTime();
+    }
+    const where = this.coords() ?? { lat: 33.4484, lon: -112.074 };
+    const sun = sunPosition(atMs, where.lat, where.lon);
+    return { atMs, sun, scene: sunScene(sun), where };
+  });
+  readonly timeLabel = computed(() => {
+    const { atMs, sun, scene } = this.timeScene();
+    const at = new Date(atMs);
+    const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    const when = this.timeOfDay() === null ? `Now ${clock}` : clock;
+    const side = sun.elevationDeg >= 0 ? 'above' : 'below';
+    return `${when} · ${scene.label} · sun ${Math.round(Math.abs(sun.elevationDeg))}° ${side} horizon, ${compassName(sun.azimuthDeg)}`;
+  });
+  readonly timeSlider = computed(() => {
+    const minutes = this.timeOfDay();
+    if (minutes !== null) return minutes;
+    const now = new Date(this.liveNow());
+    return now.getHours() * 60 + now.getMinutes();
+  });
+  /** The sun's marker on the compass ring, at its bearing — null while it is down. */
+  readonly sunMark = signal<RimPoint | null>(null);
+  /** The clock's tick while the hour follows "Now": 30 s is under a minute. */
+  private clockTimer: ReturnType<typeof setInterval> | null = null;
 
   // Aircraft: the RTL-SDR's 1090 MHz receiver, decoded by an external tool the
   // shell starts. The page only polls; the dongle and the process are the
@@ -388,6 +495,8 @@ export class WorldViewComponent {
   /** A follow target: every poll re-centres on it until the map is let go. */
   readonly followHex = signal<string | null>(null);
   readonly aircraftOptionLabel = aircraftOptionLabel;
+  /** Greatest distance an aircraft was heard from, per profile. */
+  readonly farthest = signal<FarthestHeard | null>(null);
 
   // Flight details: ADS-B carries the callsign, not the airline or the route.
   // The directory answer is kept by callsign, with null meaning "asked and
@@ -426,7 +535,7 @@ export class WorldViewComponent {
       codes: flightRouteCodes(info),
       names: flightRouteNames(info),
       airframe: aircraftDetailsText(info?.aircraft ?? null),
-      detail: aircraftDetail(craft),
+      detail: aircraftDetail(craft, this.coords()),
       photoUrl: info?.aircraft?.photoUrl ?? null,
       note,
     };
@@ -460,7 +569,9 @@ export class WorldViewComponent {
     model: WebGLUniformLocation | null;
     color: WebGLUniformLocation | null;
     light: WebGLUniformLocation | null;
-  } = { matrix: null, model: null, color: null, light: null };
+    ambient: WebGLUniformLocation | null;
+    alpha: WebGLUniformLocation | null;
+  } = { matrix: null, model: null, color: null, light: null, ambient: null, alpha: null };
   private aircraftAttributes = { position: -1, normal: -1 };
   /** Where each aircraft was at the previous poll, and when this poll landed. */
   private aircraftAnim: {
@@ -602,7 +713,10 @@ export class WorldViewComponent {
     // the signal writes below out of this effect's dependencies.
     effect(() => {
       const profileId = this.profiles.activeProfileId();
-      untracked(() => this.applyStoredView(profileId));
+      untracked(() => {
+        this.applyStoredView(profileId);
+        this.farthest.set(this.readFarthest(profileId));
+      });
     });
     afterNextRender(() => {
       this.start();
@@ -629,6 +743,19 @@ export class WorldViewComponent {
       this.stopAircraft();
       this.stopWater();
       this.closeEsriScene();
+      if (this.hudFrame !== null) {
+        cancelAnimationFrame(this.hudFrame);
+        this.hudFrame = null;
+      }
+      if (this.windTimer !== null) {
+        clearTimeout(this.windTimer);
+        this.windTimer = null;
+      }
+      if (this.clockTimer !== null) {
+        clearInterval(this.clockTimer);
+        this.clockTimer = null;
+      }
+      this.clearWind();
       this.map?.remove();
       this.map = null;
     });
@@ -648,6 +775,13 @@ export class WorldViewComponent {
       maxPitch: 85,
     });
     this.map = map;
+    // The live clock's tick: only an hour that follows "Now" moves, and a
+    // chosen hour is left exactly where the slider put it.
+    this.clockTimer = setInterval(() => {
+      if (this.timeOfDay() !== null) return;
+      this.liveNow.set(Date.now());
+      this.applySun();
+    }, 30_000);
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
     map.on('error', (event) => {
@@ -658,11 +792,13 @@ export class WorldViewComponent {
       this.addSatellite(map);
       this.addTerrain(map);
       this.addWater(map);
-      this.applyNightVeil();
       this.ready.set(true);
+      this.applySun();
       this.status.set('Ready.');
       this.applyQueryOptions(map);
       this.bindCameraPhotos();
+      this.bindHud(map);
+      this.updateHud();
       this.centreOnMe();
       // A `?trip=` check can land before the style is ready; its corridor is
       // drawn now rather than lost to a map that was still starting.
@@ -775,6 +911,7 @@ export class WorldViewComponent {
         this.lonText.set(lon.toFixed(4));
         const accuracy = Math.round(position.coords.accuracy);
         this.status.set(`Centred on ${formatCoords(lat, lon)} (±${accuracy} m).`);
+        this.applySun();
         this.flyTo(lat, lon, 15.2);
       },
       (error) => this.status.set(geoFailureMessage(error.code)),
@@ -791,6 +928,7 @@ export class WorldViewComponent {
     }
     this.coords.set(target);
     this.status.set(`Centred on ${formatCoords(target.lat, target.lon)} (typed).`);
+    this.applySun();
     this.flyTo(target.lat, target.lon, 15.2);
   }
 
@@ -1002,19 +1140,82 @@ export class WorldViewComponent {
     }
   }
 
-  /** Put the night veil over the map, or take it off. */
+  /**
+   * Put the night veil over the map, or take it off.
+   *
+   * Two hours share this one layer: the sea-night switch (its own strength)
+   * and the sun's own darkness (twilight to night). The stronger one wins, and
+   * removing the layer puts back exactly what was underneath.
+   */
   private applyNightVeil(): void {
     const map = this.map;
     if (!map) return;
+    const seaAlpha = this.nightSea() ? NIGHT_SEA_VEIL_ALPHA : 0;
+    const darkness = Math.max(seaAlpha, this.timeScene().scene.veilOpacity);
     try {
-      if (this.nightSea()) {
-        if (!map.getLayer(NIGHT_VEIL_LAYER_ID)) map.addLayer(nightVeilLayer());
+      if (darkness > 0.01) {
+        const colour = nightVeilColor(darkness);
+        if (!map.getLayer(NIGHT_VEIL_LAYER_ID)) {
+          map.addLayer(nightVeilLayer(colour));
+        } else {
+          map.setPaintProperty(NIGHT_VEIL_LAYER_ID, 'background-color', colour);
+        }
       } else if (map.getLayer(NIGHT_VEIL_LAYER_ID)) {
         map.removeLayer(NIGHT_VEIL_LAYER_ID);
       }
     } catch {
       // A style that will not take the veil keeps the hour it has.
     }
+  }
+
+  /**
+   * Put the sun's hour on the map: the light (the shaded sides of buildings),
+   * the sky and fog, the terrain hillshade's own direction, the veil, and one
+   * repaint so the aircraft's shading and shadows follow.
+   */
+  private applySun(announce = false): void {
+    const map = this.map;
+    if (!map || !this.ready()) return;
+    const { sun, scene, where, atMs } = this.timeScene();
+    try {
+      map.setLight(scene.light);
+      map.setSky(scene.sky);
+      if (map.getLayer(HILLSHADE_LAYER_ID)) {
+        map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-illumination-direction', sun.azimuthDeg);
+        map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-illumination-anchor', 'map');
+      }
+    } catch {
+      // An engine that refuses a light or a sky keeps the hour it has.
+    }
+    this.applyNightVeil();
+    if (announce) {
+      const at = new Date(atMs);
+      const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+      const side = sun.elevationDeg >= 0 ? 'above' : 'below';
+      this.status.set(
+        `${clock} at ${formatCoords(where.lat, where.lon)}: ${scene.label.toLowerCase()} — ` +
+          `sun ${compassName(sun.azimuthDeg)} ${Math.round(Math.abs(sun.elevationDeg))}° ${side} the horizon` +
+          `${scene.shadows ? ', aircraft shadows on' : ', no shadows after dark'}.`,
+      );
+    }
+    this.updateHud();
+    map.triggerRepaint();
+  }
+
+  /** Choose the hour the sun is at: minutes from local midnight. */
+  setTimeOfDay(raw: string | number): void {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    const minutes = ((Math.round(value) % 1440) + 1440) % 1440;
+    this.timeOfDay.set(minutes);
+    this.applySun(true);
+  }
+
+  /** Hand the hour back to the clock. */
+  setTimeNow(): void {
+    this.timeOfDay.set(null);
+    this.liveNow.set(Date.now());
+    this.applySun(true);
   }
 
   async toggleEsriScene(): Promise<void> {
@@ -2136,6 +2337,7 @@ export class WorldViewComponent {
     };
     this.aircraft.set(report.aircraft);
     this.adsbNote.set(this.flatSkyNote(report.note));
+    this.recordFarthest(report.aircraft);
     const visible = this.visibleAircraft();
     this.drawAircraft(visible);
     this.trackFollowed();
@@ -2180,7 +2382,7 @@ export class WorldViewComponent {
     this.trails = pushTrails(this.trails, list);
     this.putTrafficSource(AIRCRAFT_TRAIL_SOURCE_ID, trailCollection(this.trails));
     for (const layer of trailLayers()) if (!map.getLayer(layer.id)) map.addLayer(layer);
-    this.putTrafficSource(AIRCRAFT_SOURCE_ID, aircraftCollection(list));
+    this.putTrafficSource(AIRCRAFT_SOURCE_ID, aircraftCollection(list, this.coords()));
     for (const layer of aircraftLayers()) {
       if (!map.getLayer(layer.id)) map.addLayer(layer);
     }
@@ -2327,7 +2529,7 @@ export class WorldViewComponent {
         this.aircraftLabels.set(plane.hex, element);
       }
       const title = aircraftLabel(plane);
-      const detail = aircraftDetail(plane);
+      const detail = aircraftDetail(plane, this.coords());
       const signature = `${title}\n${detail}`;
       if (element.dataset['signature'] !== signature) {
         element.dataset['signature'] = signature;
@@ -2533,6 +2735,8 @@ export class WorldViewComponent {
     this.aircraftUniforms.model = gl.getUniformLocation(program, 'uModel');
     this.aircraftUniforms.color = gl.getUniformLocation(program, 'uColor');
     this.aircraftUniforms.light = gl.getUniformLocation(program, 'uLight');
+    this.aircraftUniforms.ambient = gl.getUniformLocation(program, 'uAmbient');
+    this.aircraftUniforms.alpha = gl.getUniformLocation(program, 'uAlpha');
   }
 
   /** Point the two aircraft attributes and the index buffer at one mesh. */
@@ -2576,7 +2780,21 @@ export class WorldViewComponent {
       args.defaultProjectionData.mainMatrix as unknown as ArrayLike<number>,
     );
     gl.uniformMatrix4fv(this.aircraftUniforms.matrix, false, main);
-    gl.uniform3f(this.aircraftUniforms.light, 0.35, 0.55, 0.76);
+    // The hour's own light: the sun's direction while it is up, the moon-and-sky
+    // glow after dark. It reaches the shader as mercator axes (x east, y south,
+    // z up), the same space the model's normals are turned in.
+    const scene = this.timeScene().scene;
+    const setLight = (): void => {
+      gl.uniform3f(
+        this.aircraftUniforms.light,
+        scene.lightVector[0],
+        scene.lightVector[1],
+        scene.lightVector[2],
+      );
+    };
+    setLight();
+    gl.uniform1f(this.aircraftUniforms.ambient, scene.ambient);
+    gl.uniform1f(this.aircraftUniforms.alpha, 1);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
@@ -2608,13 +2826,12 @@ export class WorldViewComponent {
       }
     }
 
-    // The aeroplanes themselves: a detailed model for the family the directory
-    // names, with the airline's own livery colours.
+    // One row per aircraft: where its model goes, and the ground under it.
     const canvas = gl.canvas as HTMLCanvasElement;
     const screenWidth = canvas.clientWidth || gl.drawingBufferWidth;
     const screenHeight = canvas.clientHeight || gl.drawingBufferHeight;
     const labelPoints = new Map<string, { x: number; y: number } | null>();
-    for (const plane of planes) {
+    const rows = planes.map((plane) => {
       const altitude = altitudeMetres(plane);
       // A ground aircraft, or one the decoder gave no altitude, sits on the
       // terrain under it rather than at z = 0 (which is below the ground in
@@ -2628,7 +2845,55 @@ export class WorldViewComponent {
         info?.aircraft?.type ?? null,
       );
       const model =
-        this.aircraftModels.get(kind) ?? this.aircraftModels.get('narrowbody');
+        this.aircraftModels.get(kind) ?? this.aircraftModels.get('narrowbody') ?? null;
+      return { plane, altitude, ground, metres, info, kind, model };
+    });
+
+    // The shadows first: each airborne aircraft's own model, projected down
+    // the sun's ray onto the ground under it. Drawn before the models, so a
+    // plane stands over its own shade, and translucent so the ground reads
+    // through it.
+    if (scene.shadows) {
+      const blendWas = gl.isEnabled(gl.BLEND);
+      const depthMaskWas = Boolean(gl.getParameter(gl.DEPTH_WRITEMASK));
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.uniform1f(this.aircraftUniforms.ambient, 1);
+      gl.uniform1f(this.aircraftUniforms.alpha, AIRCRAFT_SHADOW_ALPHA);
+      gl.uniform3f(
+        this.aircraftUniforms.color,
+        AIRCRAFT_SHADOW_RGB[0],
+        AIRCRAFT_SHADOW_RGB[1],
+        AIRCRAFT_SHADOW_RGB[2],
+      );
+      for (const row of rows) {
+        if (!row.model || row.metres - row.ground < 5) continue;
+        const shadow = aircraftShadowMatrix({
+          lat: row.plane.lat,
+          lon: row.plane.lon,
+          groundMetres: row.ground,
+          altitudeMetres: row.metres,
+          headingDeg: row.plane.track ?? 0,
+          spanMetres: span * aircraftKindScale(row.kind),
+          sunAzimuthDeg: scene.sun.azimuthDeg,
+          sunElevationDeg: scene.sun.elevationDeg,
+        });
+        if (!shadow) continue;
+        this.bindAircraftMesh(gl, row.model);
+        gl.uniformMatrix4fv(this.aircraftUniforms.model, false, shadow);
+        gl.drawElements(gl.TRIANGLES, row.model.count, gl.UNSIGNED_SHORT, 0);
+      }
+      gl.depthMask(depthMaskWas);
+      if (!blendWas) gl.disable(gl.BLEND);
+      gl.uniform1f(this.aircraftUniforms.ambient, scene.ambient);
+      gl.uniform1f(this.aircraftUniforms.alpha, 1);
+    }
+
+    // The aeroplanes themselves: a detailed model for the family the directory
+    // names, with the airline's own livery colours.
+    for (const row of rows) {
+      const { plane, altitude, metres, info, kind, model } = row;
       if (!model) continue;
       this.bindAircraftMesh(gl, model);
       const modelMatrix = aircraftModelMatrix({
@@ -2740,8 +3005,15 @@ export class WorldViewComponent {
       this.map.removeLayer(AIRCRAFT_MODEL_LAYER_ID);
     }
     if (!wasOn) return;
-    void this.bridge.adsbStop();
-    this.adsbNote.set('Tracker stopped — the SDR is free for the tuner again.');
+    // A remote LAN browser gets that refusal and only closes its own view; the
+    // box's page (or its kiosk on loopback) still stops the shared decoder.
+    void this.bridge.adsbStop().then((stopped) => {
+      this.adsbNote.set(
+        stopped
+          ? 'Tracker stopped — the SDR is free for the tuner again.'
+          : 'Stopped showing aircraft on this page. The box keeps tracking.',
+      );
+    });
   }
 
   /** Press an aircraft: who it is, and the facts the dot cannot show. */
@@ -2768,7 +3040,7 @@ export class WorldViewComponent {
     const info = this.flightInfo()[this.flightInfoKey(craft)] ?? null;
     const popup = new maplibregl.Popup({ maxWidth: '300px' })
       .setLngLat(event.lngLat)
-      .setHTML(aircraftPopupHtml(craft, info))
+      .setHTML(aircraftPopupHtml(craft, info, this.coords()))
       .addTo(map2);
     this.aircraftPopup = popup;
     this.aircraftPopupHex = hex;
@@ -2788,7 +3060,7 @@ export class WorldViewComponent {
     const craft = this.aircraft().find((row) => row.hex === hex);
     if (!craft) return;
     popup.setHTML(
-      aircraftPopupHtml(craft, this.flightInfo()[this.flightInfoKey(craft)] ?? null),
+      aircraftPopupHtml(craft, this.flightInfo()[this.flightInfoKey(craft)] ?? null, this.coords()),
     );
   }
 
@@ -2873,6 +3145,339 @@ export class WorldViewComponent {
       return;
     }
     this.centreOnCraft(craft);
+  }
+
+  // --- Compass ring and elevation ladder ------------------------------------
+
+  private hudFrame: number | null = null;
+
+  private bindHud(map: MapLibreMap): void {
+    map.on('move', () => this.scheduleHud());
+    map.on('resize', () => this.scheduleHud());
+    map.on('moveend', () => this.scheduleWindRefresh());
+  }
+
+  private scheduleHud(): void {
+    if (this.hudFrame !== null) return;
+    this.hudFrame = requestAnimationFrame(() => {
+      this.hudFrame = null;
+      this.updateHud();
+    });
+  }
+
+  /** Recompute the ring and ladder for the view's current size, bearing and pitch. */
+  private updateHud(): void {
+    const map = this.map;
+    if (!map) return;
+    const container = map.getContainer();
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (!width || !height) return;
+    this.hudSize.set({ w: width, h: height });
+    if (!this.hudOn()) {
+      this.compassMarks.set([]);
+      this.elevation.set(null);
+      this.sunMark.set(null);
+      return;
+    }
+    this.elevation.set(elevationScale(map.getPitch()));
+    const centre = map.getCenter();
+    const bounds = map.getBounds();
+    const metresBetween = (lat1: number, lon1: number, lat2: number, lon2: number): number =>
+      distanceMiles(lat1, lon1, lat2, lon2) * 1609.344;
+    const edges = [
+      metresBetween(centre.lat, centre.lng, centre.lat, bounds.getEast()),
+      metresBetween(centre.lat, centre.lng, centre.lat, bounds.getWest()),
+      metresBetween(centre.lat, centre.lng, bounds.getNorth(), centre.lng),
+      metresBetween(centre.lat, centre.lng, bounds.getSouth(), centre.lng),
+    ].filter((metres) => Number.isFinite(metres) && metres > 0);
+    const radius = (edges.length ? Math.min(...edges) : 1000) * 0.45;
+    this.compassMarks.set(
+      compassMarks(
+        (lat, lon) => map.project([lon, lat]),
+        { lat: centre.lat, lon: centre.lng },
+        radius,
+        width,
+        height,
+      ),
+    );
+    // The sun's own bearing on the same ring: where it is in the sky the view
+    // is looking at, not on a separate dial. Below the horizon there is none.
+    const sun = this.timeScene().sun;
+    this.sunMark.set(
+      sun.elevationDeg >= 0
+        ? rimPoint(
+            (lat, lon) => map.project([lon, lat]),
+            { lat: centre.lat, lon: centre.lng },
+            radius,
+            width,
+            height,
+            sun.azimuthDeg,
+          )
+        : null,
+    );
+  }
+
+  toggleHud(): void {
+    this.hudOn.update((on) => !on);
+    this.updateHud();
+    this.status.set(
+      this.hudOn()
+        ? 'Compass ring and elevation ladder on — bearings around the view follow its direction and tilt.'
+        : 'Compass overlay off.',
+    );
+  }
+
+  // --- Weather and freeway overlays -----------------------------------------
+
+  /** First basemap label layer: weather and freeway layers go just under it. */
+  private labelInsertBefore(map: MapLibreMap): string | undefined {
+    return map.getStyle().layers?.find((layer) => layer.type === 'symbol')?.id;
+  }
+
+  private removeWeatherLayer(sourceId: string, layerId: string): void {
+    const map = this.map;
+    if (!map) return;
+    if (map.getLayer(layerId)) map.removeLayer(layerId);
+    if (map.getSource(sourceId)) map.removeSource(sourceId);
+  }
+
+  toggleClouds(): void {
+    const map = this.map;
+    if (!map || !this.ready()) return;
+    if (this.cloudsOn()) {
+      this.removeWeatherLayer(CLOUD_SOURCE_ID, CLOUD_LAYER_ID);
+      this.cloudsOn.set(false);
+      this.weatherNote.set('Clouds off.');
+      return;
+    }
+    try {
+      if (!map.getSource(CLOUD_SOURCE_ID)) map.addSource(CLOUD_SOURCE_ID, cloudSource());
+      if (!map.getLayer(CLOUD_LAYER_ID)) map.addLayer(cloudLayer(), this.labelInsertBefore(map));
+      this.cloudsOn.set(true);
+      this.weatherNote.set(
+        'Clouds on — GOES-East clean infrared (NASA GIBS), latest pass. Cold cloud tops show bright; clear ground is transparent.',
+      );
+    } catch (error) {
+      this.removeWeatherLayer(CLOUD_SOURCE_ID, CLOUD_LAYER_ID);
+      this.cloudsOn.set(false);
+      this.weatherNote.set(`Clouds did not load: ${(error as Error).message}`);
+    }
+  }
+
+  async toggleRain(): Promise<void> {
+    const map = this.map;
+    if (!map || !this.ready() || this.weatherBusy()) return;
+    if (this.rainOn()) {
+      this.removeWeatherLayer(RAIN_SOURCE_ID, RAIN_LAYER_ID);
+      this.rainOn.set(false);
+      this.weatherNote.set('Rain radar off.');
+      return;
+    }
+    this.weatherBusy.set(true);
+    try {
+      const response = await fetch(RAINVIEWER_MAPS_URL, { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const frame = latestRainFrame(await response.json());
+      if (!frame) throw new Error('the index carried no radar frame');
+      if (!map.getSource(RAIN_SOURCE_ID)) map.addSource(RAIN_SOURCE_ID, rainSource(frame.tileUrl));
+      if (!map.getLayer(RAIN_LAYER_ID)) map.addLayer(rainLayer(), this.labelInsertBefore(map));
+      this.rainOn.set(true);
+      const ageMin = frame.timeMs ? Math.max(0, Math.round((Date.now() - frame.timeMs) / 60000)) : 0;
+      this.weatherNote.set(
+        `Rain radar on — RainViewer frame from ${ageMin} min ago (precipitation echoes, not clouds).`,
+      );
+    } catch (error) {
+      this.removeWeatherLayer(RAIN_SOURCE_ID, RAIN_LAYER_ID);
+      this.rainOn.set(false);
+      this.weatherNote.set(`Rain radar did not load: ${(error as Error).message}`);
+    } finally {
+      this.weatherBusy.set(false);
+    }
+  }
+
+  async toggleWind(): Promise<void> {
+    if (this.windOn()) {
+      this.windOn.set(false);
+      if (this.windTimer !== null) {
+        clearTimeout(this.windTimer);
+        this.windTimer = null;
+      }
+      this.clearWind();
+      this.weatherNote.set('Wind markers off.');
+      return;
+    }
+    const map = this.map;
+    if (!map || !this.ready()) return;
+    this.windOn.set(true);
+    await this.refreshWind();
+  }
+
+  private scheduleWindRefresh(): void {
+    if (!this.windOn()) return;
+    if (this.windTimer !== null) clearTimeout(this.windTimer);
+    this.windTimer = setTimeout(() => {
+      this.windTimer = null;
+      void this.refreshWind();
+    }, 500);
+  }
+
+  private windMarkers: maplibregl.Marker[] = [];
+  private windTimer: ReturnType<typeof setTimeout> | null = null;
+  private windSeq = 0;
+
+  private clearWind(): void {
+    for (const marker of this.windMarkers) marker.remove();
+    this.windMarkers = [];
+  }
+
+  /** Sample the wind across the view in one request and draw one arrow per point. */
+  private async refreshWind(): Promise<void> {
+    const map = this.map;
+    if (!map || !this.windOn() || !this.ready()) return;
+    const bounds = map.getBounds();
+    const centre = map.getCenter();
+    const points = windGrid(
+      {
+        west: bounds.getWest(),
+        south: bounds.getSouth(),
+        east: bounds.getEast(),
+        north: bounds.getNorth(),
+      },
+      { lat: centre.lat, lon: centre.lng },
+    );
+    const seq = ++this.windSeq;
+    this.weatherBusy.set(true);
+    try {
+      const response = await fetch(windUrl(points), { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const samples = parseWind(await response.json(), points);
+      if (seq !== this.windSeq || !this.windOn()) return;
+      if (!samples.length) throw new Error('the answer carried no wind readings');
+      this.renderWind(samples);
+      const speeds = samples.map((sample) => sample.speedKts);
+      const low = Math.round(Math.min(...speeds));
+      const high = Math.round(Math.max(...speeds));
+      this.weatherNote.set(
+        `Wind at 10 m: ${samples.length} samples, ${low === high ? low : `${low}–${high}`} kt ` +
+          '(arrows point where the wind blows; Open-Meteo).',
+      );
+    } catch (error) {
+      if (seq === this.windSeq && this.windOn()) {
+        this.clearWind();
+        this.weatherNote.set(`Wind did not load: ${(error as Error).message}`);
+      }
+    } finally {
+      if (seq === this.windSeq) this.weatherBusy.set(false);
+    }
+  }
+
+  private renderWind(samples: WindSample[]): void {
+    const map = this.map;
+    if (!map) return;
+    this.clearWind();
+    for (const sample of samples) {
+      const element = document.createElement('div');
+      element.style.cssText =
+        'display:flex;flex-direction:column;align-items:center;gap:1px;pointer-events:none;' +
+        'font:11px/1.1 system-ui,sans-serif;color:#e0f2fe;' +
+        'text-shadow:0 0 2px #0f172a,0 0 4px #0f172a,0 0 2px #0f172a;';
+      const arrow = document.createElement('div');
+      arrow.textContent = '➤';
+      arrow.style.cssText =
+        'font-size:19px;line-height:1;color:#7dd3fc;' +
+        `transform:rotate(${windArrowRotation(sample.directionDeg)}deg);` +
+        'text-shadow:0 0 3px #0f172a,0 0 6px #0f172a;';
+      const label = document.createElement('span');
+      label.textContent = `${Math.round(sample.speedKts)} kt`;
+      element.appendChild(arrow);
+      element.appendChild(label);
+      const marker = new maplibregl.Marker({ element, anchor: 'center' })
+        .setLngLat([sample.lon, sample.lat])
+        .addTo(map);
+      this.windMarkers.push(marker);
+    }
+  }
+
+  toggleFreeways(): void {
+    const map = this.map;
+    if (!map || !this.ready()) return;
+    if (this.freewaysOn()) {
+      for (const layer of freewayLayers()) if (map.getLayer(layer.id)) map.removeLayer(layer.id);
+      if (map.getSource(ROADS_SOURCE_ID)) map.removeSource(ROADS_SOURCE_ID);
+      this.freewaysOn.set(false);
+      this.weatherNote.set('Freeway markers off.');
+      return;
+    }
+    try {
+      // Reuse the basemap's own OSM vector source when it has one, so this is
+      // two layers over tiles already in the cache rather than a second copy.
+      const sourceId = map.getSource('openmaptiles') ? 'openmaptiles' : ROADS_SOURCE_ID;
+      if (sourceId === ROADS_SOURCE_ID && !map.getSource(ROADS_SOURCE_ID)) {
+        map.addSource(ROADS_SOURCE_ID, freewaySource());
+      }
+      const before = this.labelInsertBefore(map);
+      for (const layer of freewayLayers(sourceId)) {
+        if (!map.getLayer(layer.id)) map.addLayer(layer, before);
+      }
+      this.freewaysOn.set(true);
+      this.weatherNote.set(
+        'Freeway markers on — motorways highlighted and a route label (I 10, 101, ...) beside each. Zoom past 7 for the basemap\u2019s own shields.',
+      );
+    } catch (error) {
+      this.weatherNote.set(`Freeway markers did not load: ${(error as Error).message}`);
+    }
+  }
+
+  // --- Farthest-heard tally ---------------------------------------------------
+
+  private readFarthest(profileId: number): FarthestHeard | null {
+    try {
+      return parseFarthest(localStorage.getItem(farthestKey(profileId)));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keep the greatest distance heard so far, per profile, from the reader's own fix. */
+  private recordFarthest(list: Aircraft[]): void {
+    const here = this.coords();
+    if (!here) return;
+    const current = this.farthest();
+    const next = updateFarthest(current, list, here, Date.now());
+    if (!next || next === current) return;
+    this.farthest.set(next);
+    try {
+      localStorage.setItem(farthestKey(this.profiles.activeProfileId()), serializeFarthest(next));
+    } catch {
+      // A browser that refuses storage still keeps the record for this session.
+    }
+  }
+
+  /** One line for the panel: distance, who held it, and when. */
+  farthestLine(record: FarthestHeard): string {
+    const when = record.atMs
+      ? new Date(record.atMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : '';
+    return `${distanceText(record.miles)} — ${record.label} (${record.hex})${when ? `, ${when}` : ''}`;
+  }
+
+  resetFarthest(): void {
+    this.farthest.set(null);
+    try {
+      localStorage.removeItem(farthestKey(this.profiles.activeProfileId()));
+    } catch {
+      // Nothing stored is already reset.
+    }
+    this.adsbNote.set('Farthest-heard record cleared for this profile.');
+  }
+
+  /** Distance from the reader's location to one aircraft, worded when known. */
+  distanceFromYou(craft: Aircraft): string {
+    const here = this.coords();
+    if (!here) return '';
+    const miles = aircraftDistanceMiles(craft, here);
+    return Number.isFinite(miles) ? distanceText(miles) : '';
   }
 
   /** One press behaviour for every camera row and every dot. */

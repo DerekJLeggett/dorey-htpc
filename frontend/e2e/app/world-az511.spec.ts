@@ -71,9 +71,8 @@ async function openCameras(page: Page): Promise<void> {
 
 /** Type a centre: this is also what sets `coords()`, the route list's start. */
 async function centreOn(page: Page, lat: string, lon: string): Promise<void> {
-  const fields = page.locator('.world-row--fields input');
-  await fields.nth(0).fill(lat);
-  await fields.nth(1).fill(lon);
+  await page.getByLabel('Latitude', { exact: true }).fill(lat);
+  await page.getByLabel('Longitude', { exact: true }).fill(lon);
   await page.locator('.world-btn--go').click();
 }
 // ONE worker for the whole file: these tests share ONE box document (`az511_trips`)

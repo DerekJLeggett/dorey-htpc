@@ -1848,6 +1848,74 @@ export function altitudeStemMatrix(stem: AltitudeStem): Mat4 {
   return out;
 }
 
+/** What `aircraftShadowMatrix` needs to lay one aircraft's shadow on the ground. */
+export interface AircraftShadow {
+  lat: number;
+  lon: number;
+  /** Terrain elevation under the aircraft, in metres above sea level. */
+  groundMetres: number;
+  /** Aircraft altitude, in metres above sea level. */
+  altitudeMetres: number;
+  /** Degrees clockwise from north. */
+  headingDeg: number;
+  /** The model's own wingspan in metres, the same span the model is drawn at. */
+  spanMetres: number;
+  /** Compass degrees: where the sun is. */
+  sunAzimuthDeg: number;
+  /** Degrees above the horizon. */
+  sunElevationDeg: number;
+}
+
+/** Dark navy for a shadow, as 0..1 floats for the shader's colour uniform. */
+export const AIRCRAFT_SHADOW_RGB: readonly [number, number, number] = [0.03, 0.06, 0.12];
+/** How opaque a shadow is: a shade, not a paint. */
+export const AIRCRAFT_SHADOW_ALPHA = 0.42;
+
+/**
+ * Matrix for the shadow an aircraft lays on the ground under a given sun.
+ *
+ * The shadow is the model itself projected down the sun's ray: a point at
+ * height h above the ground lands h / tan(elevation) metres away from the sun.
+ * That projection is a shear (x and y gain a multiple of z) followed by a
+ * flatten (z becomes 0), so the same vertices, normals and indices of the
+ * model draw its shadow with no second mesh — knocked over by the sun's low
+ * angle, stretched when it is near the horizon, and turned with the heading.
+ *
+ * `null` when the sun is at or under the horizon, or too near it for the
+ * shear to have a finite, readable length.
+ */
+export function aircraftShadowMatrix(shadow: AircraftShadow): Mat4 | null {
+  if (!Number.isFinite(shadow.sunElevationDeg) || shadow.sunElevationDeg <= 0.5) return null;
+  const tanEl = Math.tan((shadow.sunElevationDeg * Math.PI) / 180);
+  if (!(tanEl > 0.001)) return null;
+  const az = (shadow.sunAzimuthDeg * Math.PI) / 180;
+  // Ground shift per metre of height, in metres and in mercator's axes:
+  // away from the sun, so east is -sin(az) and mercator y (south) is +cos(az).
+  const a = -Math.sin(az) / tanEl;
+  const b = Math.cos(az) / tanEl;
+  const units = mercatorUnitsPerMetre(shadow.lat);
+  const span = Math.max(0.01, shadow.spanMetres) * units;
+  const ground = Math.max(0, Number.isFinite(shadow.groundMetres) ? shadow.groundMetres : 0);
+  const top = Number.isFinite(shadow.altitudeMetres) ? shadow.altitudeMetres : ground;
+  const height = Math.max(0, top - ground);
+  const flatten = mat4Identity();
+  flatten[8] = a;
+  flatten[9] = b;
+  flatten[10] = 0;
+  const oriented = mat4Multiply(
+    mat4RotationZ((shadow.headingDeg * Math.PI) / 180),
+    mat4Scale(span),
+  );
+  return mat4Multiply(
+    mat4Translation(
+      mercatorX(shadow.lon) + a * height * units,
+      mercatorY(shadow.lat) + b * height * units,
+      ground * units,
+    ),
+    mat4Multiply(flatten, oriented),
+  );
+}
+
 /** One point of an aircraft's path: where it was, and how high it was then. */
 export interface TrailPoint {
   lon: number;
@@ -2200,9 +2268,11 @@ precision mediump float;
 varying vec3 vNormal;
 uniform vec3 uColor;
 uniform vec3 uLight;
+uniform float uAmbient;
+uniform float uAlpha;
 void main() {
   float lambert = max(dot(normalize(vNormal), normalize(uLight)), 0.0);
-  gl_FragColor = vec4(uColor * (0.42 + 0.58 * lambert), 1.0);
+  gl_FragColor = vec4(uColor * (uAmbient + (1.0 - uAmbient) * lambert), uAlpha);
 }
 `;
 

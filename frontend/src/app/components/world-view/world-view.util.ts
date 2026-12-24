@@ -24,10 +24,14 @@
  */
 import type { Feature, FeatureCollection, GeoJSON, Geometry } from 'geojson';
 import type { Aircraft, FlightInfo } from '../../models/adsb.model';
+import { distanceMiles } from '../../services/az511.util';
 import { aircraftDetailsText, flightRouteCodes, flightRouteNames } from '../../services/flight-info.util';
 import type {
   ExpressionSpecification,
+  FilterSpecification,
   LayerSpecification,
+  LightSpecification,
+  SkySpecification,
   SourceSpecification,
 } from 'maplibre-gl';
 
@@ -335,7 +339,7 @@ function thousands(value: number): string {
  * The line under a callsign: altitude, speed and bearing, each dropped when the
  * decoder did not report it. Used by the map label, the popup and the panel.
  */
-export function aircraftDetail(craft: Aircraft): string {
+export function aircraftDetail(craft: Aircraft, from?: LatLon | null): string {
   const parts: string[] = [];
   if (craft.ground) parts.push('On ground');
   else if (craft.altitudeFt !== null && Number.isFinite(craft.altitudeFt)) {
@@ -348,6 +352,10 @@ export function aircraftDetail(craft: Aircraft): string {
     const bearing = ((Math.round(craft.track) % 360) + 360) % 360;
     parts.push(`${String(bearing).padStart(3, '0')}°`);
   }
+  if (from) {
+    const miles = aircraftDistanceMiles(craft, from);
+    if (Number.isFinite(miles)) parts.push(`${distanceText(miles)} away`);
+  }
   return parts.join(' · ');
 }
 
@@ -355,7 +363,7 @@ export function aircraftDetail(craft: Aircraft): string {
  * A decoder row as a GeoJSON point. Only the fields a POPUP needs are carried
  * as properties; the layer itself uses altitude to colour the dot.
  */
-export function aircraftCollection(list: Aircraft[]): FeatureCollection {
+export function aircraftCollection(list: Aircraft[], from?: LatLon | null): FeatureCollection {
   return {
     type: 'FeatureCollection',
     features: list.map((craft) => ({
@@ -363,7 +371,7 @@ export function aircraftCollection(list: Aircraft[]): FeatureCollection {
       properties: {
         hex: craft.hex,
         label: aircraftLabel(craft),
-        detail: aircraftDetail(craft),
+        detail: aircraftDetail(craft, from),
         altitude: craft.altitudeFt,
         ground: craft.ground,
         speed: craft.speedKts,
@@ -741,12 +749,20 @@ function escapeHtml(value: string): string {
  * `flight` is the optional directory answer (airline, logo, route, airframe)
  * shown above the radio facts; it is escaped the same way.
  */
-export function aircraftPopupHtml(craft: Aircraft, flight: FlightInfo | null = null): string {
+export function aircraftPopupHtml(
+  craft: Aircraft,
+  flight: FlightInfo | null = null,
+  from?: LatLon | null,
+): string {
   const rows: string[] = [];
   if (craft.ground) rows.push('On the ground');
   else if (craft.altitudeFt !== null) rows.push(`${Math.round(craft.altitudeFt)} ft`);
   if (craft.speedKts !== null) rows.push(`${Math.round(craft.speedKts)} kt`);
   if (craft.track !== null) rows.push(`${Math.round(craft.track)}°`);
+  if (from) {
+    const miles = aircraftDistanceMiles(craft, from);
+    if (Number.isFinite(miles)) rows.push(`${distanceText(miles)} from you`);
+  }
   if (craft.squawk) rows.push(`squawk ${escapeHtml(craft.squawk)}`);
   const meta = rows.length ? `<div>${rows.join(' · ')}</div>` : '';
   const logo = flight?.airline?.logoUrl
@@ -944,13 +960,24 @@ export function worldWaterInsertBefore(
  * layer and restores exactly what was there.
  */
 export const NIGHT_VEIL_LAYER_ID = 'world-night-veil';
-export const NIGHT_VEIL_COLOR = 'rgba(6, 12, 20, 0.34)';
+/** The sea-night switch's own veil strength. */
+export const NIGHT_SEA_VEIL_ALPHA = 0.34;
+export const NIGHT_VEIL_COLOR = `rgba(6, 12, 20, ${NIGHT_SEA_VEIL_ALPHA})`;
 
-export function nightVeilLayer(): LayerSpecification {
+/** The strongest the hour-driven veil gets: a dimming, never a blackout. */
+export const NIGHT_VEIL_ALPHA = 0.5;
+
+/** The veil's colour at a chosen strength, for the hour-driven dimming. */
+export function nightVeilColor(alpha: number = NIGHT_VEIL_ALPHA): string {
+  const safe = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : NIGHT_VEIL_ALPHA));
+  return `rgba(6, 12, 20, ${safe.toFixed(2)})`;
+}
+
+export function nightVeilLayer(color: string = NIGHT_VEIL_COLOR): LayerSpecification {
   return {
     id: NIGHT_VEIL_LAYER_ID,
     type: 'background',
-    paint: { 'background-color': NIGHT_VEIL_COLOR },
+    paint: { 'background-color': color },
   };
 }
 
@@ -1034,5 +1061,780 @@ export function serializeViewPrefs(prefs: ViewPrefs): string {
     labels: prefs.labels,
     nightSea: prefs.nightSea,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Compass ring and elevation ladder (the view's own HUD)
+// ---------------------------------------------------------------------------
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+/** MapLibre's default vertical field of view, in degrees. */
+export const HUD_FOV_DEG = 36.87;
+/** How far the compass ring sits inside the view's edge, in pixels. */
+export const HUD_INSET_PX = 14;
+
+/** One step along a rhumb-ish great-circle path, for projecting a direction. */
+export function bearingPoint(
+  lat: number,
+  lon: number,
+  bearingDeg: number,
+  distanceM: number,
+): LatLon {
+  const toRad = Math.PI / 180;
+  const angle = bearingDeg * toRad;
+  const delta = distanceM / 6371000;
+  const lat1 = lat * toRad;
+  const lon1 = lon * toRad;
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(delta) + Math.cos(lat1) * Math.sin(delta) * Math.cos(angle),
+  );
+  const lon2 =
+    lon1 +
+    Math.atan2(
+      Math.sin(angle) * Math.sin(delta) * Math.cos(lat1),
+      Math.cos(delta) - Math.sin(lat1) * Math.sin(lat2),
+    );
+  return {
+    lat: lat2 / toRad,
+    lon: (((lon2 / toRad + 540) % 360) - 180),
+  };
+}
+
+export interface CompassMark {
+  bearing: number;
+  label: string;
+  major: boolean;
+  /** Tick from the rim inward: (x1, y1) at the rim, (x2, y2) its inner end. */
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** Where the text sits, just inside the tick. */
+  tx: number;
+  ty: number;
+}
+
+const COMPASS_NAMES: Record<number, string> = {
+  0: 'N',
+  45: 'NE',
+  90: 'E',
+  135: 'SE',
+  180: 'S',
+  225: 'SW',
+  270: 'W',
+  315: 'NW',
+};
+
+/**
+ * Bearing markers around the edge of the current view.
+ *
+ * `project` is the map's own `(lat, lon) => screen point`, so the ring follows
+ * rotation AND tilt: each bearing is a real place a short way from the centre,
+ * its screen direction is measured from the view's middle, and that ray meets
+ * the inset frame. A north-up flat map puts N at the top, E at the right; a
+ * tilted or rotated map moves the ring with the ground it names.
+ */
+export function compassMarks(
+  project: (lat: number, lon: number) => { x: number; y: number },
+  centre: LatLon,
+  radiusM: number,
+  width: number,
+  height: number,
+  inset: number = HUD_INSET_PX,
+): CompassMark[] {
+  const cx = width / 2;
+  const cy = height / 2;
+  const hx = Math.max(1, width / 2 - inset);
+  const hy = Math.max(1, height / 2 - inset);
+  const marks: CompassMark[] = [];
+  for (let bearing = 0; bearing < 360; bearing += 15) {
+    const point = bearingPoint(centre.lat, centre.lon, bearing, radiusM);
+    const screen = project(point.lat, point.lon);
+    let angle = Math.atan2(screen.y - cy, screen.x - cx);
+    if (!Number.isFinite(angle) || (screen.x === cx && screen.y === cy)) {
+      // A projection that cannot tell the direction falls back to the plain
+      // north-up answer, which is still the right label in the right place.
+      angle = ((bearing - 90) * Math.PI) / 180;
+    }
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const tx = Math.abs(dx) < 1e-9 ? Infinity : hx / Math.abs(dx);
+    const ty = Math.abs(dy) < 1e-9 ? Infinity : hy / Math.abs(dy);
+    const reach = Math.min(tx, ty);
+    const x1 = cx + dx * reach;
+    const y1 = cy + dy * reach;
+    const major = bearing % 45 === 0;
+    const tick = major ? 14 : bearing % 30 === 0 ? 9 : 5;
+    const label =
+      COMPASS_NAMES[bearing] ?? (bearing % 30 === 0 ? `${String(bearing).padStart(3, '0')}°` : '');
+    const gap = tick + 12;
+    marks.push({
+      bearing,
+      label,
+      major,
+      x1,
+      y1,
+      x2: x1 - dx * tick,
+      y2: y1 - dy * tick,
+      tx: x1 - dx * gap,
+      ty: y1 - dy * gap,
+    });
+  }
+  return marks;
+}
+
+export interface ElevationTick {
+  /** Degrees above the horizon: 0 is level, -90 is straight down. */
+  deg: number;
+  /** 0 at the top of the ladder, 1 at the bottom. */
+  frac: number;
+  label: string;
+}
+
+export interface ElevationScale {
+  topDeg: number;
+  bottomDeg: number;
+  centreDeg: number;
+  centreFrac: number;
+  ticks: ElevationTick[];
+}
+
+function clampNumber(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
+}
+
+/**
+ * The vertical angle of the view, read off MapLibre's pitch.
+ *
+ * Pitch is the camera's tilt from straight down (0 = straight down, 85 = almost
+ * level), so the middle of the screen looks at `pitch - 90` degrees above the
+ * horizon and the top and bottom edges span one vertical field of view around
+ * it. The ladder is clipped at -90 (straight down) and at 0 (the horizon).
+ */
+export function elevationScale(
+  pitchDeg: number,
+  fovDeg: number = HUD_FOV_DEG,
+): ElevationScale {
+  const pitch = clampNumber(Number.isFinite(pitchDeg) ? pitchDeg : 0, 0, 90);
+  const topDeg = clampNumber(pitch + fovDeg / 2 - 90, -90, 0);
+  const bottomDeg = clampNumber(pitch - fovDeg / 2 - 90, -90, 0);
+  const span = topDeg - bottomDeg;
+  const fracOf = (deg: number): number =>
+    span <= 1e-6 ? 0.5 : clampNumber((topDeg - deg) / span, 0, 1);
+  const label = (deg: number): string => `${deg === 0 ? '0' : String(deg).replace('-', '−')}°`;
+  const ticks: ElevationTick[] = [];
+  for (let deg = Math.ceil(bottomDeg / 15) * 15; deg <= topDeg + 1e-6; deg += 15) {
+    ticks.push({ deg, frac: fracOf(deg), label: label(deg) });
+  }
+  const topLabel = Math.round(topDeg);
+  if (!ticks.some((tick) => Math.abs(tick.deg - topLabel) < 1)) {
+    ticks.push({ deg: topLabel, frac: 0, label: label(topLabel) });
+  }
+  const bottomLabel = Math.round(bottomDeg);
+  if (!ticks.some((tick) => Math.abs(tick.deg - bottomLabel) < 1)) {
+    ticks.push({ deg: bottomLabel, frac: 1, label: label(bottomLabel) });
+  }
+  ticks.sort((a, b) => b.deg - a.deg);
+  const centreDeg = clampNumber(pitch - 90, -90, 0);
+  return { topDeg, bottomDeg, centreDeg, centreFrac: fracOf(centreDeg), ticks };
+}
+
+// ---------------------------------------------------------------------------
+// Clouds and rain radar (keyless rasters)
+// ---------------------------------------------------------------------------
+
+export const CLOUD_SOURCE_ID = 'world-clouds';
+export const CLOUD_LAYER_ID = 'world-clouds-layer';
+/**
+ * NOAA GOES-East clean infrared (Band 13) through NASA GIBS, keyless.
+ *
+ * The tile order is `{z}/{y}/{x}` (row before column), matrix set Level 6, and
+ * no timestamp in the path means the newest pass. Verified 2026-12-23: 200,
+ * `image/png`, RGBA, `access-control-allow-origin: *`.
+ */
+export const CLOUD_TILE_URL =
+  'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png';
+export const CLOUD_ATTRIBUTION = 'Clouds: NASA GIBS / NOAA GOES-East (Band 13 infrared)';
+
+export function cloudSource(): SourceSpecification {
+  return {
+    type: 'raster',
+    tiles: [CLOUD_TILE_URL],
+    tileSize: 256,
+    maxzoom: 6,
+    attribution: CLOUD_ATTRIBUTION,
+  };
+}
+
+export function cloudLayer(): LayerSpecification {
+  return {
+    id: CLOUD_LAYER_ID,
+    type: 'raster',
+    source: CLOUD_SOURCE_ID,
+    paint: { 'raster-opacity': 0.62 },
+  };
+}
+
+export const RAIN_SOURCE_ID = 'world-rain';
+export const RAIN_LAYER_ID = 'world-rain-layer';
+export const RAINVIEWER_MAPS_URL = 'https://api.rainviewer.com/public/weather-maps.json';
+export const RAIN_ATTRIBUTION = 'Rain radar: RainViewer';
+
+export interface RainFrame {
+  tileUrl: string;
+  timeMs: number;
+}
+
+/** The newest radar frame in RainViewer's public index, or null. */
+export function latestRainFrame(payload: unknown): RainFrame | null {
+  const root = payload as { host?: unknown; radar?: { past?: unknown } } | null;
+  const host = typeof root?.host === 'string' ? root.host.replace(/\/+$/, '') : '';
+  const past = root?.radar?.past;
+  if (!host || !Array.isArray(past) || !past.length) return null;
+  const last = past[past.length - 1] as { time?: unknown; path?: unknown } | null;
+  if (typeof last?.path !== 'string' || !last.path.startsWith('/')) return null;
+  const timeMs =
+    typeof last.time === 'number' && Number.isFinite(last.time) ? last.time * 1000 : 0;
+  return { tileUrl: `${host}${last.path}/256/{z}/{x}/{y}/2/1_1.png`, timeMs };
+}
+
+export function rainSource(tileUrl: string): SourceSpecification {
+  return {
+    type: 'raster',
+    tiles: [tileUrl],
+    tileSize: 256,
+    maxzoom: 10,
+    attribution: RAIN_ATTRIBUTION,
+  };
+}
+
+export function rainLayer(): LayerSpecification {
+  return {
+    id: RAIN_LAYER_ID,
+    type: 'raster',
+    source: RAIN_SOURCE_ID,
+    paint: { 'raster-opacity': 0.68 },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Wind (Open-Meteo, keyless)
+// ---------------------------------------------------------------------------
+
+export const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
+
+export interface WindSample extends LatLon {
+  speedKts: number;
+  /** Direction the wind comes FROM, degrees clockwise from north. */
+  directionDeg: number;
+}
+
+export interface ViewBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/**
+ * A few wind sample points spread across the view, centred on the map.
+ *
+ * The span is bounded (8° of latitude, 10° of longitude): a zoomed-out world
+ * view must not turn one request into a worldwide grid, and a telephone on the
+ * LAN should not spend a dozen reads on a place it cannot see. Markers are
+ * inset from the edges so none sits under the panel or half off screen.
+ */
+export function windGrid(
+  bounds: ViewBounds,
+  centre: LatLon,
+  options: { cols?: number; rows?: number; maxLatSpan?: number; maxLonSpan?: number } = {},
+): LatLon[] {
+  const cols = Math.max(1, Math.round(options.cols ?? 4));
+  const rows = Math.max(1, Math.round(options.rows ?? 3));
+  const maxLat = options.maxLatSpan ?? 8;
+  const maxLon = options.maxLonSpan ?? 10;
+  const rawLat = Math.abs(bounds.north - bounds.south) / 2;
+  const rawLon = Math.abs(bounds.east - bounds.west) / 2;
+  const halfLat = clampNumber(Number.isFinite(rawLat) && rawLat > 0 ? rawLat : maxLat / 2, 0.02, maxLat);
+  const halfLon = clampNumber(Number.isFinite(rawLon) && rawLon > 0 ? rawLon : maxLon / 2, 0.02, maxLon);
+  const points: LatLon[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    const rowFrac = rows === 1 ? 0.5 : 0.16 + (0.68 * row) / (rows - 1);
+    const lat = clampNumber(centre.lat - halfLat + 2 * halfLat * rowFrac, -85, 85);
+    for (let col = 0; col < cols; col += 1) {
+      const colFrac = cols === 1 ? 0.5 : 0.16 + (0.68 * col) / (cols - 1);
+      const lon = (((centre.lon - halfLon + 2 * halfLon * colFrac + 540) % 360) - 180);
+      points.push({ lat, lon });
+    }
+  }
+  return points;
+}
+
+/** One Open-Meteo request for every point; wind speed in knots. */
+export function windUrl(points: LatLon[]): string {
+  const lats = points.map((point) => point.lat.toFixed(3)).join(',');
+  const lons = points.map((point) => point.lon.toFixed(3)).join(',');
+  return (
+    `${OPEN_METEO_URL}?latitude=${lats}&longitude=${lons}` +
+    '&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&timezone=UTC'
+  );
+}
+
+/** Open-Meteo answers one object per requested point, in request order. */
+export function parseWind(json: unknown, points: LatLon[]): WindSample[] {
+  if (!Array.isArray(json)) return [];
+  const out: WindSample[] = [];
+  json.forEach((entry, index) => {
+    const point = points[index];
+    const current = (entry as { current?: Record<string, unknown> } | null)?.current;
+    const speed = current?.['wind_speed_10m'];
+    const direction = current?.['wind_direction_10m'];
+    if (
+      !point ||
+      typeof speed !== 'number' ||
+      !Number.isFinite(speed) ||
+      typeof direction !== 'number' ||
+      !Number.isFinite(direction)
+    ) {
+      return;
+    }
+    out.push({
+      lat: point.lat,
+      lon: point.lon,
+      speedKts: speed,
+      directionDeg: ((direction % 360) + 360) % 360,
+    });
+  });
+  return out;
+}
+
+/** Where an arrow should point on screen for a wind that blows FROM `directionDeg`. */
+export function windArrowRotation(directionDeg: number): number {
+  return (((directionDeg + 90) % 360) + 360) % 360;
+}
+
+// ---------------------------------------------------------------------------
+// Freeway markers (OpenStreetMap vector tiles, keyless)
+// ---------------------------------------------------------------------------
+
+export const ROADS_SOURCE_ID = 'world-freeways';
+export const ROADS_SOURCE_URL = 'https://tiles.openfreemap.org/planet';
+export const FREEWAY_LINE_LAYER_ID = 'world-freeway-line';
+export const FREEWAY_LABEL_LAYER_ID = 'world-freeway-label';
+
+export function freewaySource(): SourceSpecification {
+  return { type: 'vector', url: ROADS_SOURCE_URL };
+}
+
+/**
+ * Motorways and their route numbers as map layers.
+ *
+ * The basemap already draws motorways and interstate shields, but the shields
+ * start at zoom 7. These layers add a bright line from zoom 4 and a route label
+ * (I 10, 101, ...) from zoom 4 up to 7, where the basemap's own shields take
+ * over; `sourceId` is the first symbol layer's insert target in the component.
+ */
+export function freewayLayers(sourceId: string = ROADS_SOURCE_ID): LayerSpecification[] {
+  const lineFilter = [
+    'all',
+    ['==', ['get', 'class'], 'motorway'],
+    ['!=', ['get', 'ramp'], 1],
+  ] as unknown as FilterSpecification;
+  const labelFilter = [
+    'all',
+    ['==', ['get', 'class'], 'motorway'],
+    ['has', 'ref'],
+    ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false],
+  ] as unknown as FilterSpecification;
+  return [
+    {
+      id: FREEWAY_LINE_LAYER_ID,
+      type: 'line',
+      source: sourceId,
+      'source-layer': 'transportation',
+      minzoom: 4,
+      filter: lineFilter,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#fbbf24',
+        'line-opacity': 0.85,
+        'line-width': expression(['interpolate', ['linear'], ['zoom'], 4, 1.0, 7, 2.2, 12, 3.6]),
+      },
+    },
+    {
+      id: FREEWAY_LABEL_LAYER_ID,
+      type: 'symbol',
+      source: sourceId,
+      'source-layer': 'transportation_name',
+      minzoom: 4,
+      maxzoom: 7,
+      filter: labelFilter,
+      layout: {
+        'symbol-placement': 'line',
+        'symbol-spacing': 320,
+        'text-field': expression([
+          'case',
+          ['==', ['get', 'network'], 'us-interstate'],
+          ['concat', 'I ', ['get', 'ref']],
+          ['get', 'ref'],
+        ]),
+        'text-font': ['Noto Sans Regular'],
+        'text-size': 11,
+        'text-pitch-alignment': 'viewport',
+        'text-rotation-alignment': 'viewport',
+        'text-allow-overlap': false,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': '#fde68a',
+        'text-halo-color': '#0f172a',
+        'text-halo-width': 1.4,
+      },
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Farthest-heard tally (from the reader's own location)
+// ---------------------------------------------------------------------------
+
+export interface FarthestHeard {
+  miles: number;
+  hex: string;
+  label: string;
+  atMs: number;
+}
+
+/** One key per profile, like the view switches. */
+export function farthestKey(profileId: number): string {
+  return `thedorey.world.farthest.${profileId}`;
+}
+
+/** "12 mi" (rounded), with one decimal the number is small enough to need. */
+export function distanceText(miles: number): string {
+  if (!Number.isFinite(miles) || miles < 0) return '';
+  return miles < 10 ? `${miles.toFixed(1)} mi` : `${Math.round(miles)} mi`;
+}
+
+export function aircraftDistanceMiles(craft: Aircraft, from: LatLon): number {
+  return distanceMiles(from.lat, from.lon, craft.lat, craft.lon);
+}
+
+export function parseFarthest(raw: string | null | undefined): FarthestHeard | null {
+  if (!raw) return null;
+  try {
+    const stored: unknown = JSON.parse(raw);
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+    const record = stored as Record<string, unknown>;
+    const miles = record['miles'];
+    const hex = record['hex'];
+    if (typeof miles !== 'number' || !Number.isFinite(miles) || miles <= 0) return null;
+    if (typeof hex !== 'string' || !hex) return null;
+    const label = record['label'];
+    const atMs = record['atMs'];
+    return {
+      miles,
+      hex,
+      label: typeof label === 'string' && label ? label : hex.toUpperCase(),
+      atMs: typeof atMs === 'number' && Number.isFinite(atMs) ? atMs : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function serializeFarthest(record: FarthestHeard): string {
+  return JSON.stringify({
+    miles: record.miles,
+    hex: record.hex,
+    label: record.label,
+    atMs: record.atMs,
+  });
+}
+
+/**
+ * The new record when a heard aircraft is farther than the stored one.
+ *
+ * Returns `current` unchanged when nothing beats it, so the caller can compare
+ * identity to know whether it has to save. A tie never replaces the holder.
+ */
+export function updateFarthest(
+  current: FarthestHeard | null,
+  list: Aircraft[],
+  from: LatLon,
+  nowMs: number = Date.now(),
+): FarthestHeard | null {
+  let bestCraft: Aircraft | null = null;
+  let bestMiles = -1;
+  for (const craft of list) {
+    if (!craft.hex || !Number.isFinite(craft.lat) || !Number.isFinite(craft.lon)) continue;
+    const miles = aircraftDistanceMiles(craft, from);
+    if (!Number.isFinite(miles) || miles <= bestMiles) continue;
+    bestMiles = miles;
+    bestCraft = craft;
+  }
+  if (!bestCraft || bestMiles <= 0) return current;
+  if (current && bestMiles <= current.miles) return current;
+  return {
+    miles: bestMiles,
+    hex: bestCraft.hex,
+    label: aircraftLabel(bestCraft),
+    atMs: nowMs,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Time of day: the sun, the sky, the light and the shadows it casts
+// ---------------------------------------------------------------------------
+
+export interface SunPosition {
+  /** Compass degrees clockwise from north: 0 N, 90 E, 180 S, 270 W. */
+  azimuthDeg: number;
+  /** Degrees above the horizon; negative when the sun is down. */
+  elevationDeg: number;
+}
+
+const SUN_RAD = Math.PI / 180;
+
+/**
+ * Where the sun is for a moment and a place, from the NOAA solar equations
+ * (the short form: good to a small fraction of a degree, which is finer than
+ * any shadow a viewer can tell apart).
+ *
+ * `atMs` is a Unix time in milliseconds; `lat` and `lon` are degrees with east
+ * positive. The answer is the SUN's own place, not the box's clock reading:
+ * the hour angle comes from the UTC time and the longitude, so a simulation
+ * at 17:00 in Phoenix puts the sun where it really is at 17:00 in Phoenix.
+ */
+export function sunPosition(atMs: number, lat: number, lon: number): SunPosition {
+  const jd = atMs / 86_400_000 + 2_440_587.5;
+  const t = (jd - 2_451_545) / 36_525; // Julian centuries from J2000.0
+  const l0 = (280.46646 + t * (36_000.76983 + t * 0.0003032)) % 360;
+  const m = 357.52911 + t * (35_999.05029 - t * 0.0001537); // mean anomaly, degrees
+  const e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t);
+  const mRad = m * SUN_RAD;
+  const centre =
+    Math.sin(mRad) * (1.914602 - t * (0.004817 + 0.000014 * t)) +
+    Math.sin(2 * mRad) * (0.019993 - 0.000101 * t) +
+    Math.sin(3 * mRad) * 0.000289;
+  const omega = 125.04 - 1934.136 * t;
+  const lambda = l0 + centre - 0.00569 - 0.00478 * Math.sin(omega * SUN_RAD);
+  const meanObliq = 23 + (26 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60) / 60;
+  const obliq = meanObliq + 0.00256 * Math.cos(omega * SUN_RAD);
+  const obliqRad = obliq * SUN_RAD;
+  const decl = Math.asin(Math.sin(obliqRad) * Math.sin(lambda * SUN_RAD)); // radians
+  // Equation of time in minutes: how far the real sun runs from the mean one.
+  const y = Math.tan(obliqRad / 2) ** 2;
+  const l0Rad = l0 * SUN_RAD;
+  const eqMinutes =
+    (4 / SUN_RAD) *
+    (y * Math.sin(2 * l0Rad) -
+      2 * e * Math.sin(mRad) +
+      4 * e * y * Math.sin(mRad) * Math.cos(2 * l0Rad) -
+      0.5 * y * y * Math.sin(4 * l0Rad) -
+      1.25 * e * e * Math.sin(2 * mRad));
+  const utcMs = ((atMs % 86_400_000) + 86_400_000) % 86_400_000;
+  const solarMinutes = utcMs / 60_000 + eqMinutes + 4 * lon;
+  const hourAngle = (solarMinutes / 4 - 180) * SUN_RAD; // radians, west positive
+  const phi = Math.max(-89.9, Math.min(89.9, lat)) * SUN_RAD;
+  const sinElev =
+    Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * Math.cos(decl) * Math.cos(hourAngle);
+  const elevRad = Math.asin(Math.max(-1, Math.min(1, sinElev)));
+  const azimuthFromSouth = Math.atan2(
+    Math.sin(hourAngle),
+    Math.cos(hourAngle) * Math.sin(phi) - Math.tan(decl) * Math.cos(phi),
+  );
+  const azimuthDeg = (((azimuthFromSouth / SUN_RAD + 180) % 360) + 360) % 360;
+  return { azimuthDeg, elevationDeg: elevRad / SUN_RAD };
+}
+
+export type SunPhase = 'day' | 'golden' | 'twilight' | 'night';
+
+export interface SunScene {
+  phase: SunPhase;
+  /** One word for the hour, for the label beside the slider. */
+  label: string;
+  /** The sun's own place, which the compass marker draws. */
+  sun: SunPosition;
+  /** Direction TOWARD the light, in MapLibre's mercator axes (x east, y south, z up). */
+  lightVector: [number, number, number];
+  /** MapLibre's own light: the shaded sides of extruded buildings follow it. */
+  light: LightSpecification;
+  /** MapLibre's sky and fog, so the horizon agrees with the light. */
+  sky: SkySpecification;
+  /** How much brightness the aircraft keep on their shaded side (0..1). */
+  ambient: number;
+  /** How dark the map is veiled at this hour (0 by day, up to NIGHT_VEIL_ALPHA at night). */
+  veilOpacity: number;
+  /** True while the sun is up enough to cast an aircraft's shadow. */
+  shadows: boolean;
+}
+
+/** A direction toward a light at a compass azimuth and an elevation, in mercator axes. */
+function lightFrom(azimuthDeg: number, elevationDeg: number): [number, number, number] {
+  const az = azimuthDeg * SUN_RAD;
+  const el = elevationDeg * SUN_RAD;
+  const horizontal = Math.cos(el);
+  return [Math.sin(az) * horizontal, -Math.cos(az) * horizontal, Math.sin(el)];
+}
+
+const DAY_SKY: SkySpecification = {
+  'sky-color': '#75a9d8',
+  'horizon-color': '#dbeafe',
+  'fog-color': '#cfdae3',
+  'fog-ground-blend': 0.3,
+  'horizon-fog-blend': 0.1,
+  'sky-horizon-blend': 0.45,
+  'atmosphere-blend': 0.25,
+};
+
+const DUSK_SKY: SkySpecification = {
+  'sky-color': '#43507d',
+  'horizon-color': '#f5a86a',
+  'fog-color': '#c88a63',
+  'fog-ground-blend': 0.35,
+  'horizon-fog-blend': 0.16,
+  'sky-horizon-blend': 0.5,
+  'atmosphere-blend': 0.32,
+};
+
+const TWILIGHT_SKY: SkySpecification = {
+  'sky-color': '#141c36',
+  'horizon-color': '#b0685e',
+  'fog-color': '#5d5a70',
+  'fog-ground-blend': 0.4,
+  'horizon-fog-blend': 0.18,
+  'sky-horizon-blend': 0.55,
+  'atmosphere-blend': 0.36,
+};
+
+const NIGHT_SKY: SkySpecification = {
+  'sky-color': '#080e1c',
+  'horizon-color': '#25304d',
+  'fog-color': '#1d2a44',
+  'fog-ground-blend': 0.45,
+  'horizon-fog-blend': 0.2,
+  'sky-horizon-blend': 0.55,
+  'atmosphere-blend': 0.4,
+};
+
+/**
+ * What a sun's place does to the scene: phase, light, sky, veil and shadows.
+ *
+ * MapLibre's light `position` is `[radial, azimuth, polar]` with the polar
+ * angle measured from straight up, so the altitude is `90 - polar`. The phases
+ * are the ones a person names: day, the golden hour at and under 10°, twilight
+ * down to −8°, then night. At night the light is a moon-and-sky glow from high
+ * and opposite the sun, and no shadow is claimed for a sun under the horizon.
+ */
+export function sunScene(sun: SunPosition): SunScene {
+  const el = Number.isFinite(sun.elevationDeg) ? sun.elevationDeg : 45;
+  const az = (((Number.isFinite(sun.azimuthDeg) ? sun.azimuthDeg : 180) % 360) + 360) % 360;
+  const clean: SunPosition = { azimuthDeg: az, elevationDeg: el };
+  const opposite = (az + 180) % 360;
+  if (el >= 10) {
+    return {
+      phase: 'day',
+      label: 'Day',
+      sun: clean,
+      lightVector: lightFrom(az, el),
+      light: { anchor: 'map', position: [1.15, az, 90 - el], color: '#ffffff', intensity: 0.5 },
+      sky: { ...DAY_SKY },
+      ambient: 0.42,
+      veilOpacity: 0,
+      shadows: true,
+    };
+  }
+  if (el >= 0) {
+    const low = Math.max(el, 3);
+    return {
+      phase: 'golden',
+      label: 'Golden hour',
+      sun: clean,
+      lightVector: lightFrom(az, low),
+      light: { anchor: 'map', position: [1.15, az, 90 - low], color: '#ffb27a', intensity: 0.62 },
+      sky: { ...DUSK_SKY },
+      ambient: 0.38,
+      veilOpacity: (1 - el / 10) * 0.22,
+      shadows: true,
+    };
+  }
+  if (el >= -8) {
+    const deep = (0 - el) / 8;
+    return {
+      phase: 'twilight',
+      label: 'Twilight',
+      sun: clean,
+      lightVector: lightFrom(opposite, 25),
+      light: { anchor: 'map', position: [1.15, az, 65], color: '#8ea3cc', intensity: 0.42 },
+      sky: { ...TWILIGHT_SKY },
+      ambient: 0.32,
+      veilOpacity: 0.22 + deep * (NIGHT_VEIL_ALPHA - 0.22),
+      shadows: false,
+    };
+  }
+  return {
+    phase: 'night',
+    label: 'Night',
+    sun: clean,
+    lightVector: lightFrom(opposite, 55),
+    light: { anchor: 'map', position: [1.15, opposite, 35], color: '#c3d3ee', intensity: 0.4 },
+    sky: { ...NIGHT_SKY },
+    ambient: 0.22,
+    veilOpacity: NIGHT_VEIL_ALPHA,
+    shadows: false,
+  };
+}
+
+const COMPASS_POINTS = [
+  'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+  'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
+];
+
+/** The compass name for a bearing: 'S' for 180, 'WSW' for 248. */
+export function compassName(azimuthDeg: number): string {
+  if (!Number.isFinite(azimuthDeg)) return '';
+  const index = Math.round((((azimuthDeg % 360) + 360) % 360) / 22.5) % 16;
+  return COMPASS_POINTS[index];
+}
+
+export interface RimPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Where a bearing meets the inset frame of the view: the compass ring's own
+ * maths, shared with the sun marker, which sits just inside the rim.
+ */
+export function rimPoint(
+  project: (lat: number, lon: number) => { x: number; y: number },
+  centre: LatLon,
+  radiusM: number,
+  width: number,
+  height: number,
+  bearingDeg: number,
+  inset: number = HUD_INSET_PX,
+): RimPoint {
+  const cx = width / 2;
+  const cy = height / 2;
+  const hx = Math.max(1, width / 2 - inset);
+  const hy = Math.max(1, height / 2 - inset);
+  const point = bearingPoint(centre.lat, centre.lon, bearingDeg, radiusM);
+  const screen = project(point.lat, point.lon);
+  let angle = Math.atan2(screen.y - cy, screen.x - cx);
+  if (!Number.isFinite(angle) || (screen.x === cx && screen.y === cy)) {
+    angle = ((bearingDeg - 90) * Math.PI) / 180;
+  }
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const tx = Math.abs(dx) < 1e-9 ? Infinity : hx / Math.abs(dx);
+  const ty = Math.abs(dy) < 1e-9 ? Infinity : hy / Math.abs(dy);
+  const reach = Math.min(tx, ty) * 0.94;
+  return { x: cx + dx * reach, y: cy + dy * reach };
 }
 

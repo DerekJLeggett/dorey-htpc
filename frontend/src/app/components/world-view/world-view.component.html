@@ -10,6 +10,50 @@
   <div #esriHost id="esri-scene" class="world-esri" [hidden]="!esriOpen()"
     role="application" aria-label="Esri 3D scene"></div>
 
+  <!-- Compass ring and elevation ladder around the map's own view: bearing ticks
+     on the frame, and the view's vertical angle from straight down to the
+     horizon. Pointer-transparent so the map keeps every drag and pinch. -->
+  @if (hudOn()) {
+    <div class="world-hud" id="world-hud" aria-hidden="true">
+      <svg class="world-hud__compass" [attr.width]="hudSize().w" [attr.height]="hudSize().h">
+        @for (mark of compassMarks(); track mark.bearing) {
+          <line [attr.x1]="mark.x1" [attr.y1]="mark.y1" [attr.x2]="mark.x2"
+            [attr.y2]="mark.y2" [attr.stroke]="mark.bearing === 0 ? '#f87171' : '#f8fafc'"
+            [attr.stroke-width]="mark.major ? 2.5 : 1.4" stroke-opacity="0.9" />
+          @if (mark.label) {
+            <text [attr.x]="mark.tx" [attr.y]="mark.ty" text-anchor="middle"
+              dominant-baseline="middle" [attr.fill]="mark.bearing === 0 ? '#fca5a5' : '#f8fafc'"
+              [attr.font-size]="mark.major ? 15 : 11" font-weight="600"
+              style="paint-order: stroke; stroke: #0f172a; stroke-width: 3px;">{{ mark.label }}</text>
+          }
+        }
+        <!-- The sun's own place on the same ring, at the hour the slider says. -->
+        @if (sunMark(); as sun) {
+          <g [attr.transform]="'translate(' + sun.x + ' ' + sun.y + ')'" id="world-hud-sun">
+            <circle r="11" fill="#fde68a" fill-opacity="0.22" />
+            <text text-anchor="middle" dominant-baseline="middle" font-size="16" fill="#fde68a"
+              style="paint-order: stroke; stroke: #0f172a; stroke-width: 3px;">☀</text>
+          </g>
+        }
+      </svg>
+      @if (elevation(); as el) {
+        <div class="world-hud__elev" id="world-hud-elev"
+          [attr.title]="'View elevation ' + el.centreDeg + '° above the horizon'">
+          <span class="world-hud__elev-title">Elevation</span>
+          <div class="world-hud__elev-axis">
+            <span class="world-hud__elev-line"></span>
+            @for (tick of el.ticks; track tick.deg) {
+              <span class="world-hud__elev-tick" [style.top.%]="tick.frac * 100">
+                <em class="world-hud__elev-tickline"></em>{{ tick.label }}
+              </span>
+            }
+            <span class="world-hud__elev-now" [style.top.%]="el.centreFrac * 100"></span>
+          </div>
+        </div>
+      }
+    </div>
+  }
+
   <section class="world-panel" aria-label="Map controls">
     <p class="world-status" role="status" aria-live="polite">{{ status() }}</p>
     <p class="world-coords">Centre: {{ coordsLabel() }}</p>
@@ -21,6 +65,10 @@
       <button type="button" class="world-btn" [attr.aria-pressed]="tilted()"
         (click)="togglePitch()">
         {{ tilted() ? '🧭 Tilted' : '🧭 Flat' }}
+      </button>
+      <button type="button" class="world-btn" id="world-compass"
+        [attr.aria-pressed]="hudOn()" (click)="toggleHud()">
+        {{ hudOn() ? '🧭 Compass on' : '🧭 Compass off' }}
       </button>
       <button type="button" class="world-btn" id="world-satellite"
         [attr.aria-pressed]="satellite()" (click)="toggleSatellite()">
@@ -42,18 +90,34 @@
       </button>
     </div>
 
+    <!-- Time of day: the sun's own place at the map's centre, for the clock's
+       hour or any chosen one. The light, the sky, the terrain hillshade, the
+       aircraft's shading and the shadow each aircraft lays on the ground all
+       follow it. "Now" hands the hour back to the clock. -->
+    <div class="world-row world-row--fields" id="world-time">
+      <label class="world-field world-field--wide">
+        <span>🕒 Time of day — {{ timeLabel() }}</span>
+        <input id="world-time-slider" type="range" min="0" max="1435" step="5"
+          aria-label="Time of day" [value]="timeSlider()"
+          (input)="setTimeOfDay($any($event.target).value)" />
+      </label>
+      <button type="button" class="world-btn" id="world-time-now"
+        [attr.aria-pressed]="timeOfDay() === null" (click)="setTimeNow()"
+        title="Follow the clock again">Now</button>
+    </div>
+
     <!-- Typed coordinates are not a fallback nobody needs: a Linux box asks
        GeoClue, and a headless unit has no provider at all, so this is the only
        way to say where the person is there. -->
     <div class="world-row world-row--fields">
       <label class="world-field">
         <span>Latitude</span>
-        <input type="number" step="0.0001" min="-90" max="90" inputmode="decimal"
+        <input id="world-lat" type="number" step="0.0001" min="-90" max="90" inputmode="decimal"
           [value]="latText()" (input)="latText.set($any($event.target).value)" />
       </label>
       <label class="world-field">
         <span>Longitude</span>
-        <input type="number" step="0.0001" min="-180" max="180" inputmode="decimal"
+        <input id="world-lon" type="number" step="0.0001" min="-180" max="180" inputmode="decimal"
           [value]="lonText()" (input)="lonText.set($any($event.target).value)" />
       </label>
       <button type="button" class="world-btn world-btn--go" (click)="goToInput()">
@@ -137,6 +201,20 @@
         <p class="world-note" id="adsb-summary">{{ adsbSummary() }}</p>
       }
 
+      <!-- The greatest distance an aircraft was heard from, kept per profile. -->
+      @if (farthest(); as record) {
+        <p class="world-note" id="adsb-farthest">
+          🏆 Farthest heard: {{ farthestLine(record) }}
+          <button type="button" class="world-btn world-btn--small" id="adsb-farthest-reset"
+            (click)="resetFarthest()">Reset</button>
+        </p>
+      } @else {
+        <p class="world-note" id="adsb-farthest">
+          Farthest heard: no record yet — press 📍 Centre on me, then start tracking.
+          Distances are from your location and kept for this profile.
+        </p>
+      }
+
       <!-- Narrowing the sky is how a busy frequency becomes readable. Both
          controls render while the tracker is off (disabled), so the panel
          says what it is for before the SDR is claimed. -->
@@ -206,6 +284,11 @@
             @if (card.detail) {
               <p class="world-flight__line">{{ card.detail }}</p>
             }
+            @if (selectedAircraft(); as craft) {
+              @if (distanceFromYou(craft); as away) {
+                <p class="world-flight__line">📏 {{ away }} from your location</p>
+              }
+            }
             @if (card.codes) {
               <p class="world-flight__route">{{ card.codes }}</p>
             }
@@ -236,6 +319,45 @@
         height in the tilted view. A press names the aircraft; its label and the
         flight card show altitude, speed and bearing. A trail is that aircraft's
         last ~3 minutes of positions. The tuner cannot tune while this runs.
+      </p>
+    </details>
+
+    <!-- Weather and freeway overlays: all keyless public sources. -->
+    <details class="world-more" id="weather-panel">
+      <summary>🌦 Weather &amp; freeways</summary>
+      <div class="world-row">
+        <button type="button" class="world-btn" id="weather-clouds"
+          [disabled]="!ready() || weatherBusy()" [attr.aria-pressed]="cloudsOn()"
+          (click)="toggleClouds()">
+          {{ cloudsOn() ? '☁ Clouds on' : '☁ Clouds' }}
+        </button>
+        <button type="button" class="world-btn" id="weather-rain"
+          [disabled]="!ready() || weatherBusy()" [attr.aria-pressed]="rainOn()"
+          (click)="toggleRain()">
+          {{ rainOn() ? '🌧 Rain radar on' : '🌧 Rain radar' }}
+        </button>
+      </div>
+      <div class="world-row">
+        <button type="button" class="world-btn" id="weather-wind"
+          [disabled]="!ready()" [attr.aria-pressed]="windOn()"
+          (click)="toggleWind()">
+          {{ windOn() ? '💨 Wind on' : '💨 Wind' }}
+        </button>
+        <button type="button" class="world-btn" id="weather-freeways"
+          [disabled]="!ready()" [attr.aria-pressed]="freewaysOn()"
+          (click)="toggleFreeways()">
+          {{ freewaysOn() ? '🛣 Freeways on' : '🛣 Freeways' }}
+        </button>
+      </div>
+      <p class="world-note" role="status" aria-live="polite" id="weather-note">{{ weatherNote() }}</p>
+      <p class="world-note">
+        Clouds: GOES-East clean infrared (Band 13) from NASA GIBS — cloud tops show
+        bright, clear ground is transparent. Rain radar: RainViewer precipitation
+        tiles. Wind: arrows at 10 m, sampled across the view from Open-Meteo and
+        pointing where the wind blows, labelled in knots. Freeways: motorways from
+        OpenStreetMap tiles are highlighted and labelled by route number until the
+        basemap's own shields take over at zoom 7. These layers need internet
+        access from the browser that shows the page; none uses a key.
       </p>
     </details>
 

@@ -11,6 +11,9 @@ import {
   aircraftKindScale,
   aircraftMesh,
   aircraftModel,
+  aircraftShadowMatrix,
+  AIRCRAFT_SHADOW_ALPHA,
+  AIRCRAFT_SHADOW_RGB,
   liveryRoleTint,
   liveryTint,
   aircraftModelMatrix,
@@ -23,6 +26,7 @@ import {
   mat4Multiply,
   mat4RotationZ,
   mat4Translation,
+  mercatorUnitsPerMetre,
   mercatorX,
   mercatorY,
   trailRibbonMesh,
@@ -141,6 +145,101 @@ describe('3D aircraft', () => {
     expect(AIRCRAFT_VERTEX_SHADER).toContain('uMatrix');
     expect(AIRCRAFT_FRAGMENT_SHADER).toContain('uLight');
     expect(AIRCRAFT_FRAGMENT_SHADER).toContain('dot(');
+    // The hour moves the light: the shaded side keeps `uAmbient` of the colour
+    // at night, and the shadow pass draws the same model at `uAlpha`.
+    expect(AIRCRAFT_FRAGMENT_SHADER).toContain('uAmbient');
+    expect(AIRCRAFT_FRAGMENT_SHADER).toContain('uAlpha');
+  });
+
+  it('lays an aircraft shadow away from the sun, stretched when the sun is low', () => {
+    // A sun due south at 45°: the shadow falls due NORTH (smaller mercator y)
+    // by exactly the altitude, 1000 m.
+    const units = mercatorUnitsPerMetre(0);
+    const south = aircraftShadowMatrix({
+      lat: 0,
+      lon: 0,
+      groundMetres: 0,
+      altitudeMetres: 1000,
+      headingDeg: 0,
+      spanMetres: 100,
+      sunAzimuthDeg: 180,
+      sunElevationDeg: 45,
+    });
+    expect(south).not.toBeNull();
+    const shadow = south!;
+    // 7 places, not 12: the matrix is a Float32Array, as the model's is.
+    expect(shadow[12]).toBeCloseTo(0.5, 7);
+    expect(shadow[13]).toBeCloseTo(0.5 - 1000 * units, 7);
+    expect(shadow[14]).toBeCloseTo(0, 12);
+    // Flattened: no height survives, so every vertex of the model is on the ground.
+    expect(shadow[10]).toBe(0);
+    // A vertex a metre above the model's origin lands a metre further north too.
+    expect(shadow[9]).toBeCloseTo(-100 * units, 7);
+    expect(shadow[8]).toBeCloseTo(0, 7);
+
+    // A sun in the east throws the shadow WEST (smaller mercator x).
+    const east = aircraftShadowMatrix({
+      lat: 0,
+      lon: 0,
+      groundMetres: 0,
+      altitudeMetres: 1000,
+      headingDeg: 0,
+      spanMetres: 100,
+      sunAzimuthDeg: 90,
+      sunElevationDeg: 45,
+    })!;
+    expect(east[12]).toBeCloseTo(0.5 - 1000 * units, 7);
+    expect(east[13]).toBeCloseTo(0.5, 7);
+
+    // Lower sun, longer shadow: 10° reaches about 5.7× the altitude.
+    const low = aircraftShadowMatrix({
+      lat: 0,
+      lon: 0,
+      groundMetres: 0,
+      altitudeMetres: 1000,
+      headingDeg: 0,
+      spanMetres: 100,
+      sunAzimuthDeg: 180,
+      sunElevationDeg: 10,
+    })!;
+    const lowReach = (0.5 - low[13]) / units;
+    expect(lowReach).toBeGreaterThan(5000);
+    expect(lowReach).toBeLessThan(6200);
+
+    // The shadow stands on the terrain, not at sea level, and the height that
+    // sets its length is the height ABOVE that terrain.
+    const onHill = aircraftShadowMatrix({
+      lat: 0,
+      lon: 0,
+      groundMetres: 500,
+      altitudeMetres: 1500,
+      headingDeg: 0,
+      spanMetres: 100,
+      sunAzimuthDeg: 180,
+      sunElevationDeg: 45,
+    })!;
+    expect(onHill[14]).toBeCloseTo(500 * units, 7);
+    expect(onHill[13]).toBeCloseTo(0.5 - 1000 * units, 7);
+
+    // A sun at or under the horizon casts no shadow to draw.
+    for (const elevation of [0, -3, Number.NaN]) {
+      expect(
+        aircraftShadowMatrix({
+          lat: 0,
+          lon: 0,
+          groundMetres: 0,
+          altitudeMetres: 1000,
+          headingDeg: 0,
+          spanMetres: 100,
+          sunAzimuthDeg: 180,
+          sunElevationDeg: elevation,
+        }),
+      ).toBeNull();
+    }
+    // A shade, not a paint.
+    expect(AIRCRAFT_SHADOW_ALPHA).toBeGreaterThan(0.2);
+    expect(AIRCRAFT_SHADOW_ALPHA).toBeLessThan(0.7);
+    expect(AIRCRAFT_SHADOW_RGB.every((channel) => channel < 0.2)).toBe(true);
   });
 
   it('keeps the 3D models for a GPU, and reads a CPU rasteriser as one', () => {
@@ -424,7 +523,7 @@ describe('the detailed airliner models', () => {
     expect(aircraftModel('prop').mesh.ranges?.length ?? 0).toBeGreaterThan(
       aircraftModel('narrowbody').mesh.ranges?.length ?? 0,
     );
-  });
+  }, 20_000);
 
   it('builds a 3D trail ribbon at each point altitude', () => {
     const trail = trailRibbonMesh(

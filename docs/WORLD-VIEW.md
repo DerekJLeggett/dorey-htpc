@@ -11,6 +11,10 @@ An interactive 3D map, opened where the browser says you are. Reach it from
 | Terrain | AWS Open Data Terrarium elevation tiles |
 | Satellite imagery and hybrid labels | Esri World Imagery / World Boundaries and Places |
 | Optional detailed buildings | A PMTiles file you build from [Overture Maps](https://overturemaps.org) |
+| Clouds | NASA GIBS / NOAA GOES-East clean infrared (Band 13), keyless |
+| Rain radar | [RainViewer](https://www.rainviewer.com/) public weather-maps index, keyless |
+| Wind at 10 m | [Open-Meteo](https://open-meteo.com/) current wind, keyless |
+| Freeway markers | OpenFreeMap/OpenStreetMap vector tiles, keyless |
 
 Rendering uses MapLibre GL. Attribution for OpenFreeMap/OpenStreetMap and the
 terrain sources must stay visible.
@@ -39,6 +43,25 @@ The Aircraft panel plots planes heard on 1090 MHz. The app starts an external
 decoder (`readsb`, `dump1090-fa` or `dump1090`) on the same RTL-SDR the tuner
 uses and reads its `aircraft.json`. Only aircraft with a recent position are
 drawn, coloured by altitude.
+
+## Compass ring, elevation ladder, weather and freeways
+
+- **Compass** (`🧭 Compass on`) draws bearing ticks around the edge of the view,
+  with N/E/S/W and numbered bearings; the ring follows the map's rotation and
+  tilt. The **Elevation** ladder on the right reads the view's vertical angle:
+  0° is the horizon and −90° is straight down. It moves with the Flat/Tilted
+  switch. Both are pointer-transparent.
+- **Weather & freeways** (keyless; the browser needs internet access):
+  - **Clouds**: GOES-East clean infrared cloud tiles over the map.
+  - **Rain radar**: the newest RainViewer precipitation frame (echoes, not clouds).
+  - **Wind**: arrows at 10 m across the view, pointing where the wind blows,
+    labelled in knots (refreshed after each pan).
+  - **Freeways**: motorways highlighted, with a route label (e.g. `I 10`) from
+    zoom 4 to 7; zoom in further for the basemap's own shields.
+- The Aircraft panel keeps a **farthest-heard** record per profile: the greatest
+  distance between your location (Centre on me, or typed coordinates) and an
+  aircraft heard by the tracker. Aircraft labels, popups and the flight card
+  show their distance from you.
 
 ## Traffic cameras, incidents and road weather
 

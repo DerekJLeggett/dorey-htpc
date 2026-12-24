@@ -38,9 +38,16 @@ import {
   sampleOverlay,
   satelliteInsertBefore,
   satelliteLayer,
+  NIGHT_SEA_VEIL_ALPHA,
+  NIGHT_VEIL_ALPHA,
   NIGHT_VEIL_COLOR,
   NIGHT_VEIL_LAYER_ID,
+  nightVeilColor,
   nightVeilLayer,
+  compassName,
+  rimPoint,
+  sunPosition,
+  sunScene,
   satelliteSource,
   worldWaterInsertBefore,
   parseViewPrefs,
@@ -889,5 +896,127 @@ describe('the night veil', () => {
     expect(alpha).toBeGreaterThan(0);
     expect(alpha).toBeLessThan(1);
     expect(nightVeilLayer()).toEqual(veil);
+  });
+});
+
+describe('time of day: the sun, its light and its shadows', () => {
+  const PHOENIX = { lat: 33.4484, lon: -112.074 };
+
+  it('puts the summer sun high and south at Phoenix solar noon', () => {
+    // 2026-06-21 19:30 UTC = 12:30 MST, within a few minutes of solar noon.
+    const sun = sunPosition(Date.UTC(2026, 5, 21, 19, 30), PHOENIX.lat, PHOENIX.lon);
+    expect(sun.elevationDeg).toBeGreaterThan(77);
+    expect(sun.elevationDeg).toBeLessThan(83);
+    expect(sun.azimuthDeg).toBeGreaterThan(160);
+    expect(sun.azimuthDeg).toBeLessThan(200);
+  });
+
+  it('puts the winter sun lower at noon and the sun well under the horizon at midnight', () => {
+    const winter = sunPosition(Date.UTC(2026, 11, 21, 19, 30), PHOENIX.lat, PHOENIX.lon);
+    const summer = sunPosition(Date.UTC(2026, 5, 21, 19, 30), PHOENIX.lat, PHOENIX.lon);
+    expect(winter.elevationDeg).toBeGreaterThan(29);
+    expect(winter.elevationDeg).toBeLessThan(38);
+    expect(winter.elevationDeg).toBeLessThan(summer.elevationDeg - 35);
+    const midnight = sunPosition(Date.UTC(2026, 5, 21, 7, 30), PHOENIX.lat, PHOENIX.lon);
+    expect(midnight.elevationDeg).toBeLessThan(-20);
+  });
+
+  it('rises in the east in the morning and is north at noon south of the equator', () => {
+    // 2026-03-20 13:30 UTC: just around sunrise in Phoenix.
+    const dawn = sunPosition(Date.UTC(2026, 2, 20, 13, 30), PHOENIX.lat, PHOENIX.lon);
+    expect(dawn.azimuthDeg).toBeGreaterThan(80);
+    expect(dawn.azimuthDeg).toBeLessThan(100);
+    expect(dawn.elevationDeg).toBeLessThan(8);
+    expect(dawn.elevationDeg).toBeGreaterThan(-5);
+    // Sydney, 2026-12-21 02:00 UTC = 13:00 AEDT: the southern summer noon.
+    const sydney = sunPosition(Date.UTC(2026, 11, 21, 2, 0), -33.8688, 151.2093);
+    expect(sydney.elevationDeg).toBeGreaterThan(74);
+    expect(sydney.elevationDeg).toBeLessThan(84);
+    const north = Math.min(sydney.azimuthDeg, 360 - sydney.azimuthDeg);
+    expect(north).toBeLessThan(30);
+  });
+
+  it('turns a sun\'s place into the light, sky, veil and shadow switch of each hour', () => {
+    const day = sunScene({ azimuthDeg: 180, elevationDeg: 45 });
+    expect(day.phase).toBe('day');
+    expect(day.shadows).toBe(true);
+    expect(day.veilOpacity).toBe(0);
+    const dayPos = (day.light.position ?? []) as number[];
+    expect(dayPos[1]).toBeCloseTo(180, 6);
+    expect(dayPos[2]).toBeCloseTo(45, 6); // polar = 90 - altitude
+    // A sun due south lights from the south, which is +y in mercator axes.
+    expect(day.lightVector[0]).toBeCloseTo(0, 6);
+    expect(day.lightVector[1]).toBeGreaterThan(0.5);
+    expect(day.lightVector[2]).toBeGreaterThan(0.5);
+    expect(Math.hypot(...day.lightVector)).toBeCloseTo(1, 6);
+
+    const golden = sunScene({ azimuthDeg: 270, elevationDeg: 5 });
+    expect(golden.phase).toBe('golden');
+    expect(golden.shadows).toBe(true);
+    expect(golden.light.color).toBe('#ffb27a');
+    expect(golden.veilOpacity).toBeGreaterThan(0);
+    expect(golden.veilOpacity).toBeLessThan(0.25);
+    expect(golden.ambient).toBeLessThan(day.ambient);
+
+    const twilight = sunScene({ azimuthDeg: 270, elevationDeg: -3 });
+    expect(twilight.phase).toBe('twilight');
+    expect(twilight.shadows).toBe(false);
+    expect(twilight.veilOpacity).toBeGreaterThan(golden.veilOpacity);
+    expect(twilight.veilOpacity).toBeLessThan(NIGHT_VEIL_ALPHA);
+
+    const night = sunScene({ azimuthDeg: 270, elevationDeg: -30 });
+    expect(night.phase).toBe('night');
+    expect(night.shadows).toBe(false);
+    expect(night.veilOpacity).toBe(NIGHT_VEIL_ALPHA);
+    // After dark the light is opposite the sun, like a moon high in the sky.
+    const nightPos = (night.light.position ?? []) as number[];
+    expect(nightPos[1]).toBeCloseTo(90, 6);
+    expect(night.ambient).toBeLessThan(twilight.ambient);
+    expect(night.sky['sky-color']).not.toBe(day.sky['sky-color']);
+
+    // A value that is not a number must not poison the light or the sky.
+    const broken = sunScene({ azimuthDeg: Number.NaN, elevationDeg: Number.NaN });
+    expect(Number.isFinite(broken.lightVector[2])).toBe(true);
+    expect(broken.sun.elevationDeg).toBeGreaterThan(0);
+  });
+
+  it('names a compass bearing in words and places the sun on the rim', () => {
+    expect(compassName(0)).toBe('N');
+    expect(compassName(90)).toBe('E');
+    expect(compassName(180)).toBe('S');
+    expect(compassName(248)).toBe('WSW');
+    expect(compassName(270)).toBe('W');
+    expect(compassName(-90)).toBe('W');
+    expect(compassName(360)).toBe('N');
+    expect(compassName(Number.NaN)).toBe('');
+
+    // A north-up flat projection: north is up, east is right.
+    const centre = { lat: 33.4484, lon: -112.074 };
+    const width = 1000;
+    const height = 600;
+    const project = (lat: number, lon: number) => ({
+      x: width / 2 + (lon - centre.lon) * 1_000_000,
+      y: height / 2 - (lat - centre.lat) * 1_000_000,
+    });
+    const north = rimPoint(project, centre, 500, width, height, 0);
+    expect(north.x).toBeCloseTo(width / 2, 3);
+    expect(north.y).toBeLessThan(height / 2 - 100);
+    const east = rimPoint(project, centre, 500, width, height, 90);
+    expect(east.x).toBeGreaterThan(width / 2 + 100);
+    expect(Math.abs(east.y - height / 2)).toBeLessThan(1);
+    // A projection that cannot tell the direction still answers inside the frame.
+    const blind = rimPoint(() => ({ x: width / 2, y: height / 2 }), centre, 500, width, height, 180);
+    expect(blind.y).toBeGreaterThan(height / 2 + 100);
+    expect(blind.x).toBeCloseTo(width / 2, 3);
+  });
+
+  it('builds the hour-driven veil colour at the strength asked, clamped', () => {
+    expect(nightVeilColor(0.5)).toBe('rgba(6, 12, 20, 0.50)');
+    expect(nightVeilColor(2)).toBe('rgba(6, 12, 20, 1.00)');
+    expect(nightVeilColor(-1)).toBe('rgba(6, 12, 20, 0.00)');
+    expect(nightVeilColor(Number.NaN)).toBe('rgba(6, 12, 20, 0.50)');
+    // The sea switch keeps its own strength, and the old literal still matches.
+    expect(NIGHT_SEA_VEIL_ALPHA).toBe(0.34);
+    expect(NIGHT_VEIL_COLOR).toBe('rgba(6, 12, 20, 0.34)');
   });
 });

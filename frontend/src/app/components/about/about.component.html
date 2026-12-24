@@ -184,6 +184,7 @@
 }
 @if (activeTab() === 'connection') {
   <section class="about-tab-panel" role="tabpanel" aria-label="Connection &amp; Storage">
+  <app-about-backup />
   @if (bridge.isNative) {
   <section class="about-card" aria-labelledby="server-url-title">
     <h2 id="server-url-title">Server URL (desktop app)</h2>

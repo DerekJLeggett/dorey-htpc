@@ -62,7 +62,7 @@
         @for (track of filteredTracks(); track track?.id) {
           <article class="rr-track-card" [class.is-active]="activeTrackId() === track?.id">
             <label class="rr-track-check">
-              <input type="checkbox" [checked]="isTrackSelected(track?.id)" (change)="toggleTrackSelection(track?.id)">
+              <input type="checkbox" [checked]="isTrackSelected($safeNavigationMigration(track?.id))" (change)="toggleTrackSelection($safeNavigationMigration(track?.id))">
             </label>
             <div class="rr-track-main">
               <button class="rr-track-title" type="button" (click)="playTrack(track)">

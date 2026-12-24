@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 /**
  * The diagnostics page, against the LIVE app.
@@ -21,6 +22,26 @@ test.describe('Diagnostics page', () => {
 
     await page.getByRole('button', { name: 'Copy report' }).click();
     await expect(page.locator('.diag-note[role="status"]')).toContainText(/copied|select and copy/i);
+
+    const save = page.getByRole('button', { name: 'Save report to file' });
+    await expect(save).toBeEnabled();
+    const downloadPromise = page.waitForEvent('download');
+    await save.click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^thedorey-diagnostics-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}\.txt$/);
+    const saved = await download.path();
+    expect(saved).toBeTruthy();
+    expect(readFileSync(saved as string, 'utf8')).toContain('TheDorey diagnostics');
+    await expect(page.locator('.diag-note[role="status"]')).toContainText(/Report saved as/);
+
+    const auto = page.getByRole('checkbox', { name: 'Auto-refresh' });
+    await expect(auto).not.toBeChecked();
+    await auto.check();
+    await expect(auto).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    await auto.uncheck();
+    await expect(auto).not.toBeChecked();
+
     await expect(page.getByRole('link', { name: 'Back to About' })).toBeVisible();
   });
 });

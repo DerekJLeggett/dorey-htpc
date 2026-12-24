@@ -70,3 +70,99 @@ function topLevelGenre(raw: string): string | null {
   }
   return null;
 }
+
+/** Chip colour for one of the recognized top-level TV categories. */
+export const TV_CATEGORY_COLORS: Record<string, string> = {
+  'News': '#e53935',
+  'Sports': '#43a047',
+  'Movies': '#1e88e5',
+  'Kids': '#fbc02d',
+  'Music': '#8e24aa',
+  'Documentary': '#00897b',
+  'Lifestyle': '#fb8c00',
+  'Education': '#3949ab',
+  'Shopping': '#c62828',
+  'Weather': '#00acc1',
+  'Religious': '#6d4c41',
+  'Travel': '#7cb342',
+  'Comedy': '#f06292',
+  'Drama': '#5e35b1',
+  'Classic': '#757575',
+};
+
+const FALLBACK_CATEGORY_COLOR = '#e3eaf7';
+
+/** Colour of a guide or category chip; unknown genres get a neutral tint. */
+export function tvCategoryColor(input: TvCategoryInput): string {
+  const bucket = tvAiringCategory(input);
+  if (bucket && TV_CATEGORY_COLORS[bucket]) {
+    return TV_CATEGORY_COLORS[bucket];
+  }
+  const genre = genreNameOf(input);
+  if (!genre) {
+    return FALLBACK_CATEGORY_COLOR;
+  }
+  const direct = TV_CATEGORY_COLORS[genre] ?? TV_CATEGORY_COLORS[genre.toLowerCase()] ?? null;
+  if (direct) {
+    return direct;
+  }
+  const normalized = genre.toLowerCase();
+  const match = Object.keys(TV_CATEGORY_COLORS).find((key) => key.toLowerCase() === normalized);
+  return match ? TV_CATEGORY_COLORS[match] : FALLBACK_CATEGORY_COLOR;
+}
+
+/** Readable text colour on a {@link tvCategoryColor} chip. */
+export function tvCategoryTextColor(input: TvCategoryInput): string {
+  const hex = tvCategoryColor(input).replace('#', '');
+  if (hex.length !== 6) {
+    return '#111827';
+  }
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.6 ? '#111827' : '#ffffff';
+}
+
+function genreNameOf(input: TvCategoryInput): string | null {
+  if (!input) {
+    return null;
+  }
+  const values: unknown[] = [];
+  if (typeof input === 'string') {
+    values.push(input);
+  } else if (Array.isArray(input)) {
+    values.push(...input);
+  } else {
+    const record = input as Record<string, unknown>;
+    values.push(record['category'], record['genre'], record['genres']);
+    const metadata = record['metadata'] as Record<string, unknown> | undefined;
+    if (metadata) {
+      values.push(metadata['categories']);
+    }
+  }
+  for (const value of values) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const text = normalizeGenreText(item);
+        if (text) {
+          return text;
+        }
+      }
+    } else {
+      const text = normalizeGenreText(value);
+      if (text) {
+        return text;
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeGenreText(value: unknown): string | null {
+  if (value == null) {
+    return null;
+  }
+  const text = String(value).trim();
+  return text ? text.replace(/\s+/g, ' ') : null;
+}

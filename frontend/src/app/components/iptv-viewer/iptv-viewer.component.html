@@ -284,8 +284,8 @@
     <div style="margin-bottom:1em;">
       <div style="font-size:1.2em;font-weight:600;color:#fff;">{{ selectedShow()?.title }}</div>
       <div style="color:#bbb;">
-        <span>Start: {{ toLocalDate(selectedShow()?.start_time) | date:'short' }}</span><br>
-        <span>End: {{ toLocalDate(selectedShow()?.end_time) | date:'short' }}</span>
+        <span>Start: {{ toLocalDate($safeNavigationMigration(selectedShow()?.start_time)) | date:'short' }}</span><br>
+        <span>End: {{ toLocalDate($safeNavigationMigration(selectedShow()?.end_time)) | date:'short' }}</span>
       </div>
       <div style="color:#bbb;">Channel: {{ selectedShowChannel()?.channelName ?? 'Unknown' }}</div>
     </div>
@@ -376,7 +376,7 @@
             <tr>
               <td style="padding:0.25em 0.5em;">
                 @if (castHeadshot(member)) {
-                <img [src]="castHeadshot(member)" [alt]="member?.name"
+                <img [src]="castHeadshot(member)" [alt]="$safeNavigationMigration(member?.name)"
                   style="width:32px;height:44px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:0.5em;border:1px solid #444;background:#111;" />
                 }
                 @if (celebrityFor(member); as celeb) {
@@ -1154,7 +1154,7 @@
                   style="vertical-align:middle;" />
                 } @else {
                 <span class="epg-channel-badge" [title]="timeline.channelName" aria-hidden="true">
-                  {{ getChannelBadge(timeline?.channelName) }}
+                  {{ getChannelBadge($safeNavigationMigration(timeline?.channelName)) }}
                 </span>
                 }
                 @if (channelMode() === 'lineup') {
@@ -1373,7 +1373,7 @@
               [title]="channel.channelName"
               (error)="handleCatalogLogoError($event, channel)" loading="lazy" />
             } @else {
-            <span class="mobile-station-badge" aria-hidden="true">{{ getChannelBadge(channel?.channelName) }}</span>
+            <span class="mobile-station-badge" aria-hidden="true">{{ getChannelBadge($safeNavigationMigration(channel?.channelName)) }}</span>
             }
             <span class="mobile-station-name">{{ channel.channelName }}</span>
             @if (channelMode() === 'lineup') {

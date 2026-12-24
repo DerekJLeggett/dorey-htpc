@@ -1,0 +1,50 @@
+<!-- One file holds what a person built on this box. Media files and API keys
+     stay out, so the file is small and safe to copy to another box. -->
+<section class="about-card" aria-labelledby="backup-title" data-backup-card>
+  <h2 id="backup-title">Backup &amp; Restore</h2>
+  <p class="section-help">
+    Save this box's profiles, favorites, subscriptions, tuner mappings,
+    scheduled recordings, series rules, recording list and settings in one
+    file. API keys and media files are not included. Restore the file on this
+    box or on a new one.
+  </p>
+  <div class="backup-actions">
+    <button class="btn btn-primary" type="button" (click)="downloadBackup()"
+      [disabled]="backupBusy() || !bridge.isNative">
+      {{ backupBusy() ? 'Working…' : 'Download backup' }}
+    </button>
+    <label class="btn btn-secondary backup-pick">
+      Restore from file…
+      <input type="file" accept=".json,application/json" class="backup-file"
+        aria-label="Choose a backup file to restore"
+        (change)="pickBackup($event)" [disabled]="backupBusy() || !bridge.isNative" />
+    </label>
+  </div>
+  @if (!bridge.isNative) {
+  <p class="section-help">Backup needs the desktop app or the box's web address.</p>
+  }
+  @if (pendingBackup(); as pending) {
+  <div class="backup-confirm" role="group" aria-label="Confirm restore">
+    <p class="section-help">
+      <strong>{{ pending.name }}</strong> holds {{ backupLine(pending.counts) }}.
+      Restoring replaces the data on this box with what the file holds. A copy
+      of the current data is saved in the backups folder first.
+    </p>
+    <div class="backup-actions">
+      <button class="btn btn-primary" type="button" (click)="restoreBackup()"
+        [disabled]="backupBusy()">Restore this file</button>
+      <button class="btn btn-secondary" type="button" (click)="cancelBackupRestore()"
+        [disabled]="backupBusy()">Cancel</button>
+    </div>
+  </div>
+  }
+  @if (backupNotice(); as notice) {
+  <p class="section-help" data-backup-notice>
+    {{ notice }}
+    <button class="btn btn-secondary" type="button" (click)="reloadAfterRestore()">Reload page</button>
+  </p>
+  }
+  @if (backupError(); as err) {
+  <p class="section-help storage-error" data-backup-error>{{ err }}</p>
+  }
+</section>

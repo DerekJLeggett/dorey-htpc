@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, computed, signal, effect, HostListener, AfterViewInit, OnDestroy } from '@angular/core';
+import { Component, inject, computed, signal, effect, HostListener, AfterViewInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Router, RouterOutlet, RouterLink, RouterLinkActive, NavigationEnd } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
@@ -82,6 +82,7 @@ type RemoteKey =
   ],
   templateUrl: './app.html',
   styleUrl: './app.css',
+  changeDetection: ChangeDetectionStrategy.Eager,
   host: {
     '[class.tv-mode]': 'tvKioskMode()',
   },

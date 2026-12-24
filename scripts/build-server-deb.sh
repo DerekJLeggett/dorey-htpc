@@ -92,7 +92,7 @@ STAGE_DIR="frontend/public/downloads"
 STAGE_DEB="${STAGE_DIR}/thedorey-server-${SUFFIX}.deb"
 CONTAINER_USER="$(id -u):$(id -g)"
 
-# Same version stamp as every other build path (idempotent): 0.2.<git count>.
+# Same version stamp as every other build path (idempotent): tag/VERSION base + commits.
 ./scripts/sync-app-version.sh
 VERSION="$(node -p "require('./frontend/src-tauri/tauri.conf.json').version")"
 CARGO_VERSION="$(grep -m1 '^version' frontend/src-tauri/Cargo.toml | sed 's/version = "\(.*\)"/\1/')"
@@ -258,7 +258,7 @@ fi
 [ -f "${STAGE_DEB}" ] || { echo "no deb staged at ${STAGE_DEB}" >&2; exit 1; }
 
 echo
-echo "Built:   ${STAGE_DEB} (from $(git rev-list --count HEAD) commits)"
+echo "Built:   ${STAGE_DEB} (version ${VERSION})"
 dpkg-deb -f "${STAGE_DEB}" Package Version Architecture Depends Recommends 2>/dev/null || true
 echo
 echo "Install: sudo apt install ./$(basename "${STAGE_DEB}")"

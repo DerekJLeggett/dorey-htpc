@@ -1,0 +1,42 @@
+# Weekly dependency checks. Each ecosystem gets one pull request per update;
+# Dependabot security alerts stay on for the repo as well.
+#
+# npm   — the Angular page and its build tooling (`frontend/package-lock.json`)
+# cargo — the Tauri / headless-backend crate (`frontend/src-tauri/Cargo.lock`)
+# maven — the REST Assured API tests (`api-tests/pom.xml`)
+# actions — the workflow files in `.github/workflows`
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      angular:
+        patterns:
+          - "@angular/*"
+      dev-minor:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "cargo"
+    directory: "/frontend/src-tauri"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "maven"
+    directory: "/api-tests"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

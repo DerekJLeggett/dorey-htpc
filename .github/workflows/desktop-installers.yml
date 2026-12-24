@@ -107,7 +107,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The version is 0.2.<git commit count>; a shallow clone counts 1.
+          # The version is based on a release tag or the VERSION file, plus
+          # commits since that base; fetch-depth 0 keeps tags and history.
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
@@ -115,7 +116,7 @@ jobs:
           node-version: 22
 
       # Keep the version embedded in every installer aligned with the tag
-      # checked by the release job (0.2.<commit count>).
+      # checked by the release job.
       - name: Stamp app version for this commit
         shell: bash
         run: ./scripts/sync-app-version.sh
@@ -229,12 +230,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The tag guard compares against 0.2.<git commit count>.
+          # The tag guard compares against the computed app version.
           fetch-depth: 0
 
-      # Versions are never hand-edited: the deb/Windows builds run this same
-      # script, so the tag has to agree with what those legs stamp into the
-      # binaries (0.2.<git rev-list --count HEAD>).
+      # The deb/Windows builds run this same script, so the tag has to agree
+      # with what those legs stamp into the binaries.
       - name: Compute the app version for this checkout
         shell: bash
         run: ./scripts/sync-app-version.sh

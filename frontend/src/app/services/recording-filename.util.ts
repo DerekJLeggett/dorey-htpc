@@ -63,6 +63,64 @@ export interface ParsedRecordingName {
   descriptive: boolean;
 }
 
+/** A compact UTC timestamp used by older capture names (`20260205T020000Z`). */
+export const LEGACY_RECORDING_STAMP = /^\d{8}T\d{6}Z$/;
+
+export interface LegacyRecordingName {
+  /** First segment of the file name (the old pipeline put the channel first). */
+  channel: string;
+  /** Segments between the channel and the timestamp, joined with spaces. */
+  show: string;
+  /** The compact UTC timestamp from the end of the stem. */
+  timestamp: string;
+}
+
+/**
+ * Parse an older capture name: `{channel}_{show}_{timestamp}.mp4`.
+ *
+ * The old IPTV pipeline also wrote `{channel}_{timestamp}.mp4`, so a name with
+ * only two parts is valid and has an empty show. The extension is `mp4`, `ts`
+ * or `webm`; anything else, or a missing timestamp, does not parse.
+ */
+export function parseLegacyRecordingFilename(
+  fileName: string | null | undefined,
+): LegacyRecordingName | null {
+  if (!fileName) {
+    return null;
+  }
+  const stem = String(fileName).replace(/\.(mp4|ts|webm)$/i, '');
+  const parts = stem.split('_');
+  if (parts.length < 2) {
+    return null;
+  }
+  const timestamp = parts[parts.length - 1];
+  if (!LEGACY_RECORDING_STAMP.test(timestamp)) {
+    return null;
+  }
+  return {
+    channel: parts[0],
+    show: parts.slice(1, -1).join(' '),
+    timestamp,
+  };
+}
+
+/** Turn a compact UTC stamp into a Date, or null when it is not a real date. */
+export function recordingStampDate(timestamp: string): Date | null {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(timestamp);
+  if (!match) {
+    return null;
+  }
+  const [, year, month, day, hour, minute, second] = match;
+  const date = new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Format a compact UTC stamp the way the library rows show it. */
+export function recordingTimestampLabel(timestamp: string): string {
+  const date = recordingStampDate(timestamp);
+  return date ? date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+}
+
 /**
  * Parse a recording file name back into its metadata. Handles the new
  * descriptive format, legacy `iptv-<epochMs>.mp4`, and anything else

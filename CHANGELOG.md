@@ -1,7 +1,8 @@
 # Changelog
 
 All notable changes to TheDorey are recorded here by release. The version is the
-app version shown on **About** (`0.2.<commit count>`). Older releases that
+app version shown on **About** (a release tag or the `VERSION` file, plus
+commits since that base). Older releases that
 predate this file are in the git history and on GitHub Releases.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
@@ -10,6 +11,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Diagnostics page: a "Save report to file" button downloads the report as a
+  `.txt` file, an auto-refresh switch repeats the checks every 30 seconds, and
+  each red (Check) row now shows a short hint on what to do next. The hint is
+  also included in the copied and saved report.
+- Weekly full live run (`scripts/full-live-nightly.sh`, `full-live-nightly.service`
+  and `.timer`): one scheduled Playwright run on the box covers the live app
+  suite through `127.0.0.1` with one worker, no video and
+  `THEDOREY_PURSUIT_BENCH=1`, plus the My-Lineup playback and pause-hold specs
+  through the remote config's lineup project. Tests that still skip are listed
+  with their reasons in `live-full-out/skipped.md`, with new skips marked
+  against the previous run.
+- Backup & Restore on About → Connection & Storage: one press downloads one
+  JSON file with the box's profiles, favourites, subscriptions, tuner mappings,
+  schedule, series rules, recording list and settings (no API keys and no
+  media). Restoring a picked file asks for a second press, keeps a copy of the
+  current data in the `backups` folder, and replaces the data in one
+  transaction, so a bad file changes nothing.
 - README section on deployment shapes: headless service, Wayland kiosk with
   native or browser client, Tauri shell app, LAN browser access and optional
   VNC desktops.
@@ -38,6 +56,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Split pure helpers out of the four largest files: camera and look math
+  (`city-drive-camera.util.ts`), radar/tile/bounds geometry
+  (`drive-geometry.util.ts`), show cast and metadata formatting
+  (`show-details.util.ts`), and caption text parsing (`media_captions.rs`).
+  Behaviour is unchanged.
+- Frontend toolchain updated to Angular 22.3 and TypeScript 6.0 (the Angular
+  migrations updated `provideHttpClient` with `withXhr()` and marked eager
+  change detection explicitly). The unused `vosk-browser` package is removed,
+  so `npm audit` reports 0 vulnerabilities.
+- `Cargo.lock` refreshed within the existing version ranges; weekly Dependabot
+  checks now cover npm (`frontend`), Cargo (`frontend/src-tauri`), Maven
+  (`api-tests`) and GitHub Actions. CI runs `npm audit --audit-level=high`,
+  and a new `rust-tests` job runs `cargo test --lib --locked` on Ubuntu with
+  the Tauri Linux headers.
+- `tiny_http` is vendored under `frontend/src-tauri/vendor/tiny_http` with its
+  HTTPS backend patched from rustls 0.20 + ring 0.16 to rustls 0.23, which the
+  app already builds for reqwest. This closes GitHub's remaining `ring` and
+  `rustls` alerts; the `lan-tls` feature still builds and works the same way.
 - Initial bundle: removed the unused Leaflet JavaScript and CSS and the
   Bootstrap JavaScript bundle from the page (the built main chunk is 180 KB).
 - YouTube history rows are normalised, so the shell's flat rows and the nested
@@ -52,6 +88,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Release versioning now starts from a release tag (`vX.Y.Z`) or the explicit
+  `VERSION` file, plus the commits since that base, instead of only the git
+  commit count. A shortened or shallow history can no longer put the version
+  below the installed one (the last deploy warned that 35 commits did not
+  pass `0.2.1063`). `VERSION` is set to `0.2.1064`; CI, the deb builds and
+  the Docker image stamp from the same `scripts/app-version.sh`, and
+  `deploy-headless.sh` passes that version to the build. A deploy now refuses
+  a version already in the box ledger or not newer than the installed
+  package, and names the fix.
 - README promo video now uses a GitHub-hosted attachment, so GitHub shows an
   inline video player.
 - Header tab colours now switch without a fade, so the accessibility gate no

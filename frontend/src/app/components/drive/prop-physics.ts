@@ -7,13 +7,12 @@
  * off the pavement scores nothing, affects nobody else's game and is watched by
  * one screen, so it is exactly the thing a page may simulate for itself.
  *
- * cannon-es rather than ammo.js (the engine the first request named), for three
- * measured reasons: it is **773 KB against ammojs-typed's 3.47 MB** (`npm view`),
- * it is plain ESM with no WASM heap to fetch and instantiate before the first
- * frame, and `ammo.js`'s last npm release is 0.0.10 with an unmaintained typed
- * wrapper. The physics this page needs is a handful of boxes, one plane and
- * gravity; if the day comes that a car must ROLL, the room still owns the race
- * and this module grows a body for the car.
+ * Rapier (`@dimforge/rapier3d-compat`) drives the world. The compat build
+ * embeds its WebAssembly module, so the app does not need a separate WASM fetch
+ * or special bundler rules, and it is loaded lazily when the drive page first
+ * needs physics. The physics this page needs is a handful of boxes, one ground
+ * body and gravity; if the day comes that a car must ROLL, the room still owns
+ * the race and this module grows a body for the car.
  *
  * The world runs in metres on a local tangent plane (x east, y up, z north) and
  * the answer comes back as lat/lon at the prop's own origin, so the map layer
@@ -21,9 +20,12 @@
  * no WebGL and this needs none: the bodies, the throw and the settle are data a
  * unit test can check, while the component owns the source that draws them.
  */
-import * as CANNON from 'cannon-es';
+import type { RigidBody, World } from '@dimforge/rapier3d-compat';
 
 import type { StreetFurniture, StreetFurnitureKind } from '../../services/city-drive.util';
+
+/** The dynamic module shape returned by the lazy import. */
+type RapierModule = typeof import('@dimforge/rapier3d-compat');
 
 /** Metres in a degree of latitude, which is close to constant everywhere. */
 const METRES_PER_DEGREE_LAT = 111_320;
@@ -67,7 +69,7 @@ export interface PropFlight {
 interface Flight {
   id: string;
   kind: StreetFurnitureKind;
-  body: CANNON.Body;
+  body: RigidBody;
   originLat: number;
   originLon: number;
   /** Seconds since the throw, so a body cannot "settle" on its first frame. */
@@ -80,7 +82,7 @@ const FIXED_STEP = 1 / 60;
 const MAX_STEP_SEC = 0.1;
 /** A body must have been in the air this long before it may be called settled. */
 const MIN_FLIGHT_SEC = 0.45;
-/** Below these the body is resting; the engine's own sleep does the rest. */
+/** Below these the body is resting; after that the sleep timer may put it to sleep. */
 const REST_SPEED = 0.18;
 const REST_SPIN = 0.35;
 
@@ -132,31 +134,45 @@ export function tiltDegrees(quaternion: {
 }
 
 export class PropPhysics {
-  private readonly world: CANNON.World;
-  private readonly ground: CANNON.Body;
-  private readonly material: CANNON.Material;
+  private rapier: RapierModule | null = null;
+  private world: World | null = null;
   private readonly flights = new Map<string, Flight>();
+  private readonly pending: KnockInput[] = [];
+  private readonly initPromise: Promise<void>;
   private accumulator = 0;
+  private disposed = false;
 
   constructor() {
-    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
-    this.world.allowSleep = true;
-    this.material = new CANNON.Material('street-prop');
-    const groundMaterial = new CANNON.Material('street');
-    this.world.addContactMaterial(
-      new CANNON.ContactMaterial(this.material, groundMaterial, {
-        friction: 0.55,
-        restitution: 0.18,
-      }),
+    this.initPromise = this.createWorld();
+  }
+
+  /** Resolves once Rapier is loaded and the world exists. */
+  ready(): Promise<void> {
+    return this.initPromise;
+  }
+
+  private async createWorld(): Promise<void> {
+    const rapier = await import('@dimforge/rapier3d-compat');
+    await rapier.init();
+    if (this.disposed) {
+      return;
+    }
+    const world = new rapier.World({ x: 0, y: -9.82, z: 0 });
+    world.timestep = FIXED_STEP;
+    const ground = world.createRigidBody(rapier.RigidBodyDesc.fixed());
+    world.createCollider(
+      rapier.ColliderDesc.cuboid(1000, 0.5, 1000)
+        .setTranslation(0, -0.5, 0)
+        .setFriction(0.55)
+        .setRestitution(0.18),
+      ground,
     );
-    this.ground = new CANNON.Body({
-      mass: 0,
-      material: groundMaterial,
-      shape: new CANNON.Plane(),
-    });
-    // A plane faces +z by default, so it is turned to face +y: up.
-    this.ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
-    this.world.addBody(this.ground);
+    this.rapier = rapier;
+    this.world = world;
+    const queued = this.pending.splice(0);
+    for (const input of queued) {
+      this.spawnBody(input);
+    }
   }
 
   /**
@@ -166,40 +182,58 @@ export class PropPhysics {
    * already reported, and a second body for one id would be two sprites.
    */
   knock(input: KnockInput): void {
-    const { prop, mph, bearingDeg } = input;
-    if (this.flights.has(prop.id)) {
+    const speed = Math.max(0, Number.isFinite(input.mph) ? input.mph : 0) * 0.44704;
+    if (!(speed > 0) || this.flights.has(input.prop.id)) {
+      return;
+    }
+    if (this.pending.some((queued) => queued.prop.id === input.prop.id)) {
+      return;
+    }
+    if (!this.world) {
+      if (!this.disposed) {
+        this.pending.push(input);
+      }
+      return;
+    }
+    this.spawnBody(input);
+  }
+
+  private spawnBody(input: KnockInput): void {
+    if (!this.rapier || !this.world || this.flights.has(input.prop.id)) {
+      return;
+    }
+    const { prop, bearingDeg } = input;
+    const speed = Math.max(0, Number.isFinite(input.mph) ? input.mph : 0) * 0.44704;
+    if (!(speed > 0)) {
       return;
     }
     const shape = PROP_BODY[prop.kind] ?? PROP_BODY.waste_basket;
-    const body = new CANNON.Body({
-      mass: shape.mass,
-      material: this.material,
-      shape: new CANNON.Box(new CANNON.Vec3(shape.half[0], shape.half[1], shape.half[2])),
-      // The body's centre is its own middle, and the sprite stands on the
-      // ground at the prop's base.
-      position: new CANNON.Vec3(0, shape.half[1], 0),
-    });
-    body.allowSleep = true;
-    body.sleepSpeedLimit = REST_SPEED;
-    body.sleepTimeLimit = 0.4;
-    const speed = Math.max(0, Number.isFinite(mph) ? mph : 0) * 0.44704;
-    if (!(speed > 0)) {
-      // A car that is not moving cannot throw a prop: a body with no momentum
-      // but the throw's own lift would hop off the kerb on its own.
-      return;
-    }
     const heading = ((Number.isFinite(bearingDeg) ? bearingDeg : 0) * Math.PI) / 180;
     const east = Math.sin(heading);
     const north = Math.cos(heading);
     const throwSpeed = speed * 0.55;
     const up = Math.max(0.8, Math.min(6, speed * 0.22));
-    body.velocity.set(east * throwSpeed, up, north * throwSpeed);
     // It tips over AWAY from the bonnet: the axis is horizontal and square to
     // the way the car was going, and the spin is capped so a lamp does not
     // become a propeller at 120 mph.
     const spin = Math.min(7, 1.4 + speed * 0.35);
-    body.angularVelocity.set(north * spin, 0, -east * spin);
-    this.world.addBody(body);
+
+    const body = this.world.createRigidBody(
+      this.rapier.RigidBodyDesc.dynamic()
+        .setTranslation(0, shape.half[1], 0)
+        .setLinvel(east * throwSpeed, up, north * throwSpeed)
+        .setAngvel({ x: north * spin, y: 0, z: -east * spin })
+        .setLinearDamping(0.08)
+        .setAngularDamping(0.18)
+        .setCanSleep(true),
+    );
+    this.world.createCollider(
+      this.rapier.ColliderDesc.cuboid(shape.half[0], shape.half[1], shape.half[2])
+        .setMass(shape.mass)
+        .setFriction(0.55)
+        .setRestitution(0.18),
+      body,
+    );
     this.flights.set(prop.id, {
       id: prop.id,
       kind: prop.kind,
@@ -212,7 +246,7 @@ export class PropPhysics {
 
   /** Whether anything is still moving, so a caller can skip the work. */
   anyFlying(): boolean {
-    return this.flights.size > 0;
+    return this.flights.size > 0 || this.pending.length > 0;
   }
 
   /**
@@ -224,13 +258,13 @@ export class PropPhysics {
    */
   step(dtSec: number): PropFlight[] {
     const dt = Number.isFinite(dtSec) ? Math.min(MAX_STEP_SEC, Math.max(0, dtSec)) : 0;
-    if (!this.flights.size || dt <= 0) {
+    if (!this.world || !this.rapier || !this.flights.size || dt <= 0) {
       return [];
     }
     this.accumulator += dt;
     let steps = 0;
     while (this.accumulator >= FIXED_STEP && steps < 4) {
-      this.world.step(FIXED_STEP);
+      this.world.step();
       this.accumulator -= FIXED_STEP;
       steps += 1;
     }
@@ -241,27 +275,32 @@ export class PropPhysics {
     for (const flight of [...this.flights.values()]) {
       flight.ageSec += steps * FIXED_STEP;
       const { body } = flight;
+      const lin = body.linvel();
+      const ang = body.angvel();
+      const linSq = lin.x * lin.x + lin.y * lin.y + lin.z * lin.z;
+      const angSq = ang.x * ang.x + ang.y * ang.y + ang.z * ang.z;
       const resting =
         flight.ageSec >= MIN_FLIGHT_SEC &&
-        (body.sleepState === CANNON.Body.SLEEPING ||
-          (body.velocity.lengthSquared() < REST_SPEED * REST_SPEED &&
-            body.angularVelocity.lengthSquared() < REST_SPIN * REST_SPIN));
+        (body.isSleeping() ||
+          (linSq < REST_SPEED * REST_SPEED && angSq < REST_SPIN * REST_SPIN));
+      const pos = body.translation();
+      const quat = body.rotation();
       const point = localToLatLon(
         flight.originLat,
         flight.originLon,
-        body.position.x,
-        body.position.z,
+        pos.x,
+        pos.z,
       );
       out.push({
         id: flight.id,
         kind: flight.kind,
         lat: point.lat,
         lon: point.lon,
-        tiltDeg: tiltDegrees(body.quaternion),
+        tiltDeg: tiltDegrees(quat),
         settled: resting,
       });
       if (resting) {
-        this.world.removeBody(body);
+        this.world.removeRigidBody(body);
         this.flights.delete(flight.id);
       }
     }
@@ -270,14 +309,18 @@ export class PropPhysics {
 
   /** A new street: every body goes, and the ground stays for the next one. */
   reset(): void {
-    for (const flight of this.flights.values()) {
-      this.world.removeBody(flight.body);
+    this.pending.length = 0;
+    if (this.world) {
+      for (const flight of this.flights.values()) {
+        this.world.removeRigidBody(flight.body);
+      }
     }
     this.flights.clear();
     this.accumulator = 0;
   }
 
   dispose(): void {
+    this.disposed = true;
     this.reset();
   }
 }

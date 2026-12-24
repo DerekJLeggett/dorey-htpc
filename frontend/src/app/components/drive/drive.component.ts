@@ -15,6 +15,15 @@ import {
 import * as maplibregl from 'maplibre-gl';
 import { streetTextures } from './drive-textures';
 import { DriveMeshOptimizer } from './drive-meshopt';
+import {
+  IDENTITY_MAT4,
+  InstanceBatch,
+  ZERO_SHADE,
+  cameraRelativeModel,
+  instancingApi,
+  type InstancingApi,
+  type Shade4,
+} from './drive-instancing';
 import { type buildingLighting, buildingLightingSteps, shadowBuilder, SHADOW_RADIUS_M } from './building-shadows';
 import type { FeatureCollection, LineString, MultiLineString, Point, Polygon } from 'geojson';
 
@@ -104,7 +113,7 @@ import {
   stepVehicle,
   steerToward,
 } from '../../services/drive.util';
-import type { DrivePad, DrivePlace, HillAirState, SlipHold } from '../../services/drive.util';
+import type { DrivePad, DrivePlace, HillAirState, SlipHold, VehicleStep } from '../../services/drive.util';
 import { EngineSound } from '../../services/engine-sound';
 import {
   CITY,
@@ -282,6 +291,13 @@ import {
   weatherUrl,
 } from '../../services/city-drive.util';
 import {
+  radarBearing,
+  radarMetres,
+  skylineBounds,
+  terrainTileBox,
+  wallExtent,
+} from './drive-geometry.util';
+import {
   PUSH_OUT_MAX_M,
   PUSH_OUT_STEP_M,
   backOutOfFootprint,
@@ -413,6 +429,7 @@ import {
   rememberMapRadiusMiles,
 } from '../../services/map-radius';
 import { PropPhysics } from './prop-physics';
+import { RaycastVehicle } from './vehicle-physics';
 import {
   VEHICLE_FRAGMENT_SHADER,
   VEHICLE_LENGTH_M,
@@ -469,1081 +486,151 @@ import {
   timeAttackStart,
 } from './time-attack';
 
-/**
- * Walking a rebind: which device and action the next press belongs to.
- *
- * A keyboard press and a pad button arrive on different clocks, so the pending
- * rebind is kept here rather than on the settings dialog: the page's own key
- * handler and gamepad poll are what see the press.
- */
-interface RemapTarget {
-  device: 'keys' | 'pad';
-  action: ControlAction | PadAction;
-}
-
-/** The turret's radar reach, in metres: `multiplayer::AUTO_RANGE_M`. */
-const TURRET_RADAR_M = 140;
-/** How far a ball reaches, in metres: `multiplayer::SHOT_RANGE_M`. */
-const TURRET_REACH_M = 38;
-/** The forward cone aim assist leads a target in, in degrees: `multiplayer::AIM_CONE_DEG`. */
-const AIM_CONE_DEG = 9;
-
-/** Flat metres between two points, in the room's own local frame. */
-function radarMetres(aLat: number, aLon: number, bLat: number, bLon: number): number {
-  const north = (bLat - aLat) * 111_320;
-  const east = (bLon - aLon) * 111_320 * Math.cos((aLat * Math.PI) / 180);
-  return Math.hypot(north, east);
-}
-
-/** The bearing from one point to another, degrees clockwise from north. */
-function radarBearing(aLat: number, aLon: number, bLat: number, bLon: number): number {
-  const north = (bLat - aLat) * 111_320;
-  const east = (bLon - aLon) * 111_320 * Math.cos((aLat * Math.PI) / 180);
-  return ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360;
-}
-
-const CITY_ROUTE_SOURCE = 'city-route';
-const CITY_ROUTE_LAYER = 'city-route-line';
-/** The race's gates, drawn over the street while a race is live. */
-const RACE_GATE_SOURCE = 'race-gates';
-const RACE_GATE_LAYER = 'race-gates-dots';
-const RACE_GATE_LABEL_LAYER = 'race-gates-labels';
-/** The map's edge: a dashed ring, so the rule is visible before it bites. */
-const MAP_BOUNDARY_SOURCE = 'map-boundary';
-const MAP_BOUNDARY_LAYER = 'map-boundary-line';
-/** The size an undo would go back to, shown while the window is open. */
-const MAP_UNDO_SOURCE = 'map-undo';
-const MAP_UNDO_LAYER = 'map-undo-line';
-/** The wash under the route line: a wet or snowy road, drawn not described. */
-const CITY_SURFACE_LAYER = 'city-road-surface';
-const MULTIPLAYER_SOURCE = 'multiplayer-players';
-const MULTIPLAYER_LAYER = 'multiplayer-player-dots';
-const MULTIPLAYER_LABEL_LAYER = 'multiplayer-player-names';
-/** The fliers' own dots: a plane is not a car and has no road to sit on. */
-const MULTIPLAYER_AIR_LAYER = 'multiplayer-aircraft-dots';
-/** The traffic's own dots, for a renderer that cannot draw the cars' models. */
-const TRAFFIC_SOURCE = 'drive-traffic-dots';
-const TRAFFIC_LAYER = 'drive-traffic-dots-layer';
-
-const STREET_SIGN_LAYER = 'drive-street-signs';
-const STREET_PROP_LAYER = 'drive-street-props';
-/** The tagged street trees' canopies, standing up instead of sprited flat. */
-const STREET_TREE_LAYER = 'drive-street-trees-3d';
-/** The free-for-all arena's page-generated props (see `arenaSceneryCollection`). */
-const ARENA_SOURCE = 'drive-arena-props';
-const ARENA_LAYER = 'drive-arena-props-3d';
-/** Paint a ball left on the road — the page's own scenery, not a room promise. */
-const PAINT_DECAL_SOURCE = 'drive-paint-decals';
-const PAINT_DECAL_LAYER = 'drive-paint-decals-layer';
-/** How long a splash stays: long enough to read as a street people paint on. */
-const PAINT_DECAL_MS = 90_000;
-/**
- * Paint on the road's own traffic cars — the page's scenery, not a room row.
- *
- * A ball breaks on one below this height and the page marks the car itself,
- * for the room's own splat lifetime (the traffic would look painted for a
- * moment and then clean). Nothing is scored: the fleet is private scenery.
- */
-const TRAFFIC_PAINT_ALT_M = 2.6;
-const TRAFFIC_SPLAT_MS = 2_500;
-/** A cap, because a long room would otherwise grow a carpet of dots. */
-const PAINT_DECAL_MAX = 120;
-/**
- * How many past positions one ball keeps, for the tail that follows it.
- *
- * Ten is a tail long enough to read as a tracer at twenty snapshots a second
- * (0.5 s of flight), which is what makes a 0.35 s shot followable by eye.
- */
-const SHOT_PATH_POINTS = 10;
-/**
- * Least ground a ball must cover before its trail takes another point.
- *
- * A slow ball used to put ten ghosts within a pixel of each other, and their
- * halos stacked into one big bright circle. Only a move that would actually
- * show up on screen is worth a ghost; the ball itself is always drawn.
- */
-const SHOT_PATH_MIN_METRES = 0.5;
-/**
- * How long one ground-height sample is reused, in milliseconds.
- *
- * `queryTerrainElevation` samples the terrain tiles on the CPU and this page
- * draws fifteen models a frame, so the height is asked once per ~10 m of street
- * and reused: the ground under a car does not move, and re-sampling per model
- * per frame would be work for a number that changes by centimetres.
- */
-const GROUND_CACHE_MS = 2000;
-/**
- * Metres of relief below which the terrain mesh shows nothing worth its cost.
- *
- * A 12 m rise over a street is a 2% grade: the mesh displaces it, but at the
- * hood camera it reads as flat ground, and it costs the same ~10 fps as a real
- * hill. Above this the route keeps its terrain.
- */
-const FLAT_TERRAIN_M = 12;
-/** Lowest DEM zoom whose relief is trusted to judge a street (see `settleTerrain`). */
-const TERRAIN_TILE_MIN_Z = 10;
-
-/** The lng/lat box of an arrived DEM tile, or null when its zoom is too coarse. */
-function terrainTileBox(
-  coord: { canonical?: { z: number; x: number; y: number } } | undefined,
-): { west: number; south: number; east: number; north: number } | null {
-  const tile = coord?.canonical;
-  if (!tile || tile.z < TERRAIN_TILE_MIN_Z) {
-    return null;
-  }
-  const n = 2 ** tile.z;
-  const west = (tile.x / n) * 360 - 180;
-  const east = ((tile.x + 1) / n) * 360 - 180;
-  const north = (Math.atan(Math.sinh(Math.PI * (1 - (2 * tile.y) / n))) * 180) / Math.PI;
-  const south = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile.y + 1)) / n))) * 180) / Math.PI;
-  return { west, south, east, north };
-}
-/** Page-generated pavements along the driven route (see `sidewalkCollection`). */
-const SIDEWALK_SOURCE = 'drive-sidewalks';
-const SIDEWALK_LAYER = 'drive-sidewalks-3d';
-/** The carriageway under them (see `carriagewayCollection`). */
-const CARRIAGEWAY_SOURCE = 'drive-carriageway';
-const CARRIAGEWAY_LAYER = 'drive-carriageway-fill';
-const ROAD_WEAR = 'drive-road-wear';
-const CAST_SHADOWS = 'drive-building-shadows';
-const ROOF_DETAILS = 'drive-roof-details';
-const SHADOW_MASK_SIZE = 1024;
-const WALL_SHADE = 'drive-roof-wall-shade';
-const EXTRA_FACADES = ['glass', 'brick'] as const;
-/** The painted lane line on that band (see `laneMarkingCollection`). */
-const LANE_SOURCE = 'drive-lane-line';
-const LANE_LAYER = 'drive-lane-line';
-/** How many hits the scoreboard's feed names before it drops the oldest. */
-const PAINT_FEED_ROWS = 4;
-/** How long a click holds the trigger, so one press is one paintball. */
-const FIRE_CLICK_MS = 140;
-
-/**
- * A solo flier's round: the room's own reach, and the flight of a 60 m/s ball.
- *
- * There is no server in a solo flight, so the ball is drawn instead of
- * simulated, over the same 38 m and 0.6 s the room's gun uses. Hits and points
- * stay the room's business — a solo street has neither — but the trigger has a
- * round you can follow and a sound that says it left.
- */
-const SOLO_SHOT_RANGE_M = 38;
-const SOLO_SHOT_FLIGHT_MS = 600;
-
-/**
- * The Gatling's cadence, in ms: the room's two ticks at its 50 ms clock.
- *
- * The page and the room have to agree on this or the tracers would leave at one
- * rate and the sound at another. A car's roof turret keeps its slower, one-pop
- * beat; this is only the nose gun's rate.
- */
-const GATLING_INTERVAL_MS = 100;
-/** The room's shooter id for the anchored battleship's main battery. */
-const ARIZONA_SHOOTER = 'arizona';
-/** One sound per volley: the room sends a volley as several shots at once. */
-const VOLLEY_SOUND_GAP_MS = 450;
-/** The shortest gap between two of this car's own paint-on-scenery hits. */
-const SELF_IMPACT_SOUND_GAP_MS = 120;
-/** A place's name on a plate: shopfront signage rather than a map caption. */
-const SHOP_SIGN_LAYER = 'drive-shop-signs';
-const LAMP_GLOW_LAYER = 'drive-lamp-glow';
-const PROP_IMAGE_PREFIX = 'drive-prop-';
-const POI_HALO_LAYER = 'drive-poi-halos';
-const POI_BADGE_LAYER = 'drive-poi-badges';
-const TIME_STORAGE_KEY = 'thedorey.drive.time';
-/** The district's building material, kept for the next drive. */
-const FACADE_STORAGE_KEY = 'thedorey.drive.facade';
-const AUTO_STORAGE_KEY = 'thedorey.drive.auto';
-/** Whether the engine and brake are heard. ON unless somebody said no. */
-const SOUND_STORAGE_KEY = 'thedorey.drive.sound';
-/** Wait this long for a style before saying the tiles never arrived. */
-const CITY_LOAD_NOTICE_MS = 20_000;
-/** How long the HUD keeps saying what the car just knocked over. */
-const KNOCK_NOTICE_MS = 4_000;
-/** How often the glass is redrawn: a car's depth moves at walking pace. */
-const MIRROR_TICK_MS = 160;
-/** Hydrants spouting at once: a street has a handful, not fifty. */
-const HYDRANT_PLUMES_MAX = 5;
-/** The weather is a slow fact: a turn of the hour is what changes it. */
-const WEATHER_REFRESH_MS = 15 * 60_000;
-const WEATHER_TIMEOUT_MS = 8_000;
-/** How often the road's traffic is advanced, in milliseconds. */
-const TRAFFIC_TICK_MS = 250;
-/** How often AZ 511's incidents are re-read, in milliseconds. */
-const TRAFFIC_REFRESH_MS = 5 * 60_000;
-/**
- * The least time between two camera aims, in milliseconds.
- *
- * This is a SAME-FRAME guard, not a frame rate. `paintCity` runs once per
- * animation frame from `layoutWorld` and again from event handlers, and two
- * calls inside one frame must not both `jumpTo`. It used to be `1000 / 60`,
- * which IS the 60 Hz frame interval — so on a 60 Hz display the comparison was
- * a coin flip per frame and the camera re-aimed at roughly 30 Hz in an
- * irregular rhythm. The traffic is anchored to the ROUTE while the camera
- * follows the car, so a camera that steps every other frame makes every car on
- * the road judder: on a skipped frame the cars move against a still camera, and
- * on the next the camera catches up (bench 2026-12-15, "the traffic cars
- * movement is jerky"). 2 ms allows any display up to 500 Hz and still collapses
- * two calls in one frame, which are microseconds apart.
- */
-const CITY_PAINT_MIN_MS = 2;
-/**
- * How far each carriageway sits from the centre line, in metres.
- *
- * A lane is ~3.3 m wide, so a car centred 2.6 m off the line keeps its inside
- * wheels out of the oncoming lane without straddling the kerb.
- */
-const TRAFFIC_LANE_OFFSET_M = 2.6;
-/**
- * The hour each time-of-day chip stands for.
- *
- * A chip is not a clock reading, so a drive on a manual hour still needs a
- * number to price: noon, the evening rush, and late night are what the three
- * labels mean, and the HUD says the hour it used (`trafficCondition`'s note).
- */
-const TIME_OF_DAY_HOUR: Record<TimeOfDay, number> = { day: 12, dusk: 18, night: 22 };
-/** A brand's favicon is small; six seconds is generous for it. */
-const LOGO_TIMEOUT_MS = 6_000;
-/**
- * How far a trigger must travel before it counts.
- *
- * A resting analog trigger is never exactly 0 — 0.003-0.01 is ordinary — and
- * reading that as a press makes the car creep on its own with nothing touching
- * it. Two percent is well under a real pull and well over the noise.
- */
-const TRIGGER_DEAD_ZONE = 0.02;
-
-/**
- * The turns a blocked step is retried at, nearest first, in degrees.
- *
- * A wall is something to scrape along rather than hit dead — see `slideAround`,
- * which is what lets a press drive past the corner where a building footprint
- * reaches the kerb. The list is symmetric and ordered by how little the car has
- * to be turned, so a straight run down a street is never bent by a wall it
- * merely brushed.
- */
-const SLIDE_TURNS = [18, -18, 36, -36, 54, -54] as const;
-
-
-/**
- * One solid footprint, with its bounding box so a test can skip it cheaply.
- *
- * Walls are read from the tile SOURCES, not from what the map has drawn:
- * `queryRenderedFeatures` answers nothing for a `fill-extrusion` at the hood
- * camera's 85° pitch (it finds the buildings at 60°, and none at 85° while they
- * are plainly on screen), so a rendered query meant the car drove through every
- * building and the chip never appeared.
- */
-interface CollisionWall {
-  geometry: { type: string; coordinates?: unknown };
-  minLon: number;
-  maxLon: number;
-  minLat: number;
-  maxLat: number;
-}
-
-interface WallFootprint extends CollisionWall {
-  properties: Record<string, unknown>;
-}
-
-// MapLibre projects every vertex on the first geometry read. Index native
-// Mercator building tiles by their inexpensive vector bounds first. Only
-// nearby collisions and shadow casters need the full polygon.
-function skylineBounds(feature: unknown, tile: {x: number; y: number; z: number}) {
-  const raw = (feature as {_vectorTileFeature?: {
-    type: number; extent: number; bbox?: () => number[];
-  }})._vectorTileFeature;
-  if (raw?.type !== 3 || !raw.bbox || !raw.extent) return null;
-  const [left, top, right, bottom] = raw.bbox();
-  if (![left, top, right, bottom].every(Number.isFinite)) return null;
-  const scale = 2 ** tile.z;
-  const lon = (x: number) => (tile.x + x / raw.extent) / scale * 360 - 180;
-  const lat = (y: number) => Math.atan(Math.sinh(Math.PI *
-    (1 - 2 * (tile.y + y / raw.extent) / scale))) * 180 / Math.PI;
-  return {minLon: lon(left), maxLon: lon(right), minLat: lat(bottom), maxLat: lat(top)};
-}
-
-/** How far around the car the wall cache reaches, in metres. */
-const WALL_CACHE_RADIUS_M = 220;
-/** How far the car may drift from the cache's centre before it is rebuilt. */
-const WALL_CACHE_REFRESH_M = 70;
-/** Least gap between two rebuilds when only the tiles have changed. */
-const WALL_CACHE_MIN_MS = 500;
-
-/** The extent of every vertex in a polygon or multipolygon, or null for anything else. */
-function wallExtent(geometry: {
-  type: string;
-  coordinates?: unknown;
-}): Pick<CollisionWall, 'minLon' | 'maxLon' | 'minLat' | 'maxLat'> | null {
-  if (geometry.coordinates === undefined) {
-    return null;
-  }
-  let minLon = Infinity;
-  let maxLon = -Infinity;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  const visit = (node: unknown): void => {
-    if (!Array.isArray(node)) {
-      return;
-    }
-    if (typeof node[0] === 'number' && typeof node[1] === 'number') {
-      minLon = Math.min(minLon, node[0]);
-      maxLon = Math.max(maxLon, node[0]);
-      minLat = Math.min(minLat, node[1]);
-      maxLat = Math.max(maxLat, node[1]);
-      return;
-    }
-    for (const child of node) {
-      visit(child);
-    }
-  };
-  if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') {
-    return null;
-  }
-  visit(geometry.coordinates);
-  return Number.isFinite(minLon) ? { minLon, maxLon, minLat, maxLat } : null;
-}
-
-/**
- * Overture buildings, when this box was given a PMTiles file.
- *
- * The basemap's footprints are OpenStreetMap's, and they are missing or flat in
- * plenty of cities — which is why the world page can draw Overture instead. This
- * page has the same gap, one street at a time, so the same file can be handed to
- * it. The address is remembered per STREET (see `overture-map.util.ts`) rather
- * than per browser: a Phoenix extract says nothing about a drive in Zürich, and
- * turning Overture off for one street is not a statement about the next.
- */
-/** The basemap's own extrusions, by the id OpenFreeMap's `liberty` style uses. */
-const BASEMAP_BUILDING_LAYER = 'building-3d';
-const SKYLINE_SOURCE = 'drive-skyline';
-const BASEMAP_ROOF_LAYER = 'drive-basemap-roofs';
-const OVERTURE_BUILDING_LAYER = `${OVERTURE_SOURCE_ID}-buildings`;
-const OVERTURE_ROOF_LAYER = 'drive-overture-roofs';
-
-let pmtilesRegistered = false;
-/**
- * MapLibre needs a protocol handler before a `pmtiles://` source can be read.
- *
- * Registration is a plain assignment, so a second one only replaces the first
- * handler; the flag keeps it to one per module anyway, the same shape the
- * worker's own guard has.
- */
-function ensurePmtilesProtocol(): void {
-  if (pmtilesRegistered) {
-    return;
-  }
-  maplibregl.addProtocol('pmtiles', new Protocol().tile);
-  pmtilesRegistered = true;
-}
-
-/** The per-street addresses this browser remembers, newest first. */
-function readOvertureStreets(): OvertureStreet[] {
-  try {
-    return parseOvertureStreets(localStorage.getItem(OVERTURE_STREETS_KEY));
-  } catch {
-    return [];
-  }
-}
-
-function writeOvertureStreets(list: OvertureStreet[]): void {
-  try {
-    localStorage.setItem(OVERTURE_STREETS_KEY, serializeOvertureStreets(list));
-  } catch {
-    // A refused store costs the memory, never the drawing.
-  }
-}
-
-/** The single address an older build stored for the whole browser. */
-function readLegacyOverture(): string {
-  try {
-    return localStorage.getItem(OVERTURE_LEGACY_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function clearLegacyOverture(): void {
-  try {
-    localStorage.removeItem(OVERTURE_LEGACY_KEY);
-  } catch {
-    // Nothing to clear is the same answer.
-  }
-}
-
-/**
- * Whether the aerial photograph is wanted, at the hours it can be shown.
- *
- * OFF by default: this is a DRAWN city — OpenStreetMap footprints, AWS terrain
- * under them and the page's own carriageway — and a satellite photograph
- * underneath it is a second ground that disagrees with the geometry standing on
- * it. At this camera it is also a street photographed from orbit in 2019, so an
- * 8 m car is a pixel of somebody's roof and nothing about the scene can be
- * measured against it. The 3D world view keeps its own imagery switch and its
- * own default; here only a stored `'1'` turns the photograph on.
- */
-const IMAGERY_KEY = 'thedorey.drive.imagery';
-
-function storedImageryOn(): boolean {
-  try {
-    return localStorage.getItem(IMAGERY_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** One traffic car, placed on the road by the custom layer. */
-/** One cruiser on this street: where it is, and what it is doing. */
-interface SoloPoliceShot {
-  id: number;
-  fromLat: number;
-  fromLon: number;
-  toLat: number;
-  toLon: number;
-  atMs: number;
-}
-
-/** One paintball fired by a solo flier, running straight down the nose. */
-interface SoloFlightShot {
-  id: number;
-  fromLat: number;
-  fromLon: number;
-  toLat: number;
-  toLon: number;
-  /** Metres above the street at the muzzle. */
-  altitude: number;
-  atMs: number;
-}
-
-interface PoliceUnit {
-  /** Metres from the street's start, wrapped inside it. */
-  metres: number;
-  mode: 'patrol' | 'chase' | 'pulled';
-  /**
-   * Which way it is travelling down the street: 1 forward, -1 back.
-   *
-   * A cruiser AHEAD of the car has to come at it, and the way it comes is the
-   * oncoming lane, nose first — reversing down the road at seventy was what the
-   * first version drew when the nearest cruiser happened to be in front.
-   */
-  dir: 1 | -1;
-  /** When the mode last changed, on `performance.now`. */
-  atMs: number;
-}
-
-interface TrafficPlacement {
-  lat: number;
-  lon: number;
-  headingDeg: number;
-  tone: TrafficTone;
-  /** A cruiser wears its own livery and a roof bar instead of a paint. */
-  police?: boolean;
-  /** Stable name for a placement, so paint on it can follow that car. */
-  id?: string;
-}
-
-/** One mesh in GL, uploaded once. */
-interface MeshBuffers {
-  positions: WebGLBuffer;
-  normals: WebGLBuffer;
-  /** Baked occlusion, when the mesh has it; null is drawn at full shade. */
-  shade: WebGLBuffer | null;
-  /**
-   * The mesh's own palette, when it has one; null is drawn at `uColor` alone.
-   *
-   * A monster's hide, its plates and its eye are three colours on one body, and
-   * a hydrant's silver bonnet is not red — neither can be said with a uniform.
-   */
-  colours: WebGLBuffer | null;
-  indices: WebGLBuffer;
-  count: number;
-}
-
-/** One monster's meshes: a body, and a limb and a leg for each side. */
-interface BossModelBuffers {
-  body: MeshBuffers;
-  left: MeshBuffers;
-  right: MeshBuffers;
-  legLeft: MeshBuffers;
-  legRight: MeshBuffers;
-}
-
-/**
- * The GL objects behind the 3D cars, built once per map.
- *
- * A custom layer owns its own program and buffers, so they are kept together
- * here rather than as six loose fields — `onRemove` takes the whole thing down
- * and nothing has to remember which pieces existed.
- */
-interface Vehicle3dState {
-  gl: WebGLRenderingContext | WebGL2RenderingContext;
-  program: WebGLProgram;
-  positions: WebGLBuffer;
-  normals: WebGLBuffer;
-  /** The baked saloon carries no AO; every generated mesh below does. */
-  shade: WebGLBuffer | null;
-  indices: WebGLBuffer;
-  /** The car's own palette per vertex: paint, glass, tyres (see vehicleMesh). */
-  colours: WebGLBuffer;
-  count: number;
-  /** The roof bar, uploaded once beside the body: police cars strobe. */
-  lightPositions: WebGLBuffer;
-  lightNormals: WebGLBuffer;
-  lightShade: WebGLBuffer | null;
-  lightIndices: WebGLBuffer;
-  lightCount: number;
-  /** The roof marker, in the car's own length units — players only. */
-  turretPositions: WebGLBuffer;
-  turretNormals: WebGLBuffer;
-  turretShade: WebGLBuffer | null;
-  turretIndices: WebGLBuffer;
-  turretCount: number;
-  /**
-   * The far car: five boxes, for a car too small on screen to resolve its own
-   * doors (see `carTier`). Same palette contract, own buffers.
-   */
-  simplePositions: WebGLBuffer;
-  simpleNormals: WebGLBuffer;
-  simpleShade: WebGLBuffer | null;
-  simpleColours: WebGLBuffer;
-  simpleIndices: WebGLBuffer;
-  simpleCount: number;
-  /**
-   * The street's second body: a monster truck, drawn at every fourth place in
-   * the traffic (see `trafficBodyAt`). Its own buffers because it is its own
-   * mesh — a body is one draw call, and swapping bodies mid-road is a rebind.
-   */
-  truckPositions: WebGLBuffer;
-  truckNormals: WebGLBuffer;
-  truckShade: WebGLBuffer | null;
-  truckColours: WebGLBuffer;
-  truckIndices: WebGLBuffer;
-  truckCount: number;
-  /**
-   * A cruiser: the saloon body in black-and-white, plus a push bar. Its own
-   * buffers because the livery is baked per vertex, not a tint over the paint.
-   * It has no AO buffer; the roof bar remains its own flashing mesh.
-   */
-  policePositions: WebGLBuffer;
-  policeNormals: WebGLBuffer;
-  policeColours: WebGLBuffer;
-  policeIndices: WebGLBuffer;
-  policeCount: number;
-  /**
-   * The ring of dust a planted foot throws up (see `bossFootfall`).
-   *
-   * One mesh drawn twice at most: the two feet land half a stride apart, so a
-   * moment with two puffs on screen is the moment between one landing and the
-   * next rather than a trail.
-   */
-  dustPositions: WebGLBuffer;
-  dustNormals: WebGLBuffer;
-  dustShade: WebGLBuffer | null;
-  dustIndices: WebGLBuffer;
-  dustCount: number;
-  /** One sphere, drawn once per ball in flight and once per splat. */
-  ballPositions: WebGLBuffer;
-  ballNormals: WebGLBuffer;
-  ballShade: WebGLBuffer | null;
-  /**
-   * The ball's baked shell: a crown, an underside and the mould seam between
-   * them, as fractions of the shooter's paint (see `shellTone`). A splat drawn
-   * from the same mesh turns the palette off and is one flat colour.
-   */
-  ballColours: WebGLBuffer | null;
-  ballIndices: WebGLBuffer;
-  ballCount: number;
-  /** One standing hydrant, drawn once per instance on this road. */
-  hydrantPositions: WebGLBuffer;
-  hydrantNormals: WebGLBuffer;
-  hydrantShade: WebGLBuffer | null;
-  hydrantColours: WebGLBuffer | null;
-  hydrantIndices: WebGLBuffer;
-  hydrantCount: number;
-  /**
-   * The lake's landmark: the USS Arizona, moored mid-lake (see `battleship`).
-   *
-   * One body, drawn once when the camera is near her, and the only mesh on this
-   * layer that moves for nobody.
-   */
-  shipPositions: WebGLBuffer;
-  shipNormals: WebGLBuffer;
-  shipShade: WebGLBuffer | null;
-  shipColours: WebGLBuffer | null;
-  shipIndices: WebGLBuffer;
-  shipCount: number;
-  aPos: number;
-  aNormal: number;
-  /** The car's palette attribute; -1 on a driver that optimised it away. */
-  aColor: number;
-  /** The baked-occlusion attribute; -1 on a driver that optimised it away. */
-  aShade: number;
-  uMatrix: WebGLUniformLocation | null;
-  uModel: WebGLUniformLocation | null;
-  uColor: WebGLUniformLocation | null;
-  uLight: WebGLUniformLocation | null;
-  uSky: WebGLUniformLocation | null;
-  uSedan: WebGLUniformLocation | null;
-  uBuildingShade: WebGLUniformLocation | null;
-  uSunTint: WebGLUniformLocation | null;
-  uAmbient: WebGLUniformLocation | null;
-  /**
-   * The view matrix's three rows (3 × 4), or null while the projection could
-   * not be decomposed.
-   *
-   * Models are drawn in the camera's frame: this is the rotation that takes a
-   * mercator direction into view space, plus the translation that turns an
-   * absolute placement into one measured from the camera (see
-   * `setVehicleModel`). It exists because a metre-scale vertex added to a
-   * million-unit translation is below float32's resolution — at an inspection
-   * zoom that tore a 4.6 m car into a few triangles.
-   */
-  view: Float64Array | null;
-  /** 1 draws a body at its own colour on every face: paint is not a lit box. */
-  uUnlit: WebGLUniformLocation | null;
-  /**
-   * How much of the sky a body's paint mirrors, 0…1.
-   *
-   * The fragment shader's one gloss term (see `VEHICLE_FRAGMENT_SHADER`) and
-   * not a tint: it is the hour's, so a night street has dim paint and a dusk one
-   * catches the last of the sun.
-   */
-  uGloss: WebGLUniformLocation | null;
-  /** 1 draws uColor * aColor (a car), 0 draws uColor alone. */
-  uVertexColor: WebGLUniformLocation | null;
-  /** The room's players, as of the last paint — a custom layer reads no GeoJSON. */
-  players: MultiplayerPlayer[];
-  /** The fliers, drawn as planes beside the cars rather than on the road. */
-  planes: MultiplayerPlayer[];
-  /** The aeroplane: the world page's mesh, flown at its own span and height. */
-  planePositions: WebGLBuffer;
-  planeNormals: WebGLBuffer;
-  planeShade: WebGLBuffer | null;
-  /** Pale airframe, tinted glass: the Apache wears the player's paint and still
-   * has a canopy and a rotor (see `APACHE_PARTS`). */
-  planeColours: WebGLBuffer | null;
-  planeIndices: WebGLBuffer;
-  planeCount: number;
-  /**
-   * The flier's main rotor: its own mesh because it turns about the mast while
-   * the body takes the room's heading, pitch and bank.
-   */
-  rotorPositions: WebGLBuffer;
-  rotorNormals: WebGLBuffer;
-  rotorShade: WebGLBuffer | null;
-  rotorColours: WebGLBuffer | null;
-  rotorIndices: WebGLBuffer;
-  rotorCount: number;
-  /**
-   * The room's foe, when it is aloft — the city's own monster, not the flier
-   * its `fly` row would otherwise draw (see `boss-model`). `null` while it is
-   * ashes.
-   */
-  foe: MultiplayerPlayer | null;
-  /**
-   * One model per monster, built once: a round can rotate from a Phoenix street
-   * to a Tokyo one, and rebuilding GL buffers between rounds is how a page drops
-   * a frame exactly when the street changes.
-   */
-  bosses: Record<BossKind, BossModelBuffers>;
-  selfId: string | null;
-  /**
-   * The road's own traffic, beside the room's players.
-   *
-   * A solo drive has no players and still shows a street full of cars, so the
-   * layer is given both sets and draws whoever it was handed.
-   */
-  traffic: readonly TrafficPlacement[];
-  /**
-   * The room's paint, as of the last paint.
-   *
-   * A ball and a splat are the room's own simulation (see `paintball-model`):
-   * this layer only draws them, so what a driver sees land is exactly the
-   * impact the points were paid on.
-   */
-  shots: readonly MultiplayerShot[];
-  splats: readonly MultiplayerSplat[];
-}
-
-/** How long a paint hit stays on screen, in ms. */
-const PAINT_HIT_MS = 1_600;
-
-/**
- * How often the lobby asks who is in the room.
- *
- * The read is one plain HTTP request on the room's own port, and a person
- * choosing a mode is usually staring at the row while they do it: six seconds is
- * fresh enough to notice somebody joining without polling a server that is also
- * simulating a race.
- */
-const ROOM_PREVIEW_MS = 6_000;
-
-/** How long a wrecked car takes to roll onto its side, in ms. */
-const WRECK_ROLL_MS = 1_200;
-
-/**
- * The switch that draws 3D models on a box that reported a CPU rasteriser.
- *
- * A browser can name SwiftShader and still have a perfectly good GPU behind a
- * blocklisted driver, a VM or a remote session, so the probe is a guess the
- * driver may overrule. `?models=1` says so once for a link; the stored key says
- * it for every load afterwards.
- */
-const MODELS_OVERRIDE_KEY = 'thedorey.drive.models3d';
-/**
- * The best stunt chain this browser has reached.
- *
- * Only the MULTIPLIER is stored: a chain is the one number this page asks a
- * driver to beat. The points are this drive's — a score that outlived its road
- * would make every street a continuation of the last one.
- */
-const STUNT_BEST_KEY = 'thedorey.drive.stunt';
-/**
- * The fastest measured mile this browser has driven in a solo time attack.
- *
- * The distance is the HUD's own odometer: 1609.344 m from the drop, timed from
- * the first metre to the mile. It is a browser record, not the host's — the
- * host's board counts room rounds, and a solo run has no room to report to.
- */
-const TIME_ATTACK_BEST_KEY = 'thedorey.drive.timeAttack.mile';
-
-/** One row of the host's own board, as `/leaderboard.json` names it. */
-interface HostBoardRow {
-  rank: number;
-  name: string;
-  bestScore: number;
-  laps: number;
-}
-
-/** This browser's own record on the host, from `/stats`. */
-interface HostBoardYou {
-  /** Place on the host's board, or null when this browser is not on it. */
-  rank: number | null;
-  bestScore: number;
-  laps: number;
-  points: number;
-}
-
-/** Where the last good lobby board is kept, so the lobby can paint at once. */
-const BOARD_CACHE_KEY = 'thedorey.drive.board';
-/** A board older than this is not painted: a day-old table is a different table. */
-const BOARD_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-
-interface BoardCache {
-  at: number;
-  board: HostBoardRow[];
-  you: HostBoardYou | null;
-}
-
-/** Three rows, normalised: the host's answer and the cache both go through this. */
-function boardRowsFrom(players: unknown): HostBoardRow[] {
-  if (!Array.isArray(players)) {
-    return [];
-  }
-  return players
-    .filter((row: any) => row && typeof row.name === 'string')
-    .slice(0, 3)
-    .map((row: any, index: number) => ({
-      rank: Number(row.rank) || index + 1,
-      name: String(row.name).slice(0, 18),
-      bestScore: Math.max(0, Math.round(Number(row.bestScore) || 0)),
-      laps: Math.max(0, Math.round(Number(row.laps) || 0)),
-    }));
-}
-
-/** This browser's own row from either route, or null for a stranger. */
-function boardYouFrom(you: any): HostBoardYou | null {
-  if (!you) {
-    return null;
-  }
-  const rank = Number(you.rank);
-  return {
-    rank: Number.isFinite(rank) && rank > 0 ? Math.round(rank) : null,
-    bestScore: Math.max(0, Math.round(Number(you.bestScore) || 0)),
-    laps: Math.max(0, Math.round(Number(you.laps) || 0)),
-    points: Math.max(0, Math.round(Number(you.points) || 0)),
-  };
-}
-
-/** A recent cached board, or null — an older or malformed one is ignored. */
-function readBoardCache(): BoardCache | null {
-  try {
-    const raw = localStorage.getItem(BOARD_CACHE_KEY);
-    if (!raw) {
-      return null;
-    }
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed.at !== 'number' || !Array.isArray(parsed.board)) {
-      return null;
-    }
-    if (Date.now() - parsed.at > BOARD_CACHE_MAX_AGE_MS) {
-      return null;
-    }
-    const board = boardRowsFrom(parsed.board);
-    return board.length ? { at: parsed.at, board, you: boardYouFrom(parsed.you) } : null;
-  } catch {
-    return null;
-  }
-}
-/** The mode last chosen on the join row, so a revisit offers the same one. */
-const JOIN_MODE_KEY = 'thedorey.multiplayer.mode';
-
-function readJoinMode(): MultiplayerMode {
-  try {
-    const stored = localStorage.getItem(JOIN_MODE_KEY);
-    return stored === 'fly' ? 'fly' : stored === 'race' ? 'race' : 'drive';
-  } catch {
-    return 'drive';
-  }
-}
-
-/**
- * `?inspect=1`: orbit the nearest 3D model at close range.
- *
- * A debug view, never a mode a player lands in: the driving camera aims at the
- * road ahead, which never contains the player's own car and holds traffic at
- * ten to sixty pixels, so there was no way to look at a model at full size. The
- * camera is placed by hand (a free camera at a fixed radius, looking at the
- * subject) rather than by a zoom, because a pitched map's centre distance at
- * z21 puts the eye inside the car it is meant to show.
- */
-function readInspectView(): boolean {
-  try {
-    return typeof location !== 'undefined' && /[?&]inspect=1(?:&|$)/.test(location.search);
-  } catch {
-    return false;
-  }
-}
-
-function readModelsOverride(): boolean {
-  try {
-    if (typeof location !== 'undefined' && /[?&]models=1(?:&|$)/.test(location.search)) {
-      return true;
-    }
-    return localStorage.getItem(MODELS_OVERRIDE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** The best chain on this browser, or ×1 on a browser that keeps nothing. */
-function readStuntBest(): number {
-  try {
-    const stored = Number(localStorage.getItem(STUNT_BEST_KEY));
-    return Number.isFinite(stored) && stored > 1 ? Math.round(stored) : 1;
-  } catch {
-    return 1;
-  }
-}
-
-/** The fastest solo mile this browser has driven, or null. */
-function readTimeAttackBestMs(): number | null {
-  try {
-    return parseTimeAttackBest(localStorage.getItem(TIME_ATTACK_BEST_KEY));
-  } catch {
-    return null;
-  }
-}
-
-let cityWorkerConfigured = false;
-/**
- * MapLibre 6 parses tiles in a separate worker FILE (see the util's own note);
- * one module-level flag keeps a second registration from replacing the first.
- */
-function configureCityWorker(): void {
-  if (cityWorkerConfigured) {
-    return;
-  }
-  maplibregl.setWorkerUrl(MAPLIBRE_WORKER_URL);
-  cityWorkerConfigured = true;
-}
-
-/** A paint colour (0…1 channels) as a CSS colour the circle layer can read. */
-function rgbCss(rgb: readonly number[]): string {
-  const channel = (value: number) =>
-    Math.max(0, Math.min(255, Math.round((Number(value) || 0) * 255)));
-  return `rgb(${channel(rgb[0])}, ${channel(rgb[1])}, ${channel(rgb[2])})`;
-}
-
-/**
- * Where each arena prop sits, read back from the collection the layer draws.
- *
- * The centre is the footprint's centroid, which is the position the prop was
- * placed at (a rectangle's corners average to its middle), so a paintball is
- * priced against the same point the scenery was laid out from.
- */
-function arenaPropsOf(
-  data: FeatureCollection<Polygon>,
-): { id: string; lat: number; lon: number; knockable: boolean }[] {
-  const props: { id: string; lat: number; lon: number; knockable: boolean }[] = [];
-  for (const feature of data.features) {
-    const properties = feature.properties ?? {};
-    const id = typeof properties['id'] === 'string' ? properties['id'] : '';
-    const ring = feature.geometry.coordinates[0];
-    if (!id || !ring?.length) {
-      continue;
-    }
-    const lat = ring.reduce((sum, point) => sum + point[1], 0) / ring.length;
-    const lon = ring.reduce((sum, point) => sum + point[0], 0) / ring.length;
-    props.push({ id, lat, lon, knockable: Number(properties['knockable']) === 1 });
-  }
-  return props;
-}
-
-/** The chosen hour survives a reload; an unknown value is daylight. */
-/**
- * The lights on a cruiser, as a DOM marker.
- *
- * Inline styles for the reason the sign boards and the hydrant plume are: a
- * node built here carries no Angular scoping attribute, so a component rule
- * would never match it. Two halves, red and blue, alternating — the one thing
- * that reads as a police car from across a street.
- */
-function policeLightElement(): HTMLElement {
-  const element = document.createElement('div');
-  element.setAttribute('data-police-light', '1');
-  element.style.cssText =
-    'position:relative;width:26px;height:14px;pointer-events:none;display:flex;gap:2px;' +
-    'align-items:center;justify-content:center;border-radius:4px;' +
-    'background:rgba(15,23,42,.72);box-shadow:0 0 6px rgba(2,6,12,.8);';
-  const half = (colour: string, delay: number): HTMLElement => {
-    const span = document.createElement('span');
-    span.style.cssText =
-      `display:block;width:9px;height:8px;border-radius:2px;background:${colour};` +
-      `box-shadow:0 0 6px ${colour};opacity:.28;`;
-    span.animate([{ opacity: 0.24 }, { opacity: 1 }], {
-      duration: 260,
-      iterations: Infinity,
-      delay,
-      direction: 'alternate',
-      easing: 'steps(1, end)',
-    });
-    return span;
-  };
-  element.appendChild(half('#f87171', 0));
-  element.appendChild(half('#60a5fa', 130));
-  return element;
-}
-
-function storedTimeOfDay(): TimeOfDay {
-  const raw = localStorage.getItem(TIME_STORAGE_KEY);
-  return raw === 'day' || raw === 'dusk' || raw === 'night' ? raw : 'day';
-}
-
-/** The wall material the page opens in: concrete unless somebody picked. */
-function storedFacadeTone(): FacadeTone {
-  const raw = localStorage.getItem(FACADE_STORAGE_KEY);
-  return raw === 'mixed' ||
-    raw === 'concrete' ||
-    raw === 'sandstone' ||
-    raw === 'brick' ||
-    raw === 'glass'
-    ? raw
-    : 'mixed';
-}
-
-/**
- * Whether the drive follows the clock by itself. OFF by default: a person who
- * picked an hour should not find the page changing it under them, and the
- * chips are the visible promise that it will not.
- */
-function storedAutoConditions(): boolean {
-  return localStorage.getItem(AUTO_STORAGE_KEY) === '1';
-}
-
-/**
- * Whether a drive is heard.
- *
- * ON unless the page was told otherwise: a drive somebody pressed for is a
- * drive they expect to hear, and the chip is one press from silent. Only a
- * stored `'0'` is a no, so an upgrade keeps the sound rather than turning it on.
- */
-function storedSoundOn(): boolean {
-  return localStorage.getItem(SOUND_STORAGE_KEY) !== '0';
-}
-
-/**
- * Terrain drive: a road's coordinates over OSM buildings and AWS terrain.
- *
- * The page asks OpenStreetMap for road geometry and draws that geometry over
- * the basemap's building layer and AWS elevation terrain.
- */
-const VICTORY_PIN_KEY = 'thedorey.drive.victoryPin';
-const VICTORY_CORNER_KEY = 'thedorey.drive.victoryCorner';
-const VICTORY_HINT_KEY = 'thedorey.drive.victoryHintSeen';
-const VICTORY_HELP_KEY = 'thedorey.drive.victoryHelpOpen';
-
-/**
- * How long a dragged result must hover the scoreboard before its ring shows.
- * A host may tune it through `window.__THEDOREY_DRIVE_VICTORY_HOVER_MS__`; the
- * config script runs before the bundle, so the value is there from the start.
- */
-const VICTORY_HOVER_MS = (() => {
-  const raw = Number(
-    (window as unknown as { __THEDOREY_DRIVE_VICTORY_HOVER_MS__?: unknown })
-      .__THEDOREY_DRIVE_VICTORY_HOVER_MS__,
-  );
-  return Number.isFinite(raw) && raw >= 0 ? Math.min(5_000, raw) : 150;
-})();
-
-/** Where a dragged result settled, remembered for the rest of the session. */
-type VictoryCorner = 'tl' | 'tr' | 'bl' | 'br';
-
-/**
- * The corner is kept per ROOM HOST: a page can be wired to more than one room
- * (a local host today, another tomorrow), and a place on the screen is about
- * the host the result came from, not the page's own origin.
- */
-function victoryCornerKey(): string {
-  try {
-    const room = (window as unknown as { __THEDOREY_DRIVE_ROOM__?: unknown })
-      .__THEDOREY_DRIVE_ROOM__;
-    if (typeof room === 'string' && room.trim()) {
-      const host = new URL(room.replace(/^ws/, 'http')).host;
-      if (host) {
-        return `${VICTORY_CORNER_KEY}:${host}`;
-      }
-    }
-  } catch {
-    // A config that will not parse is the default key's business.
-  }
-  return VICTORY_CORNER_KEY;
-}
-
-function readVictoryCorner(): VictoryCorner | null {
-  try {
-    // Across reloads, not just this tab's session: a corner is a place on the
-    // screen a driver chose, and the page should not forget it on refresh.
-    const value = localStorage.getItem(victoryCornerKey());
-    return value === 'tl' || value === 'tr' || value === 'bl' || value === 'br' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The pin is a session preference: set once, every later result honours it. */
-function readVictoryHintSeen(): boolean {
-  try {
-    return localStorage.getItem(VICTORY_HINT_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function readVictoryHelpOpen(): boolean {
-  try {
-    return localStorage.getItem(VICTORY_HELP_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function readVictoryPin(): boolean {
-  try {
-    return sessionStorage.getItem(VICTORY_PIN_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+import {
+  type RemapTarget,
+  type CollisionWall,
+  type WallFootprint,
+  type SoloPoliceShot,
+  type SoloFlightShot,
+  type PoliceUnit,
+  type TrafficPlacement,
+  type MeshBuffers,
+  type BossModelBuffers,
+  type Vehicle3dState,
+  type HostBoardRow,
+  type HostBoardYou,
+  type BoardCache,
+  type VictoryCorner,
+  TURRET_RADAR_M,
+  TURRET_REACH_M,
+  AIM_CONE_DEG,
+  CITY_ROUTE_SOURCE,
+  CITY_ROUTE_LAYER,
+  RACE_GATE_SOURCE,
+  RACE_GATE_LAYER,
+  RACE_GATE_LABEL_LAYER,
+  MAP_BOUNDARY_SOURCE,
+  MAP_BOUNDARY_LAYER,
+  MAP_UNDO_SOURCE,
+  MAP_UNDO_LAYER,
+  CITY_SURFACE_LAYER,
+  MULTIPLAYER_SOURCE,
+  MULTIPLAYER_LAYER,
+  MULTIPLAYER_LABEL_LAYER,
+  MULTIPLAYER_AIR_LAYER,
+  TRAFFIC_SOURCE,
+  TRAFFIC_LAYER,
+  STREET_SIGN_LAYER,
+  STREET_PROP_LAYER,
+  STREET_TREE_LAYER,
+  ARENA_SOURCE,
+  ARENA_LAYER,
+  PAINT_DECAL_SOURCE,
+  PAINT_DECAL_LAYER,
+  PAINT_DECAL_MS,
+  TRAFFIC_PAINT_ALT_M,
+  TRAFFIC_SPLAT_MS,
+  PAINT_DECAL_MAX,
+  SHOT_PATH_POINTS,
+  SHOT_PATH_MIN_METRES,
+  GROUND_CACHE_MS,
+  FLAT_TERRAIN_M,
+  SIDEWALK_SOURCE,
+  SIDEWALK_LAYER,
+  CARRIAGEWAY_SOURCE,
+  CARRIAGEWAY_LAYER,
+  ROAD_WEAR,
+  CAST_SHADOWS,
+  ROOF_DETAILS,
+  SHADOW_MASK_SIZE,
+  WALL_SHADE,
+  EXTRA_FACADES,
+  LANE_SOURCE,
+  LANE_LAYER,
+  PAINT_FEED_ROWS,
+  FIRE_CLICK_MS,
+  SOLO_SHOT_RANGE_M,
+  SOLO_SHOT_FLIGHT_MS,
+  GATLING_INTERVAL_MS,
+  ARIZONA_SHOOTER,
+  VOLLEY_SOUND_GAP_MS,
+  SELF_IMPACT_SOUND_GAP_MS,
+  SHOP_SIGN_LAYER,
+  LAMP_GLOW_LAYER,
+  PROP_IMAGE_PREFIX,
+  POI_HALO_LAYER,
+  POI_BADGE_LAYER,
+  TIME_STORAGE_KEY,
+  FACADE_STORAGE_KEY,
+  AUTO_STORAGE_KEY,
+  SOUND_STORAGE_KEY,
+  CITY_LOAD_NOTICE_MS,
+  KNOCK_NOTICE_MS,
+  MIRROR_TICK_MS,
+  HYDRANT_PLUMES_MAX,
+  WEATHER_REFRESH_MS,
+  WEATHER_TIMEOUT_MS,
+  TRAFFIC_TICK_MS,
+  TRAFFIC_REFRESH_MS,
+  CITY_PAINT_MIN_MS,
+  TRAFFIC_LANE_OFFSET_M,
+  TIME_OF_DAY_HOUR,
+  LOGO_TIMEOUT_MS,
+  TRIGGER_DEAD_ZONE,
+  SLIDE_TURNS,
+  WALL_CACHE_RADIUS_M,
+  WALL_CACHE_REFRESH_M,
+  WALL_CACHE_MIN_MS,
+  BASEMAP_BUILDING_LAYER,
+  SKYLINE_SOURCE,
+  BASEMAP_ROOF_LAYER,
+  OVERTURE_BUILDING_LAYER,
+  OVERTURE_ROOF_LAYER,
+  pmtilesRegistered,
+  ensurePmtilesProtocol,
+  readOvertureStreets,
+  writeOvertureStreets,
+  readLegacyOverture,
+  clearLegacyOverture,
+  IMAGERY_KEY,
+  storedImageryOn,
+  PAINT_HIT_MS,
+  ROOM_PREVIEW_MS,
+  WRECK_ROLL_MS,
+  MODELS_OVERRIDE_KEY,
+  STUNT_BEST_KEY,
+  TIME_ATTACK_BEST_KEY,
+  BOARD_CACHE_KEY,
+  BOARD_CACHE_MAX_AGE_MS,
+  boardRowsFrom,
+  boardYouFrom,
+  readBoardCache,
+  JOIN_MODE_KEY,
+  readJoinMode,
+  readInspectView,
+  readModelsOverride,
+  readStuntBest,
+  readTimeAttackBestMs,
+  cityWorkerConfigured,
+  configureCityWorker,
+  rgbCss,
+  arenaPropsOf,
+  policeLightElement,
+  storedTimeOfDay,
+  storedFacadeTone,
+  storedAutoConditions,
+  storedSoundOn,
+  VICTORY_PIN_KEY,
+  VICTORY_CORNER_KEY,
+  VICTORY_HINT_KEY,
+  VICTORY_HELP_KEY,
+  VICTORY_HOVER_MS,
+  victoryCornerKey,
+  readVictoryCorner,
+  readVictoryHintSeen,
+  readVictoryHelpOpen,
+  readVictoryPin,
+} from './drive-support';
 
 @Component({
   selector: 'app-drive',
@@ -3564,6 +2651,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   private paintHitTimer: ReturnType<typeof setTimeout> | null = null;
   /** The street's own rigid bodies: a prop the car has thrown (see prop-physics). */
   private readonly propPhysics = new PropPhysics();
+  /** The solo car's wheels, simulated with Rapier raycasts (see vehicle-physics). */
+  private readonly raycastVehicle = new RaycastVehicle();
   /** Where those bodies came to rest, by prop id — what the sprite layer draws. */
   private readonly propPoses = new Map<string, PropPose>();
   /** Each player's health as it was last tick, so a wreck is a TRANSITION. */
@@ -4095,6 +3184,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     }
     this.clickFire = false;
     this.propPhysics.dispose();
+    this.raycastVehicle.dispose();
     this.propPoses.clear();
     this.cancelRoamRetry();
     this.resizeObserver?.disconnect();
@@ -4926,6 +4016,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.mirror.set([]);
     this.stopPolice();
     this.resetPropPhysics();
+    this.raycastVehicle.reset();
     this.clearPaintMarks();
     this.streetFurniture = [];
     this.green.set([]);
@@ -5074,6 +4165,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   }
 
   private resetVehiclePose(): void {
+    this.raycastVehicle.reset();
     this.hopAltitude.set(0);
     this.hopMps = 0;
     const first = routePoint(this.sequence(), this.cumulative(), 0);
@@ -6219,18 +5311,29 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // it, which is why a full-lock corner at speed runs wide instead of
     // pivoting on the spot.
     const airborne = this.hopAltitude() > 0 || this.hillAltitude() > 0;
-    const frame = stepVehicle(
-      {
-        speedMph: this.speed(),
-        bearing: this.driveBearing(),
-        steer: this.steerLock(),
-        lateralMps: this.lateralMps,
-      },
-      { throttle, brake: brakePedal, steering: direction, airborne },
+    const vehicleState = {
+      speedMph: this.speed(),
+      bearing: this.driveBearing(),
+      steer: this.steerLock(),
+      lateralMps: this.lateralMps,
+    };
+    const vehicleInput = { throttle, brake: brakePedal, steering: direction, airborne };
+    // Rapier's wheel-raycast car when it has loaded; the arcade model until
+    // then, and if a browser cannot start WebAssembly.
+    let frame: VehicleStep;
+    const raycast = this.raycastVehicle.step(
+      vehicleState,
+      vehicleInput,
       dt,
       DRIVE.maxMph,
       this.roadState().grip,
     );
+    if (raycast) {
+      frame = raycast;
+    } else {
+      void this.raycastVehicle.ready();
+      frame = stepVehicle(vehicleState, vehicleInput, dt, DRIVE.maxMph, this.roadState().grip);
+    }
     this.steerLock.set(frame.steer);
     this.slipDeg.set(frame.slipDeg);
     // The WHOLE velocity, not the part along the nose: a car stopped by traffic
@@ -11067,6 +10170,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   readonly cameraFrame = signal('');
   /** The 3D car layer, or null while it is not wanted or not buildable. */
   private vehicle3d: Vehicle3dState | null = null;
+  /** Scratch per-instance attributes, refilled for each instanced group. */
+  private readonly instanceBatch = new InstanceBatch();
   /**
    * Cars drawn at full detail and at the box tier, this frame.
    *
@@ -12671,6 +11776,18 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         uUnlit: gl.getUniformLocation(program, 'uUnlit'),
         uGloss: gl.getUniformLocation(program, 'uGloss'),
         uVertexColor: gl.getUniformLocation(program, 'uVertexColor'),
+        instancing: instancingApi(gl),
+        instMatrix: upload(gl.ARRAY_BUFFER, new Float32Array(12 * 32)),
+        instColor: upload(gl.ARRAY_BUFFER, new Float32Array(3 * 32)),
+        instShade: upload(gl.ARRAY_BUFFER, new Float32Array(4 * 32)),
+        aInstX: gl.getAttribLocation(program, 'aInstX'),
+        aInstY: gl.getAttribLocation(program, 'aInstY'),
+        aInstZ: gl.getAttribLocation(program, 'aInstZ'),
+        aInstColor: gl.getAttribLocation(program, 'aInstColor'),
+        aInstShade: gl.getAttribLocation(program, 'aInstShade'),
+        uFogColor: gl.getUniformLocation(program, 'uFogColor'),
+        uFogDensity: gl.getUniformLocation(program, 'uFogDensity'),
+        uFogScale: gl.getUniformLocation(program, 'uFogScale'),
         players: [],
         planes: [],
         foe: null,
@@ -13182,28 +12299,85 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     state: Vehicle3dState,
     model: Float32Array,
   ): void {
-    const view = state.view;
-    if (!view) {
-      gl.uniformMatrix4fv(state.uModel, false, model);
+    gl.uniformMatrix4fv(state.uModel, false, cameraRelativeModel(model, state.view));
+  }
+
+  /** Reset per-instance attributes to the constants that build the identity. */
+  private setInstanceDefaults(
+    gl: WebGLRenderingContext | WebGL2RenderingContext,
+    state: Vehicle3dState,
+  ): void {
+    const reset = (location: number, x: number, y: number, z: number, w: number): void => {
+      if (location < 0) {
+        return;
+      }
+      gl.disableVertexAttribArray(location);
+      gl.vertexAttrib4f(location, x, y, z, w);
+    };
+    reset(state.aInstX, 1, 0, 0, 0);
+    reset(state.aInstY, 0, 1, 0, 0);
+    reset(state.aInstZ, 0, 0, 1, 0);
+    reset(state.aInstColor, 1, 1, 1, 1);
+    reset(state.aInstShade, 0, 0, 0, 0);
+  }
+
+  /** Upload one batch of attributes and draw every instance in one call. */
+  private drawInstances(
+    gl: WebGLRenderingContext | WebGL2RenderingContext,
+    state: Vehicle3dState,
+    batch: InstanceBatch,
+    indexCount: number,
+    api: InstancingApi,
+  ): void {
+    const count = batch.count;
+    if (count <= 0 || indexCount <= 0) {
       return;
     }
-    const out = new Float32Array(16);
-    for (let column = 0; column < 3; column += 1) {
-      const x = model[column * 4];
-      const y = model[column * 4 + 1];
-      const z = model[column * 4 + 2];
-      out[column * 4] = view[0] * x + view[1] * y + view[2] * z;
-      out[column * 4 + 1] = view[4] * x + view[5] * y + view[6] * z;
-      out[column * 4 + 2] = view[8] * x + view[9] * y + view[10] * z;
+    gl.bindBuffer(gl.ARRAY_BUFFER, state.instMatrix);
+    gl.bufferData(gl.ARRAY_BUFFER, batch.matrixData(), gl.DYNAMIC_DRAW);
+    const bindColumn = (location: number, offset: number): void => {
+      if (location < 0) {
+        return;
+      }
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, 4, gl.FLOAT, false, 48, offset);
+      api.vertexAttribDivisor(location, 1);
+    };
+    bindColumn(state.aInstX, 0);
+    bindColumn(state.aInstY, 16);
+    bindColumn(state.aInstZ, 32);
+    gl.bindBuffer(gl.ARRAY_BUFFER, state.instColor);
+    gl.bufferData(gl.ARRAY_BUFFER, batch.colorData(), gl.DYNAMIC_DRAW);
+    if (state.aInstColor >= 0) {
+      gl.enableVertexAttribArray(state.aInstColor);
+      gl.vertexAttribPointer(state.aInstColor, 3, gl.FLOAT, false, 0, 0);
+      api.vertexAttribDivisor(state.aInstColor, 1);
     }
-    const x = model[12];
-    const y = model[13];
-    const z = model[14];
-    out[12] = view[0] * x + view[1] * y + view[2] * z + view[3];
-    out[13] = view[4] * x + view[5] * y + view[6] * z + view[7];
-    out[14] = view[8] * x + view[9] * y + view[10] * z + view[11];
-    out[15] = 1;
-    gl.uniformMatrix4fv(state.uModel, false, out);
+    gl.bindBuffer(gl.ARRAY_BUFFER, state.instShade);
+    gl.bufferData(gl.ARRAY_BUFFER, batch.shadeData(), gl.DYNAMIC_DRAW);
+    if (state.aInstShade >= 0) {
+      gl.enableVertexAttribArray(state.aInstShade);
+      gl.vertexAttribPointer(state.aInstShade, 4, gl.FLOAT, false, 0, 0);
+      api.vertexAttribDivisor(state.aInstShade, 1);
+    }
+    // Identity placement: every instance matrix already carries its world
+    // transform in the camera's frame. Tint and building shade are per-instance.
+    gl.uniformMatrix4fv(state.uModel, false, IDENTITY_MAT4);
+    gl.uniform3f(state.uColor, 1, 1, 1);
+    gl.uniform4f(state.uBuildingShade, 0, 0, 0, 0);
+    api.drawElementsInstanced(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0, count);
+    for (const location of [
+      state.aInstX,
+      state.aInstY,
+      state.aInstZ,
+      state.aInstColor,
+      state.aInstShade,
+    ]) {
+      if (location >= 0) {
+        api.vertexAttribDivisor(location, 0);
+      }
+    }
+    this.setInstanceDefaults(gl, state);
   }
 
   /**
@@ -13409,6 +12583,33 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       gl.uniform3f(state.uSunTint, 1.04, 1.0, 0.93);
       gl.uniform3f(state.uAmbient, 1, 1, 1);
     }
+    const fogColor: readonly [number, number, number] =
+      hour === 'night'
+        ? [0.05, 0.08, 0.14]
+        : hour === 'dusk'
+          ? [0.86, 0.64, 0.48]
+          : [0.78, 0.85, 0.93];
+    gl.uniform3f(state.uFogColor, fogColor[0], fogColor[1], fogColor[2]);
+    gl.uniform1f(
+      state.uFogDensity,
+      hour === 'night' ? 0.00042 : hour === 'dusk' ? 0.00034 : 0.00028,
+    );
+    // Zero when the view could not be split out: the fallback matrix is
+    // absolute, so a distance in that space is not metres and must not fog.
+    // The extracted view is scaled (mainMatrix divides the map's own zoom
+    // scale out), so view-space length is (view scale × mercator units per
+    // metre) per metre. Without that scale the fog sat at 100% and every
+    // model drew as the bare horizon colour.
+    const viewScale = frame.view
+      ? Math.hypot(frame.view[0], frame.view[1], frame.view[2])
+      : 0;
+    gl.uniform1f(
+      state.uFogScale,
+      frame.view && viewScale > 0
+        ? 1 / (viewScale * mercatorUnitsPerMetre(centre?.lat ?? 0))
+        : 0,
+    );
+    this.setInstanceDefaults(gl, state);
     state.view = frame.view;
     // Cars, props and the roof marker are SHADED boxes; the paint block below
     // turns this off so a shot keeps its own colour on every face.
@@ -13719,69 +12920,122 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // block of saloons is one bind, then the truck, then back. The palette is
     // still per car (it is the paint, which every body wears).
     this.setVehicleVertexColor(gl, state, true);
-    let boundBody: 'saloon' | 'truck' | 'police' | null = null;
-    for (let index = 0; index < state.traffic.length; index += 1) {
-      const car = state.traffic[index];
-      // A cruiser is its own body: the saloon shape in black-and-white with a
-      // push bar. It used to be a tinted saloon, which is why every police car
-      // on the road was "a dark car with a light bar" rather than a cruiser.
-      const body = car.police ? 'police' : trafficBodyAt(index);
-      shadeCar(car.lat, car.lon, car.headingDeg, body === 'truck' ? MONSTER_TRUCK_LENGTH_M : length);
-      if (body !== boundBody) {
-        boundBody = body;
-        gl.uniform1f(state.uSedan, body === 'truck' ? 0 : 1);
-        const truck = body === 'truck';
-        const police = body === 'police';
+    const instancing = state.instancing;
+    // A cruiser is its own body: the saloon shape in black-and-white with a
+    // push bar. It used to be a tinted saloon, which is why every police car
+    // on the road was "a dark car with a light bar" rather than a cruiser.
+    const bodyOfTraffic = (
+      car: TrafficPlacement,
+      index: number,
+    ): 'saloon' | 'truck' | 'police' => (car.police ? 'police' : trafficBodyAt(index));
+    const trafficColour = (
+      body: 'saloon' | 'truck' | 'police',
+      car: TrafficPlacement,
+    ): readonly [number, number, number] =>
+      // The cruiser's livery is already in the palette; white leaves it alone.
+      body === 'police' ? PALETTE_WHITE : trafficColor(car.tone);
+    const bindTrafficBody = (body: 'saloon' | 'truck' | 'police'): void => {
+      gl.uniform1f(state.uSedan, body === 'truck' ? 0 : 1);
+      const truck = body === 'truck';
+      const police = body === 'police';
+      gl.bindBuffer(
+        gl.ARRAY_BUFFER,
+        police ? state.policePositions : truck ? state.truckPositions : state.positions,
+      );
+      gl.vertexAttribPointer(state.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(
+        gl.ARRAY_BUFFER,
+        police ? state.policeNormals : truck ? state.truckNormals : state.normals,
+      );
+      gl.vertexAttribPointer(state.aNormal, 3, gl.FLOAT, false, 0, 0);
+      this.setVehicleShade(gl, state, police ? null : truck ? state.truckShade : state.shade);
+      if (state.aColor >= 0) {
         gl.bindBuffer(
           gl.ARRAY_BUFFER,
-          police ? state.policePositions : truck ? state.truckPositions : state.positions,
+          police ? state.policeColours : truck ? state.truckColours : state.colours,
         );
-        gl.vertexAttribPointer(state.aPos, 3, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(
-          gl.ARRAY_BUFFER,
-          police ? state.policeNormals : truck ? state.truckNormals : state.normals,
-        );
-        gl.vertexAttribPointer(state.aNormal, 3, gl.FLOAT, false, 0, 0);
-        this.setVehicleShade(
+        gl.vertexAttribPointer(state.aColor, 3, gl.UNSIGNED_BYTE, true, 0, 0);
+      }
+      gl.bindBuffer(
+        gl.ELEMENT_ARRAY_BUFFER,
+        police ? state.policeIndices : truck ? state.truckIndices : state.indices,
+      );
+    };
+    const trafficBodyCount = (body: 'saloon' | 'truck' | 'police'): number =>
+      body === 'truck' ? state.truckCount : body === 'police' ? state.policeCount : state.count;
+    if (instancing) {
+      // One draw per body: every saloon together, then the trucks, then the
+      // cruisers. Reordering the list is invisible and saves a call and many
+      // uniform writes per car.
+      for (const body of ['saloon', 'truck', 'police'] as const) {
+        this.instanceBatch.reset();
+        for (let index = 0; index < state.traffic.length; index += 1) {
+          const car = state.traffic[index];
+          if (bodyOfTraffic(car, index) !== body) {
+            continue;
+          }
+          const carLength = body === 'truck' ? MONSTER_TRUCK_LENGTH_M : length;
+          const shade =
+            this.vehicleShade?.(car.lat, car.lon, car.headingDeg, carLength, 0) ?? ZERO_SHADE;
+          if (shade.some((value) => value > 0)) {
+            this.shadedCars += 1;
+          }
+          this.instanceBatch.push(
+            vehicleModelMatrix({
+              lat: car.lat,
+              lon: car.lon,
+              headingDeg: car.headingDeg,
+              // The truck's own length, not the saloon's: its proportions are
+              // the mesh's, and drawing it at 4.6 m makes a squat tractor.
+              lengthMetres: carLength,
+              altitudeMetres: this.groundHeight(car.lat, car.lon),
+            }),
+            frame.view,
+            trafficColour(body, car),
+            shade,
+          );
+        }
+        if (!this.instanceBatch.count) {
+          continue;
+        }
+        bindTrafficBody(body);
+        this.drawInstances(
           gl,
           state,
-          police ? null : truck ? state.truckShade : state.shade,
-        );
-        if (state.aColor >= 0) {
-          gl.bindBuffer(
-            gl.ARRAY_BUFFER,
-            police ? state.policeColours : truck ? state.truckColours : state.colours,
-          );
-          gl.vertexAttribPointer(state.aColor, 3, gl.UNSIGNED_BYTE, true, 0, 0);
-        }
-        gl.bindBuffer(
-          gl.ELEMENT_ARRAY_BUFFER,
-          police ? state.policeIndices : truck ? state.truckIndices : state.indices,
+          this.instanceBatch,
+          trafficBodyCount(body),
+          instancing,
         );
       }
-      // The livery is already in the palette; white leaves those bytes alone.
-      const colour = body === 'police' ? [1, 1, 1] : trafficColor(car.tone);
-      gl.uniform3f(state.uColor, colour[0], colour[1], colour[2]);
-      this.setVehicleModel(gl, state, vehicleModelMatrix({
-          lat: car.lat,
-          lon: car.lon,
-          headingDeg: car.headingDeg,
-          // The truck's own length, not the saloon's: its proportions are the
-          // mesh's, and drawing it at 4.6 m would make a squat tractor.
-          lengthMetres: body === 'truck' ? MONSTER_TRUCK_LENGTH_M : length,
-          altitudeMetres: this.groundHeight(car.lat, car.lon),
-        }),
-      );
-      gl.drawElements(
-        gl.TRIANGLES,
-        body === 'truck'
-          ? state.truckCount
-          : body === 'police'
-            ? state.policeCount
-            : state.count,
-        gl.UNSIGNED_SHORT,
-        0,
-      );
+    } else {
+      let boundBody: 'saloon' | 'truck' | 'police' | null = null;
+      for (let index = 0; index < state.traffic.length; index += 1) {
+        const car = state.traffic[index];
+        const body = bodyOfTraffic(car, index);
+        shadeCar(car.lat, car.lon, car.headingDeg, body === 'truck' ? MONSTER_TRUCK_LENGTH_M : length);
+        if (body !== boundBody) {
+          boundBody = body;
+          bindTrafficBody(body);
+        }
+        const colour = trafficColour(body, car);
+        gl.uniform3f(state.uColor, colour[0], colour[1], colour[2]);
+        this.setVehicleModel(gl, state, vehicleModelMatrix({
+            lat: car.lat,
+            lon: car.lon,
+            headingDeg: car.headingDeg,
+            // The truck's own length, not the saloon's: its proportions are
+            // the mesh's, and drawing it at 4.6 m makes a squat tractor.
+            lengthMetres: body === 'truck' ? MONSTER_TRUCK_LENGTH_M : length,
+            altitudeMetres: this.groundHeight(car.lat, car.lon),
+          }),
+        );
+        gl.drawElements(
+          gl.TRIANGLES,
+          trafficBodyCount(body),
+          gl.UNSIGNED_SHORT,
+          0,
+        );
+      }
     }
     gl.uniform1f(state.uSedan, 0);
     gl.uniform4f(state.uBuildingShade, 0, 0, 0, 0);
@@ -13799,24 +13053,46 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       this.setVehicleShade(gl, state, state.lightShade);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.lightIndices);
       const flash = policeLightColor(performance.now());
-      gl.uniform3f(state.uColor, flash[0], flash[1], flash[2]);
-      for (const car of state.traffic) {
-        if (!car.police) {
-          continue;
+      if (instancing) {
+        this.instanceBatch.reset();
+        for (const car of state.traffic) {
+          if (!car.police) {
+            continue;
+          }
+          this.instanceBatch.push(
+            vehicleModelMatrix({
+              lat: car.lat,
+              lon: car.lon,
+              headingDeg: car.headingDeg,
+              lengthMetres: length,
+              // The roof bars are part of the CAR, so they ride the same ground
+              // the body does. Left out, they were the one piece of a cruiser
+              // drawn at sea level under a 397 m street — a police car with no
+              // lights (measured 2026-12-04, same root cause as the ball).
+              altitudeMetres: this.groundHeight(car.lat, car.lon),
+            }),
+            frame.view,
+            flash,
+            ZERO_SHADE,
+          );
         }
-        this.setVehicleModel(gl, state, vehicleModelMatrix({
-            lat: car.lat,
-            lon: car.lon,
-            headingDeg: car.headingDeg,
-            lengthMetres: length,
-            // The roof bars are part of the CAR, so they ride the same ground
-            // the body does. Left out, they were the one piece of a cruiser
-            // drawn at sea level under a 397 m street — a police car with no
-            // lights (measured 2026-12-04, same root cause as the ball).
-            altitudeMetres: this.groundHeight(car.lat, car.lon),
-          }),
-        );
-        gl.drawElements(gl.TRIANGLES, state.lightCount, gl.UNSIGNED_SHORT, 0);
+        this.drawInstances(gl, state, this.instanceBatch, state.lightCount, instancing);
+      } else {
+        gl.uniform3f(state.uColor, flash[0], flash[1], flash[2]);
+        for (const car of state.traffic) {
+          if (!car.police) {
+            continue;
+          }
+          this.setVehicleModel(gl, state, vehicleModelMatrix({
+              lat: car.lat,
+              lon: car.lon,
+              headingDeg: car.headingDeg,
+              lengthMetres: length,
+              altitudeMetres: this.groundHeight(car.lat, car.lon),
+            }),
+          );
+          gl.drawElements(gl.TRIANGLES, state.lightCount, gl.UNSIGNED_SHORT, 0);
+        }
       }
       gl.uniform1f(state.uSedan, 0);
     }
@@ -13836,16 +13112,34 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       // Red body, silver bonnet, brass nut: the palette carries the whole of it,
       // so the uniform is white (see `HYDRANT_PARTS`).
       this.bindVehiclePalette(gl, state, state.hydrantColours);
-      gl.uniform3f(state.uColor, PALETTE_WHITE[0], PALETTE_WHITE[1], PALETTE_WHITE[2]);
-      for (const hydrant of this.hydrantInstances) {
-        this.setVehicleModel(gl, state, hydrantModelMatrix({
-            lat: hydrant.lat,
-            lon: hydrant.lon,
-            headingDeg: hydrant.headingDeg,
-            altitudeMetres: this.groundHeight(hydrant.lat, hydrant.lon),
-          }),
-        );
-        gl.drawElements(gl.TRIANGLES, state.hydrantCount, gl.UNSIGNED_SHORT, 0);
+      if (instancing) {
+        this.instanceBatch.reset();
+        for (const hydrant of this.hydrantInstances) {
+          this.instanceBatch.push(
+            hydrantModelMatrix({
+              lat: hydrant.lat,
+              lon: hydrant.lon,
+              headingDeg: hydrant.headingDeg,
+              altitudeMetres: this.groundHeight(hydrant.lat, hydrant.lon),
+            }),
+            frame.view,
+            PALETTE_WHITE,
+            ZERO_SHADE,
+          );
+        }
+        this.drawInstances(gl, state, this.instanceBatch, state.hydrantCount, instancing);
+      } else {
+        gl.uniform3f(state.uColor, PALETTE_WHITE[0], PALETTE_WHITE[1], PALETTE_WHITE[2]);
+        for (const hydrant of this.hydrantInstances) {
+          this.setVehicleModel(gl, state, hydrantModelMatrix({
+              lat: hydrant.lat,
+              lon: hydrant.lon,
+              headingDeg: hydrant.headingDeg,
+              altitudeMetres: this.groundHeight(hydrant.lat, hydrant.lon),
+            }),
+          );
+          gl.drawElements(gl.TRIANGLES, state.hydrantCount, gl.UNSIGNED_SHORT, 0);
+        }
       }
     }
     // The lake's own landmark. One body, one draw call, drawn before the paint
@@ -13905,6 +13199,106 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       // paint: without it the sphere is a flat disc with no side to it.
       this.bindVehiclePalette(gl, state, state.ballColours);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.ballIndices);
+      if (instancing) {
+        // Shots: one instanced draw with the ball's palette on. Every ghost,
+        // halo and ball is an instance in the same order the per-draw loop
+        // used, so a later sphere still covers an earlier one.
+        const ghosts = [0.8, 0.64, 0.48, 0.34, 0.22];
+        this.instanceBatch.reset();
+        for (const shot of state.shots) {
+          const shotGround = this.groundHeight(shot.lat, shot.lon);
+          const shotAltitude = shotGround + shot.altitude;
+          const ball = sizedBallMetres(
+            PAINTBALL_PIXELS,
+            this.matrixMetresPerPixel(
+              absolute,
+              shot.lat,
+              shot.lon,
+              shotAltitude,
+              gl.drawingBufferWidth,
+              gl.drawingBufferHeight,
+            ),
+          );
+          const paint = paintColorFor(shot.shooter);
+          const halo = paintGlow(paint);
+          const trail = this.shotPath.get(shot.id);
+          if (trail && trail.length > 1) {
+            for (let step = 0; step < ghosts.length; step += 1) {
+              const behind = trail[trail.length - 2 - step];
+              if (!behind) {
+                break;
+              }
+              this.instanceBatch.push(
+                paintballMatrix({
+                  lat: behind.lat,
+                  lon: behind.lon,
+                  altitudeMetres: this.groundHeight(behind.lat, behind.lon) + behind.altitude,
+                  sizeMetres: ball * ghosts[step],
+                }),
+                frame.view,
+                paint,
+              );
+            }
+          }
+          this.instanceBatch.push(
+            paintballMatrix({
+              lat: shot.lat,
+              lon: shot.lon,
+              altitudeMetres: shotAltitude,
+              sizeMetres: ball * PAINTBALL_HALO,
+            }),
+            frame.view,
+            halo,
+          );
+          this.instanceBatch.push(
+            paintballMatrix({
+              lat: shot.lat,
+              lon: shot.lon,
+              altitudeMetres: shotAltitude,
+              sizeMetres: ball,
+            }),
+            frame.view,
+            paint,
+          );
+        }
+        this.drawInstances(gl, state, this.instanceBatch, state.ballCount, instancing);
+        // Splats: no palette, one flat paint colour per lobe, all instances of
+        // the same sphere mesh.
+        this.setVehicleVertexColor(gl, state, false);
+        this.instanceBatch.reset();
+        for (const spot of state.splats) {
+          const paint = paintColorFor(spot.shooter);
+          const anchor = this.splatAnchor(spot, state, length);
+          const splat = sizedSplatMetres(
+            length,
+            this.matrixMetresPerPixel(
+              absolute,
+              anchor.lat,
+              anchor.lon,
+              anchor.altitudeMetres,
+              gl.drawingBufferWidth,
+              gl.drawingBufferHeight,
+            ),
+          );
+          for (const lobe of splatPattern(spot.id)) {
+            const offset = Math.hypot(lobe.east, lobe.north) * splat;
+            const bearing = (Math.atan2(lobe.east, lobe.north) * 180) / Math.PI;
+            const at =
+              offset > 0 ? offsetPoint(anchor.lat, anchor.lon, offset, bearing) : anchor;
+            this.instanceBatch.push(
+              paintballMatrix({
+                lat: at.lat,
+                lon: at.lon,
+                altitudeMetres: anchor.altitudeMetres,
+                sizeMetres: splat * lobe.size,
+              }),
+              frame.view,
+              paint,
+            );
+          }
+        }
+        this.drawInstances(gl, state, this.instanceBatch, state.ballCount, instancing);
+      } else {
       for (const shot of state.shots) {
         // Priced at the BALL's own position, not at the map's centre zoom: a
         // pitched chase camera has very different metres-per-pixel at the road
@@ -14011,6 +13405,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
           gl.drawElements(gl.TRIANGLES, state.ballCount, gl.UNSIGNED_SHORT, 0);
         }
       }
+      }
       // Back to shaded, for the cars the next frame draws first.
       gl.uniform1f(state.uUnlit, 0);
       gl.enable(gl.DEPTH_TEST);
@@ -14057,6 +13452,9 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       if (state.rotorShade) gl.deleteBuffer(state.rotorShade);
       if (state.rotorColours) gl.deleteBuffer(state.rotorColours);
       gl.deleteBuffer(state.rotorIndices);
+      gl.deleteBuffer(state.instMatrix);
+      gl.deleteBuffer(state.instColor);
+      gl.deleteBuffer(state.instShade);
       gl.deleteProgram(state.program);
     } catch {
       // The map may already have taken its context down with it.

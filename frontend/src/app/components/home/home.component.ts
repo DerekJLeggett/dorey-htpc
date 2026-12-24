@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { FacebookStatus } from '../../models/car-shopper.model';
@@ -119,6 +119,7 @@ interface StreamingService {
   templateUrl: './home.component.html',
   styleUrls: ['./home.component.css'],
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [RouterLink, ProxiedArtworkDirective],
 })
 export class HomeComponent implements OnInit, OnDestroy {

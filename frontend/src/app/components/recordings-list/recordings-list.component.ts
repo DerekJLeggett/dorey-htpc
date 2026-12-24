@@ -2,7 +2,12 @@ import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy, OnInit
 import { ActivatedRoute, Router } from '@angular/router';
 import { VideoControlsComponent } from '../video-controls/video-controls.component';
 import { LocalIptvRecordingsService, LocalIptvRecording } from '../../services/local-iptv-recordings.service';
-import { parseRecordingFileName } from '../../services/recording-filename.util';
+import { downloadBlob } from '../../services/file-download.util';
+import {
+  parseLegacyRecordingFilename,
+  parseRecordingFileName,
+  recordingTimestampLabel,
+} from '../../services/recording-filename.util';
 import { IptvRecordingSchedulerService } from '../../services/iptv-recording-scheduler.service';
 import { LocalIptvRecordingsComponent } from '../../services/local-iptv-recordings.component';
 import { DesktopRecordingsComponent } from '../desktop-recordings/desktop-recordings.component';
@@ -2675,31 +2680,13 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
     return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   }
   getRecordingTimestamp(rec: any): string {
-    if (!rec.fileName) return '';
-    const parsed = this.parseRecordingFilename(rec.fileName);
-    if (!parsed || !parsed.timestamp) return '';
-    const timestamp = parsed.timestamp;
-    const match = timestamp.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
-    if (!match) return '';
-    const [, year, month, day, hour, minute, second] = match;
-    const isoString = `${year}-${month}-${day}T${hour}:${minute}:${second}Z`;
-    const date = new Date(isoString);
-    return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const parsed = rec.fileName ? parseLegacyRecordingFilename(rec.fileName) : null;
+    return parsed ? recordingTimestampLabel(parsed.timestamp) : '';
   }
   getRecordingChannelName(rec: any): string {
     if (rec.channelName) return rec.channelName;
-    // fallback for legacy: try to parse from fileName
-    if ((rec as any).fileName) {
-      const parsed = this.parseRecordingFilename((rec as any).fileName);
-      if (parsed && parsed.channel) return parsed.channel;
-    }
-    return '';
-  }
-  parseRecordingFilename(fileName: string): any {
-    // Example: "CNN_20260205T020000Z.mp4"
-    const match = fileName.match(/^(.+?)_(\d{8}T\d{6}Z)/);
-    if (!match) return null;
-    return { channel: match[1], timestamp: match[2] };
+    const parsed = rec.fileName ? parseLegacyRecordingFilename(rec.fileName) : null;
+    return parsed?.channel ?? '';
   }
 
   private getRecordingResumeKey(rec: any): string | null {
@@ -3107,17 +3094,7 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
     // Local file: hand the OPFS File object to the browser as a download.
     try {
       const file: File = await this.localRecordings.getFile(rec.fileName);
-      const blobUrl = URL.createObjectURL(file);
-      const downloadLink = document.createElement('a');
-      downloadLink.href = blobUrl;
-      downloadLink.download = rec.fileName;
-      downloadLink.style.display = 'none';
-      document.body.appendChild(downloadLink);
-      downloadLink.click();
-      setTimeout(() => {
-        document.body.removeChild(downloadLink);
-        URL.revokeObjectURL(blobUrl);
-      }, 100);
+      downloadBlob(file, rec.fileName);
       console.log('[IPTV] Download completed for:', rec.fileName);
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);

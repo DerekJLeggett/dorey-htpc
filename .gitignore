@@ -119,4 +119,5 @@ replay_pid*.log
 # tauri-vnc container: staged deb (copied in by scripts/build-tauri-vnc-deb.sh)
 docker/tauri-vnc/*.deb
 lineup-out/
+live-full-out/
 parity-out/

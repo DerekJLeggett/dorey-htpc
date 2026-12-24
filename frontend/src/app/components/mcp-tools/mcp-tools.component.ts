@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 import {
@@ -42,6 +42,7 @@ const emptyDraft = (): McpDraft => ({
   standalone: true,
   imports: [CommonModule],
   templateUrl: './mcp-tools.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./mcp-tools.component.css'],
 })
 export class McpToolsComponent implements OnInit {

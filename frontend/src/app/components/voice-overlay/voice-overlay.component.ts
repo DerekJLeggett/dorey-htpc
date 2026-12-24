@@ -1,4 +1,4 @@
-import { Component, effect, inject } from '@angular/core';
+import { Component, effect, inject, ChangeDetectionStrategy } from '@angular/core';
 
 import { VoiceControlService } from '../../services/voice-control.service';
 import { ProfileService } from '../../services/profile.service';
@@ -14,6 +14,7 @@ import { ProfileService } from '../../services/profile.service';
   selector: 'app-voice-overlay',
   standalone: true,
   templateUrl: './voice-overlay.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './voice-overlay.component.css',
 })
 export class VoiceOverlayComponent {

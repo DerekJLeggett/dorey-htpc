@@ -1,3 +1,4 @@
+import { downloadText } from '../../services/file-download.util';
 import {
   Component,
   OnInit,
@@ -489,17 +490,7 @@ export class PodcastBrowserComponent implements OnInit {
     for (const ep of episodes) {
       m3u += `#EXTINF:-1,${ep.title || ''}\n${ep.link}\n`;
     }
-    const blob = new Blob([m3u], { type: 'audio/x-mpegurl' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${title || 'podcast'}.m3u`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }, 100);
+    downloadText(m3u, `${title || 'podcast'}.m3u`, 'audio/x-mpegurl');
   }
   /**
    * Save podcast subscriptions to localStorage

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the full live suite and lineup specs weekly (Sunday 05:00)
+
+[Timer]
+OnCalendar=Sun *-*-* 05:00:00
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

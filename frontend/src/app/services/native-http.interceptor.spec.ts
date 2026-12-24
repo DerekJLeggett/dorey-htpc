@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { lastValueFrom } from 'rxjs';
 
@@ -31,7 +31,7 @@ describe('nativeHttpInterceptor', () => {
     // when __TAURI_INTERNALS__ exists (desktop webview AND the LAN shim).
     (window as unknown as Record<string, unknown>)['__TAURI_INTERNALS__'] = {};
     await TestBed.configureTestingModule({
-      providers: [provideHttpClient(withInterceptors([nativeHttpInterceptor]))],
+      providers: [provideHttpClient(withXhr(), withInterceptors([nativeHttpInterceptor]))],
     }).compileComponents();
     http = TestBed.inject(HttpClient);
     pluginFetch.mockReset();

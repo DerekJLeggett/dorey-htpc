@@ -93,6 +93,7 @@ import { PodcastChapterRailComponent } from '../components/podcast-chapter-rail/
   </div>
   }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .pnp-shell { position: sticky; bottom: 0; z-index: 50; }
     .pnp-video { display: none; background: #000; }

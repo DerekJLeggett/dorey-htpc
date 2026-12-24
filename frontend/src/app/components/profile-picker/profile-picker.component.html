@@ -3,7 +3,7 @@
     aria-haspopup="dialog" [attr.aria-expanded]="open()"
     [attr.aria-label]="'Switch profile: ' + (profiles.activeProfile()?.name ?? 'Default')"
     [title]="'Profile: ' + (profiles.activeProfile()?.name ?? 'Default')">
-    <span class="pp-chip__icon" aria-hidden="true">{{ iconFor(profiles.activeProfile()?.icon) }}</span>
+    <span class="pp-chip__icon" aria-hidden="true">{{ iconFor($safeNavigationMigration(profiles.activeProfile()?.icon)) }}</span>
     <span class="pp-chip__name">{{ profiles.activeProfile()?.name ?? 'Default' }}</span>
   </button>
 

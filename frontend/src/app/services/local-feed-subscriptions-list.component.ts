@@ -81,6 +81,7 @@ import type { FeedItem } from './feed-content.service';
     }
   </section>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     /* Opaque dark panel + explicit colors: the old translucent rgba(15,17,23,.5)
        background plus inherited ink composited to a mid gray on the light

@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, OnChanges, SimpleChanges, signal, inject, Output, EventEmitter } from '@angular/core';
+import { Component, Input, OnInit, OnChanges, SimpleChanges, signal, inject, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import { SourceSynopsisComponent } from '../source-synopsis/source-synopsis.component';
@@ -18,6 +18,7 @@ import { LocalFeedSubscriptionService } from '../../services/local-feed-subscrip
   standalone: true,
   imports: [CommonModule, ProxiedArtworkDirective, SourceSynopsisComponent],
   templateUrl: './subscription-feed-view.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./subscription-feed-view.component.css']
 })
 export class SubscriptionFeedViewComponent implements OnInit, OnChanges {

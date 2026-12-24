@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import { VicinityAlertsService } from '../../services/vicinity-alerts.service';
 import {
   alertTone,
@@ -38,6 +38,7 @@ import {
       </button>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       /* contents, so the line is a child of the bar's own flex row rather than

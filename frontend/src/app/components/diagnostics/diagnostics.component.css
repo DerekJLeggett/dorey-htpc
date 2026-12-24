@@ -2,6 +2,13 @@
   display: block;
   padding: 1.5rem;
   color: var(--text-primary);
+  --diag-warn: #c62828;
+  --diag-warn-soft: #fdecea;
+}
+
+:host-context([data-theme="dark"]) {
+  --diag-warn: #ff8a80;
+  --diag-warn-soft: rgba(255, 138, 128, 0.12);
 }
 
 .diag-page {
@@ -33,6 +40,19 @@ h1 {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+.diag-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.diag-toggle input {
+  cursor: pointer;
 }
 
 .diag-card {
@@ -79,6 +99,23 @@ h1 {
   border-radius: 999px;
   font-size: 0.78rem;
   color: var(--text-primary);
+}
+
+.diag-pill--warn {
+  border-color: var(--diag-warn);
+  background: var(--diag-warn-soft);
+  color: var(--diag-warn);
+  font-weight: 600;
+}
+
+.diag-row--warn th {
+  color: var(--diag-warn);
+}
+
+.diag-hint {
+  margin: 0.35rem 0 0;
+  color: var(--diag-warn);
+  font-size: 0.9rem;
 }
 
 .diag-errors {

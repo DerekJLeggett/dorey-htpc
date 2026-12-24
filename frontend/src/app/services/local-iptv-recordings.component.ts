@@ -68,6 +68,7 @@ import { LocalIptvRecordingsService, LocalIptvRecording } from './local-iptv-rec
   </div>
   }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     /* Opaque panel + explicit colors — see local-feed-subscriptions-list:
        translucent bg plus inherited ink failed axe contrast on both the dark

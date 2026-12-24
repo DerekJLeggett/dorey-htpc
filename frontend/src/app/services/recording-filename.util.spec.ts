@@ -1,4 +1,12 @@
-import { buildRecordingFileName, parseRecordingFileName, sanitizeFileNamePart } from './recording-filename.util';
+import { describe, expect, it } from 'vitest';
+import {
+  buildRecordingFileName,
+  parseLegacyRecordingFilename,
+  parseRecordingFileName,
+  recordingStampDate,
+  recordingTimestampLabel,
+  sanitizeFileNamePart,
+} from './recording-filename.util';
 
 describe('recording-filename.util', () => {
   it('builds Show__Channel_date names and parses them back', () => {
@@ -44,5 +52,41 @@ describe('recording-filename.util', () => {
     const parsed = parseRecordingFileName('some-other-file.mp4', fb);
     expect(parsed.descriptive).toBe(false);
     expect(parsed.date).toBe(fb);
+  });
+
+  it('parses legacy channel_show_timestamp names and channel_timestamp names', () => {
+    expect(parseLegacyRecordingFilename('CNN_Show_Title_20260205T020000Z.mp4')).toEqual({
+      channel: 'CNN',
+      show: 'Show Title',
+      timestamp: '20260205T020000Z',
+    });
+    expect(parseLegacyRecordingFilename('CNN_20260205T020000Z.webm')).toEqual({
+      channel: 'CNN',
+      show: '',
+      timestamp: '20260205T020000Z',
+    });
+    expect(parseLegacyRecordingFilename('CNN_20260205T020000Z.TS')).not.toBeNull();
+  });
+
+  it('rejects legacy names without a timestamp', () => {
+    expect(parseLegacyRecordingFilename('')).toBeNull();
+    expect(parseLegacyRecordingFilename(null)).toBeNull();
+    expect(parseLegacyRecordingFilename('CNN_Show.mp4')).toBeNull();
+    expect(parseLegacyRecordingFilename('CNN_20260205T020000Z.mkv')).toBeNull();
+    expect(parseLegacyRecordingFilename('CNN_20260205T020000Z_bad.mp4')).toBeNull();
+  });
+
+  it('converts a compact UTC stamp to a date and label', () => {
+    const date = recordingStampDate('20260205T020000Z');
+    expect(date?.toISOString()).toBe('2026-02-05T02:00:00.000Z');
+    expect(recordingStampDate('not-a-stamp')).toBeNull();
+    expect(recordingStampDate('20269999T999999Z')).toBeNull();
+    expect(recordingTimestampLabel('20260205T020000Z')).toBe(
+      new Date('2026-02-05T02:00:00Z').toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    );
+    expect(recordingTimestampLabel('bad')).toBe('');
   });
 });

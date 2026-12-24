@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 import { isBrowserKiosk } from '../../services/platform-info';
@@ -36,6 +36,7 @@ import { isBrowserKiosk } from '../../services/platform-info';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .install-prompt {
       position: fixed;

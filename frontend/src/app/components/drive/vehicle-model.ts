@@ -958,25 +958,49 @@ attribute vec3 aPos;
 attribute vec3 aNormal;
 attribute vec3 aColor;
 attribute float aShade;
+// Per-instance affine matrix: three columns plus their translation parts.
+// A normal draw leaves these at the disabled-attribute defaults, which build
+// the identity matrix, so one program covers both paths.
+attribute vec4 aInstX;
+attribute vec4 aInstY;
+attribute vec4 aInstZ;
+attribute vec3 aInstColor;
+attribute vec4 aInstShade;
 uniform mat4 uMatrix;
 uniform mat4 uModel;
 uniform mediump float uSedan;
+uniform float uFogScale;
 varying vec3 vNormal;
 varying vec3 vLocal;
 varying vec3 vEye;
 varying vec3 vColor;
+varying vec3 vTint;
 varying float vShade;
+varying vec4 vInstShade;
+varying float vFogDistance;
 void main() {
   // Keep the baked coordinates for trim. The body and its separate roof bar
   // share a 1.58 m roof height and 1.85 m cabin width at the 4.6 m scale.
   vec3 scale = uSedan > 0.5 ? vec3(0.93, 1.0, 0.675) : vec3(1.0);
-  vec4 world = uModel * vec4(aPos * scale, 1.0);
+  mat4 instance = mat4(
+    vec4(aInstX.xyz, 0.0),
+    vec4(aInstY.xyz, 0.0),
+    vec4(aInstZ.xyz, 0.0),
+    vec4(aInstX.w, aInstY.w, aInstZ.w, 1.0));
+  mat4 placement = uModel * instance;
+  vec4 world = placement * vec4(aPos * scale, 1.0);
   vEye = normalize(-world.xyz);
   vLocal = aPos;
-  vNormal = normalize(mat3(uModel) * (aNormal / scale));
+  vNormal = normalize(mat3(placement) * (aNormal / scale));
   // The attribute is drawn NORMALISED (gl.UNSIGNED_BYTE), so it arrives 0…1.
   vColor = aColor;
+  vTint = aInstColor;
   vShade = aShade;
+  vInstShade = aInstShade;
+  // Camera-relative space makes this the distance from the eye, in metres
+  // once uFogScale is set. It is zero when the layer falls back to absolute
+  // matrices, which keeps the fallback unfogged.
+  vFogDistance = length(world.xyz) * uFogScale;
   gl_Position = uMatrix * world;
 }
 `;
@@ -991,7 +1015,10 @@ uniform vec3 uSunTint;
 uniform vec4 uBuildingShade;
 uniform vec3 uAmbient;
 varying vec3 vColor;
+varying vec3 vTint;
 varying float vShade;
+varying vec4 vInstShade;
+varying float vFogDistance;
 uniform vec3 uColor;
 uniform vec3 uLight;
 uniform vec3 uSky;
@@ -999,10 +1026,13 @@ uniform float uUnlit;
 uniform float uVertexColor;
 // How much sky a painted body mirrors, 0…1: the hour's sheen.
 uniform float uGloss;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
 void main() {
   vec3 n = normalize(vNormal);
   vec3 l = normalize(uLight);
-  float lambert = max(dot(n, l), 0.0);
+  // A small wrap keeps the terminator from going flat black on curved panels.
+  float lambert = max((dot(n, l) + 0.1) / 1.1, 0.0);
   // Sky above, road below: one Lambert term on a fixed light leaves every box
   // with no up or down, which is why a black car used to vanish into a road.
   //
@@ -1011,23 +1041,31 @@ void main() {
   // Baked occlusion: a crease where two parts meet is dark, and smooth-shaded
   // faces everywhere else. vShade is 1 when the mesh carried no AO at all.
   float ao = mix(0.55, 1.0, clamp(vShade, 0.0, 1.0));
-  vec3 base = mix(uColor, uColor * vColor, uVertexColor);
+  vec3 tint = uColor * vTint;
+  vec3 base = mix(tint, tint * vColor, uVertexColor);
   // Camera-relative vertices make the highlight move across a curved panel.
   vec3 eye = normalize(vEye);
   vec3 halfDir = normalize(l + eye);
-  float sheen = pow(max(dot(n, halfDir), 0.0), 24.0) * uGloss * uVertexColor * (1.0 - uUnlit);
+  float glintPower = mix(10.0, 72.0, clamp(uGloss * 3.0, 0.0, 1.0));
+  float sheen = pow(max(dot(n, halfDir), 0.0), glintPower) * uGloss * uVertexColor * (1.0 - uUnlit);
+  // Fresnel rim: grazing edges pick up the sky and separate a dark body from
+  // the dark road behind it, whatever its paint.
+  float rim = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 3.5)
+    * (0.35 + 0.65 * sky) * uGloss * (1.0 - uUnlit);
   // Broad cool skylight over the shoulders of the body, under the key highlight.
   float coat = smoothstep(0.53, 0.95, sky) * uGloss * uVertexColor * ao;
   // The front axle is at negative local Y. Preserve sky reflections and
   // emissive lenses while direct light fades across the moving body.
   vec2 uv = clamp(vLocal.xy * vec2(2.5, 1.0) + 0.5, 0.0, 1.0);
-  vec2 sides = mix(uBuildingShade.xy, uBuildingShade.zw, uv.y);
+  vec4 shadeMask = uBuildingShade + vInstShade;
+  vec2 sides = mix(shadeMask.xy, shadeMask.zw, uv.y);
   float shade = smoothstep(0.08, 0.92, mix(sides.x, sides.y, uv.x));
   float sun = 1.0 - shade * 0.94;
   vec3 indirect = uAmbient * mix(vec3(1.0), vec3(0.69, 0.78, 0.91), shade);
   sheen *= sun;
   vec3 lit = base * ((ambient * indirect + uSunTint * (0.55 * lambert * sun)) * ao)
-    + uSunTint * sheen * (1.0 - base * 0.35) + vec3(0.13, 0.21, 0.31) * coat;
+    + uSunTint * sheen * (1.0 - base * 0.35) + vec3(0.13, 0.21, 0.31) * coat
+    + vec3(0.55, 0.64, 0.78) * rim * ao * 0.45 + base * rim * 0.3;
   // The sedan bake maps saturated glass and lamp faces to the paint channel.
   // Mask them in the mesh's local coordinates, keeping the roof pillars painted.
   if (uSedan == 1.0) {
@@ -1063,6 +1101,11 @@ void main() {
       lit = vec3(0.045, 0.05, 0.06) + vec3(0.065 * smoothstep(0.6, 1.0, radius));
     }
   }
-  gl_FragColor = vec4(mix(lit, base, uUnlit), 1.0);
+  vec3 outColor = mix(lit, base, uUnlit);
+  // Distance haze: far cars fade toward the hour's horizon colour instead of
+  // staying as crisp as the one under the camera. Unlit paint stays bright.
+  float fog = 1.0 - exp(-uFogDensity * max(vFogDistance, 0.0));
+  outColor = mix(outColor, uFogColor, fog * (1.0 - uUnlit));
+  gl_FragColor = vec4(outColor, 1.0);
 }
 `;

@@ -2,6 +2,11 @@ import { Component, ChangeDetectionStrategy, untracked } from '@angular/core';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import { AiAskComponent } from '../ai-ask/ai-ask.component';
 import { tvShowAiContext } from '../../services/ai-context.util';
+import { downloadBlob } from '../../services/file-download.util';
+import {
+  parseLegacyRecordingFilename,
+  recordingTimestampLabel,
+} from '../../services/recording-filename.util';
 import { ChannelInfoCardComponent } from '../channel-info-card/channel-info-card.component';
 import { DatePipe, CommonModule } from '@angular/common';
 import { signal, computed, inject, viewChild } from '@angular/core';
@@ -25,7 +30,14 @@ import { formatPsipStarts, pickPsipChannel } from './live-psip.util';
 import { guideAiringAt, psipAgreesWithGuide } from './psip-guide.util';
 import { nextEpgSelection } from './epg-nav.util';
 import { guideNeedsRefresh, guideRefreshHours } from './guide-refresh.util';
-import { tvAiringCategory } from './tv-category.util';
+import { tvAiringCategory, tvCategoryColor, tvCategoryTextColor } from './tv-category.util';
+import {
+  buildGuideYouTubeEmbed,
+  mergeShowSlots,
+  normalizeEpgTimeline,
+  parseGuideDate,
+  parseGuideUtc,
+} from './iptv-epg.util';
 import {
   collectUpcomingMovies,
   isMovieOnNow,
@@ -98,6 +110,15 @@ import {
   filterCatalogStations,
   hasCatalogFilters,
 } from './catalog-filters';
+import {
+  artworkImgSrc,
+  formatCast,
+  formatMetadata,
+  getShowMetadata,
+  hasCast,
+  isCastArrayValid,
+  parseCast,
+} from './show-details.util';
 
 /** Locale params for the EPG timeline; ISO 639-3 language codes are expected by the backend. */
 const ISO6393_BY_CODE2: Record<string, string> = {
@@ -132,25 +153,6 @@ function languageLabel(code: string): string {
   const name = LANGUAGE_NAMES[code.toLowerCase()];
   return name ? `${name} (${code})` : code;
 }
-
-const CATEGORY_COLORS: Record<string, string> = {
-  'News': '#e53935',      // Red
-  'Sports': '#43a047',    // Green
-  'Movies': '#1e88e5',    // Blue
-  'Kids': '#fbc02d',      // Yellow
-  'Music': '#8e24aa',     // Purple
-  'Documentary': '#00897b', // Teal
-  'Lifestyle': '#fb8c00', // Orange
-  'Education': '#3949ab', // Indigo
-  'Shopping': '#c62828',  // Dark Red
-  'Weather': '#00acc1',   // Cyan
-  'Religious': '#6d4c41', // Brown
-  'Travel': '#7cb342',    // Light Green
-  'Comedy': '#f06292',    // Pink
-  'Drama': '#5e35b1',     // Deep Purple
-  'Classic': '#757575',   // Grey
-  // Add more categories as needed
-};
 
 @Component({
   selector: 'app-iptv-viewer',
@@ -1404,23 +1406,9 @@ export class IptvViewerComponent {
    * Converts server time (array or string) to Date object for local time rendering
    */
   public toLocalDate(val: any): Date {
-    if (Array.isArray(val) && val.length >= 5) {
-      // Treat as UTC array
-      return new Date(Date.UTC(val[0], val[1] - 1, val[2], val[3], val[4]));
-    } else if (typeof val === 'string') {
-      // Match ISO with or without seconds
-      const isoMatch = val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/);
-      if (isoMatch) {
-        const parts = val.split(/[-T:]/).map(Number);
-        const [year, month, day, hour, minute] = parts;
-        const second = parts.length > 5 ? parts[5] : 0;
-        return new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-      }
-      const d = new Date(val);
-      if (!isNaN(d.getTime())) return d;
-    }
-    return new Date(val);
+    return parseGuideDate(val);
   }
+
   // Computed signal for EPG half-hour slots
   /**
    * The local half-hour the grid starts at, as a SIGNAL.
@@ -1814,38 +1802,15 @@ export class IptvViewerComponent {
     );
   }
 
-  // Parse cast from string or array
+  /**
+   * Normalize a cast value (array of names/objects, or a JSON string).
+   */
   parseCast(cast: any): Array<{ name: string; characterName?: string; personId?: string }> {
-    if (Array.isArray(cast)) {
-      return cast
-        .map((member) => {
-          if (typeof member === 'string') {
-            return { name: member };
-          }
-          if (member && typeof member === 'object') {
-            return {
-              name: String(member.name ?? '').trim(),
-              characterName: member.characterName,
-              personId: member.personId
-            };
-          }
-          return null;
-        })
-        .filter((member): member is { name: string; characterName?: string; personId?: string } =>
-          !!member && member.name.length > 0
-        );
-    }
-    if (typeof cast === 'string') {
-      try {
-        const arr = JSON.parse(cast);
-        if (Array.isArray(arr)) return this.parseCast(arr);
-      } catch { }
-    }
-    return [];
+    return parseCast(cast);
   }
 
   hasCast(cast: any): boolean {
-    return this.parseCast(cast).length > 0;
+    return hasCast(cast);
   }
 
   /**
@@ -1884,42 +1849,6 @@ export class IptvViewerComponent {
     return urls;
   }
 
-  /**
-   * src for one list of the show-details modal's images. The SD-sidecar
-   * branch supplies full data: URLs, and locally collected IPTV rows carry
-   * their own XMLTV icon, so anything absolute is used as-is. A bare filename
-   * used to be composed against the catalog's `/api/epg/artwork` base, which
-   * is gone with the central API — it now simply yields no image.
-   */
-  artworkImgSrc(img: string): string {
-    if (!img) return '';
-    if (
-      img.startsWith('data:') ||
-      img.startsWith('blob:') ||
-      img.startsWith('http://') ||
-      img.startsWith('https://') ||
-      img.startsWith('/')
-    ) {
-      return img;
-    }
-    return '';
-  }
-
-  getShowMetadata(show: EpgEntry | null): Array<{ label: string; value: string }> {
-    if (!show) {
-      return [];
-    }
-
-    const metadata: Array<{ label: string; value: string | undefined }> = [
-      { label: 'Episode', value: show.episodeTitle },
-      { label: 'Season', value: show.seasonNum },
-      { label: 'Episode #', value: show.episodeNum },
-      { label: 'Category', value: show.category },
-      { label: 'Rating', value: show.rating }
-    ];
-
-    return metadata.filter((item): item is { label: string; value: string } => !!item.value && item.value.trim().length > 0);
-  }
   /**
    * TrackBy function for EPG show slots
    * Uses index, slot, and timeline.stationId for stable tracking
@@ -2064,28 +1993,6 @@ export class IptvViewerComponent {
   setCastArr(castArr: Array<{ name: string; characterName?: string; personId?: string }>) {
     this.castArr = castArr;
   }
-  /**
-   * Checks if castArr is a non-empty array of objects (with name property)
-   */
-  isCastArrayValid(castArr: any): boolean {
-    return Array.isArray(castArr) && castArr.length > 0 && typeof castArr[0] === 'object' && !!castArr[0].name;
-  }
-  /**
-   * Pretty-print cast JSON for fallback display
-   */
-  formatCast(cast: any): string {
-    if (typeof cast === 'string') {
-      try {
-        const obj = JSON.parse(cast);
-        return JSON.stringify(obj, null, 2);
-      } catch (e) {
-        return cast;
-      }
-    }
-    return typeof cast === 'object' ? JSON.stringify(cast, null, 2) : String(cast);
-  }
-
-  // ...existing imports and code...
   public toggleCastCollapsed() {
     this.castCollapsed.update((v: boolean) => !v);
   }
@@ -2093,19 +2000,41 @@ export class IptvViewerComponent {
   // Duplicate stopPlayback() removed. Use the implementation earlier in the file.
 
   /**
+   * src for one list of the show-details modal's images. The SD-sidecar
+   * branch supplies full data: URLs, and locally collected IPTV rows carry
+   * their own XMLTV icon, so anything absolute is used as-is. A bare filename
+   * used to be composed against the catalog's `/api/epg/artwork` base, which
+   * is gone with the central API — it now simply yields no image.
+   */
+  artworkImgSrc(img: string): string {
+    return artworkImgSrc(img);
+  }
+
+  getShowMetadata(show: EpgEntry | null): Array<{ label: string; value: string }> {
+    return getShowMetadata(show);
+  }
+
+  /**
+   * Checks if castArr is a non-empty array of objects (with name property)
+   */
+  isCastArrayValid(castArr: any): boolean {
+    return isCastArrayValid(castArr);
+  }
+
+  /**
+   * Pretty-print cast JSON for fallback display
+   */
+  formatCast(cast: any): string {
+    return formatCast(cast);
+  }
+
+  /**
    * Pretty-print metadata JSON for display
    */
   formatMetadata(metadata: any): string {
-    let obj = metadata;
-    if (typeof metadata === 'string') {
-      try {
-        obj = JSON.parse(metadata);
-      } catch (e) {
-        return metadata;
-      }
-    }
-    return JSON.stringify(obj, null, 2);
+    return formatMetadata(metadata);
   }
+
   closeShowSearchResults(): void {
     this.showShowSearchResults.set(false);
     this.showSearchResults.set([]);
@@ -4805,10 +4734,7 @@ export class IptvViewerComponent {
    * Helper: always parse as UTC if no timezone present
    */
   private parseUtc(dateStr: any): Date {
-    if (typeof dateStr !== 'string' || !dateStr.trim()) {
-      return new Date(0); // Default to epoch if invalid
-    }
-    return new Date(dateStr.trim());
+    return parseGuideUtc(dateStr);
   }
 
   /**
@@ -4881,73 +4807,8 @@ export class IptvViewerComponent {
       timeline = this.epgTimelineMap()[stationKey] || [];
     }
 
-    // Normalize EPG entry times: convert [YYYY,MM,DD,HH,mm] arrays to ISO strings for both snake_case and camelCase
-    function toIsoString(val: any) {
-      if (Array.isArray(val) && val.length >= 5) {
-        const [y, m, d, h, min] = val;
-        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}:00Z`;
-      }
-      return val;
-    }
-    function normalizeEpgEntry(entry: any): any {
-      return {
-        ...entry,
-        start_time: toIsoString(entry.start_time ?? entry.startTime),
-        end_time: toIsoString(entry.end_time ?? entry.endTime),
-        startTime: toIsoString(entry.startTime ?? entry.start_time),
-        endTime: toIsoString(entry.endTime ?? entry.end_time),
-      };
-    }
-    timeline = timeline.map(normalizeEpgEntry);
-
-    // Deduplicate shows by start/end/title (handles backend duplicates)
-    const seen = new Set<string>();
-    timeline = timeline.filter(e => {
-      const start = e.start_time ?? e.startTime ?? '';
-      const end = e.end_time ?? e.endTime ?? '';
-      const title = e.title || e["title"] || '';
-      const key = `${start}|${end}|${title}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-
-    // Merge cells for shows spanning multiple segments
-    const merged: Array<{ show: EpgEntry | null, startSlot: string, colspan: number }> = [];
-    let i = 0;
-    while (i < slots.length) {
-      const slot = slots[i];
-      const slotStart = slot.utc;
-      const slotEnd = new Date(slotStart.getTime() + 30 * 60 * 1000);
-      const show = timeline.find(e => {
-        const showStart = this.parseUtc(e.start_time ?? e.startTime ?? '');
-        const showEnd = this.parseUtc(e.end_time ?? e.endTime ?? '');
-        return showStart < slotEnd && showEnd > slotStart;
-      });
-      if (show) {
-        // Calculate colspan: how many consecutive slots does this show cover?
-        const showStart = this.parseUtc(show.start_time ?? show.startTime ?? '');
-        const showEnd = this.parseUtc(show.end_time ?? show.endTime ?? '');
-        let colspan = 0;
-        let j = i;
-        while (j < slots.length) {
-          const segStart = slots[j].utc;
-          const segEnd = new Date(segStart.getTime() + 30 * 60 * 1000);
-          if (showStart < segEnd && showEnd > segStart) {
-            colspan++;
-            j++;
-          } else {
-            break;
-          }
-        }
-        merged.push({ show, startSlot: slot.label, colspan });
-        i += colspan;
-      } else {
-        merged.push({ show: null, startSlot: slot.label, colspan: 1 });
-        i++;
-      }
-    }
-    return merged;
+    timeline = normalizeEpgTimeline(timeline);
+    return mergeShowSlots(slots, timeline);
   }
   // --- Available Recordings ---
   availableRecordings = signal<any[]>([]);
@@ -5467,17 +5328,7 @@ export class IptvViewerComponent {
     if (!this.recordedChunks.length) return;
     const blob = new Blob(this.recordedChunks, { type: 'video/webm' });
     const filename = (this.currentChannel()?.channelName?.replace(/[^a-z0-9]+/gi, '_') || 'iptv_recording') + '_' + new Date().toISOString().replace(/[:.]/g, '-') + '.webm';
-    // Fallback: download via anchor
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }, 100);
+    downloadBlob(blob, filename);
   }
   displayChannels = computed(() => this.displayedChannels());
 
@@ -5903,59 +5754,9 @@ export class IptvViewerComponent {
    * Build a YouTube embed URL from a variety of URL shapes
    */
   private buildYouTubeEmbed(url: string, privacy: boolean): string | null {
-    const origin = window.location.origin;
-    const params = new URLSearchParams({
-      autoplay: '1',
-      modestbranding: '1',
-      rel: '0',
-      iv_load_policy: '3',
-      disablekb: '1',
-      playsinline: '1',
-      enablejsapi: '1',
-      origin
-    });
-    const domain = privacy ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
-
-    // watch?v=VIDEO_ID
-    const watchMatch = url.match(/[?&]v=([^&]+)/);
-    if (watchMatch && watchMatch[1]) {
-      return `${domain}/embed/${watchMatch[1]}?${params.toString()}`;
-    }
-
-    // youtu.be/VIDEO_ID
-    const shortMatch = url.match(/youtu\.be\/([^?&]+)/);
-    if (shortMatch && shortMatch[1]) {
-      return `${domain}/embed/${shortMatch[1]}?${params.toString()}`;
-    }
-
-    // youtube.com/embed/VIDEO_ID
-    const embedMatch = url.match(/\/embed\/([^?&]+)/);
-    if (embedMatch && embedMatch[1]) {
-      return `${domain}/embed/${embedMatch[1]}?${params.toString()}`;
-    }
-
-    // youtube.com/live/VIDEO_ID
-    const livePath = url.match(/\/live\/([^?&]+)/);
-    if (livePath && livePath[1]) {
-      return `${domain}/embed/${livePath[1]}?${params.toString()}`;
-    }
-
-    // playlist -> videoseries
-    const listMatch = url.match(/[?&]list=([^&]+)/);
-    if (listMatch && listMatch[1]) {
-      const qs = new URLSearchParams(params);
-      qs.set('list', listMatch[1]);
-      return `${domain}/embed/videoseries?${qs.toString()}`;
-    }
-
-    // live_stream by channel ID
-    const channelMatch = url.match(/[?&]channel=([^&]+)/);
-    if (channelMatch && channelMatch[1]) {
-      return `${domain}/embed/live_stream?channel=${channelMatch[1]}&${params.toString()}`;
-    }
-
-    return null;
+    return buildGuideYouTubeEmbed(url, privacy, window.location.origin);
   }
+
 
   /**
    * Check if stream is available and provide helpful error messages
@@ -6180,138 +5981,12 @@ export class IptvViewerComponent {
     }
   }
 
-  private mapLocaleToCountryCode(locale: string): string | null {
-    // Map common locale codes to ISO 3166-1 alpha-2 country codes
-    const localeMap: Record<string, string> = {
-      'en-US': 'US',
-      'en-GB': 'GB',
-      'en-CA': 'CA',
-      'en-AU': 'AU',
-      'fr-FR': 'FR',
-      'fr-CA': 'CA',
-      'de-DE': 'DE',
-      'es-ES': 'ES',
-      'es-MX': 'MX',
-      'it-IT': 'IT',
-      'pt-BR': 'BR',
-      'pt-PT': 'PT',
-      'nl-NL': 'NL',
-      'pl-PL': 'PL',
-      'ru-RU': 'RU',
-      'ja-JP': 'JP',
-      'ko-KR': 'KR',
-      'zh-CN': 'CN',
-      'zh-TW': 'TW',
-      'ar-SA': 'SA',
-      'tr-TR': 'TR',
-      'sv-SE': 'SE',
-      'da-DK': 'DK',
-      'no-NO': 'NO',
-      'fi-FI': 'FI'
-    };
-    return localeMap[locale] || null;
-  }
-
-  private mapLocaleToCountry(locale: string): string | null {
-    // Map common locale codes to country names
-    const localeMap: Record<string, string> = {
-      'en-US': 'United States',
-      'en-GB': 'United Kingdom',
-      'en-CA': 'Canada',
-      'en-AU': 'Australia',
-      'fr-FR': 'France',
-      'fr-CA': 'Canada',
-      'de-DE': 'Germany',
-      'es-ES': 'Spain',
-      'es-MX': 'Mexico',
-      'it-IT': 'Italy',
-      'pt-BR': 'Brazil',
-      'pt-PT': 'Portugal',
-      'nl-NL': 'Netherlands',
-      'pl-PL': 'Poland',
-      'ru-RU': 'Russia',
-      'ja-JP': 'Japan',
-      'ko-KR': 'South Korea',
-      'zh-CN': 'China',
-      'zh-TW': 'Taiwan',
-      'ar-SA': 'Saudi Arabia',
-      'tr-TR': 'Turkey',
-      'sv-SE': 'Sweden',
-      'da-DK': 'Denmark',
-      'no-NO': 'Norway',
-      'fi-FI': 'Finland'
-    };
-    return localeMap[locale] || null;
-  }
-
-  public categoryColorMap(showOrCat?: string | string[] | Record<string, any> | null) {
-    const bucket = tvAiringCategory(showOrCat);
-    if (bucket && CATEGORY_COLORS[bucket]) {
-      return CATEGORY_COLORS[bucket];
-    }
-    const genre = this.resolveGenreName(showOrCat);
-    if (!genre) return '#e3eaf7';
-    const direct = CATEGORY_COLORS[genre] ?? CATEGORY_COLORS[genre.toLowerCase()] ?? null;
-    if (direct) return direct;
-
-    const normalized = genre.toLowerCase();
-    const match = Object.keys(CATEGORY_COLORS).find((key) => key.toLowerCase() === normalized);
-    if (match) { return CATEGORY_COLORS[match]; }
-
-    // Raw provider categories ("Comedy film", "American football") fall back
-    // to their top-level bucket color so tiles stop rendering grey.
-    return '#e3eaf7';
+  public categoryColorMap(showOrCat?: string | string[] | Record<string, any> | null): string {
+    return tvCategoryColor(showOrCat);
   }
 
   public categoryTextColor(showOrCat?: string | string[] | Record<string, any> | null): string {
-    const bg = this.categoryColorMap(showOrCat);
-    const hex = bg.replace('#', '');
-    if (hex.length !== 6) return '#111827';
-    const r = parseInt(hex.slice(0, 2), 16);
-    const g = parseInt(hex.slice(2, 4), 16);
-    const b = parseInt(hex.slice(4, 6), 16);
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return luminance > 0.6 ? '#111827' : '#ffffff';
-  }
-
-  private resolveGenreName(input?: string | string[] | Record<string, any> | null): string | null {
-    if (!input) return null;
-
-    const values: any[] = [];
-    if (typeof input === 'string') {
-      values.push(input);
-    } else if (Array.isArray(input)) {
-      values.push(...input);
-    } else {
-      values.push((input as Record<string, any>)['category']);
-      values.push((input as Record<string, any>)['genre']);
-      values.push((input as Record<string, any>)['genres']);
-      const metadata = (input as Record<string, any>)['metadata'];
-      if (metadata) {
-        values.push(metadata.categories, metadata['categories']);
-      }
-    }
-
-    for (const value of values) {
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          const text = this.normalizeGenreText(item);
-          if (text) return text;
-        }
-      } else {
-        const text = this.normalizeGenreText(value);
-        if (text) return text;
-      }
-    }
-
-    return null;
-  }
-
-  private normalizeGenreText(value: any): string | null {
-    if (value == null) return null;
-    const text = String(value).trim();
-    if (!text) return null;
-    return text.replace(/\s+/g, ' ');
+    return tvCategoryTextColor(showOrCat);
   }
 
   formatDate(dateStr: string | undefined): string {
@@ -6328,93 +6003,30 @@ export class IptvViewerComponent {
     return (bytes / Math.pow(k, i)).toFixed(2) + ' ' + sizes[i];
   }
 
-  /**
-   * Parse recording filename to extract channel, show, and timestamp
-   * Format: {channelName}_{showTitle}_{timestamp}.mp4
-   */
-  parseRecordingFilename(fileName: string): { channel: string, show: string, timestamp: string } | null {
-    if (!fileName) return null;
-
-    // Remove file extension
-    const nameWithoutExt = fileName.replace(/\.(mp4|ts|webm)$/i, '');
-
-    // Split by underscore - last part is timestamp, second-to-last is show, rest is channel
-    const parts = nameWithoutExt.split('_');
-    if (parts.length < 3) return null;
-
-    // Last part is timestamp (format: 20260205T020000Z)
-    const timestamp = parts[parts.length - 1];
-
-    // Second to last part is the start of show title
-    // But show title might contain underscores that were kept, so we need to find where it starts
-    // Look for the timestamp pattern to determine split point
-    const timestampPattern = /^\d{8}T\d{6}Z$/;
-
-    // Find where timestamp starts (last segment matching pattern)
-    let timestampIndex = parts.length - 1;
-    if (!timestampPattern.test(parts[timestampIndex])) {
-      // If last part isn't a timestamp, we can't parse reliably
-      return null;
-    }
-
-    // Everything before the timestamp could be channel_show or just show
-    // We need to find the split. Common pattern: look for capital letter after underscore
-    // or assume channel is first part, show is everything between first and timestamp
-
-    // Simple approach: channel is first part, show is everything from part[1] to timestamp
-    const channel = parts[0];
-    const show = parts.slice(1, timestampIndex).join(' ');
-
-    return { channel, show, timestamp };
-  }
-
-  /**
-   * Get display name for recording (parsed from filename if needed)
-   */
+  /** Display name for recording (parsed from a legacy filename if needed). */
   getRecordingShowTitle(rec: any): string {
     if (rec.showTitle) return rec.showTitle;
-
     if (rec.fileName) {
-      const parsed = this.parseRecordingFilename(rec.fileName);
+      const parsed = parseLegacyRecordingFilename(rec.fileName);
       if (parsed) return parsed.show;
     }
-
     return rec.fileName || 'Recording #' + (rec.id || '');
   }
 
-  /**
-   * Get channel name for recording (parsed from filename if needed)
-   */
+  /** Channel name for recording (parsed from a legacy filename if needed). */
   getRecordingChannelName(rec: any): string {
     if (rec.channelName) return rec.channelName;
-
     if (rec.fileName) {
-      const parsed = this.parseRecordingFilename(rec.fileName);
+      const parsed = parseLegacyRecordingFilename(rec.fileName);
       if (parsed && parsed.channel) return parsed.channel;
     }
-
     return '';
   }
 
-  /**
-   * Get timestamp from recording filename and format it
-   */
+  /** Timestamp from a legacy filename, formatted for the row. */
   getRecordingTimestamp(rec: any): string {
-    if (!rec.fileName) return '';
-
-    const parsed = this.parseRecordingFilename(rec.fileName);
-    if (!parsed || !parsed.timestamp) return '';
-
-    // Parse timestamp: 20260205T020000Z -> ISO format
-    const timestamp = parsed.timestamp;
-    const match = timestamp.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
-    if (!match) return '';
-
-    const [, year, month, day, hour, minute, second] = match;
-    const isoString = `${year}-${month}-${day}T${hour}:${minute}:${second}Z`;
-    const date = new Date(isoString);
-
-    return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const parsed = rec.fileName ? parseLegacyRecordingFilename(rec.fileName) : null;
+    return parsed ? recordingTimestampLabel(parsed.timestamp) : '';
   }
 }
 

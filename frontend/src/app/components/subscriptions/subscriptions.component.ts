@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, inject } from '@angular/core';
+import { Component, OnInit, signal, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FeedItem } from '../../services/feed-content.service';
 import { LocalFeedSubscriptionService } from '../../services/local-feed-subscription.service';
 import { FeedBriefingService } from '../../services/feed-briefing.service';
@@ -10,6 +10,7 @@ import { RssReaderStateService } from '../../services/rss-reader-state';
   selector: 'app-subscriptions',
   imports: [SubscriptionFeedViewComponent, FeedPickerComponent, ProxiedArtworkDirective],
   templateUrl: './subscriptions.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./subscriptions.component.css']
 })
 export class SubscriptionsComponent implements OnInit {

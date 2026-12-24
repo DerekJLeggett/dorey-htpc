@@ -1,4 +1,6 @@
-import { tvAiringCategory } from './tv-category.util';
+import { describe, expect, it } from 'vitest';
+
+import { tvAiringCategory, tvCategoryColor, tvCategoryTextColor } from './tv-category.util';
 
 describe('tvAiringCategory', () => {
   it('uses explicit movie type even when the guide genre is only drama or action', () => {
@@ -42,5 +44,24 @@ describe('tvAiringCategory', () => {
     for (const [category, expected] of cases) {
       expect(tvAiringCategory({ category })).toBe(expected);
     }
+  });
+});
+
+describe('tvCategoryColor', () => {
+  it('uses bucket and exact genre colours', () => {
+    expect(tvCategoryColor('News')).toBe('#e53935');
+    expect(tvCategoryColor({ category: 'American football' })).toBe('#43a047');
+    expect(tvCategoryColor({ category: 'Drama' })).toBe('#5e35b1');
+    expect(tvCategoryColor({ category: 'drama' })).toBe('#5e35b1');
+  });
+
+  it('falls back to a neutral tint for unknown input', () => {
+    expect(tvCategoryColor(null)).toBe('#e3eaf7');
+    expect(tvCategoryColor({ category: 'Unknown category' })).toBe('#e3eaf7');
+  });
+
+  it('picks readable text for light and dark chips', () => {
+    expect(tvCategoryTextColor('News')).toBe('#ffffff');
+    expect(tvCategoryTextColor('Kids')).toBe('#111827');
   });
 });

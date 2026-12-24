@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, HostListener, inject, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { BottomSheetService, BottomSheetConfig } from '../../services/bottom-sheet.service';
 
@@ -62,6 +62,7 @@ import { BottomSheetService, BottomSheetConfig } from '../../services/bottom-she
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host {
       display: contents;

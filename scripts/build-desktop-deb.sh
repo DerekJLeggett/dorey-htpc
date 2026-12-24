@@ -71,10 +71,9 @@ export RUST_MIN_STACK
 : "${NODE_OPTIONS:=--max-old-space-size=3072}"
 export NG_BUILD_MAX_WORKERS NODE_OPTIONS
 
-# Stamp the version (0.2.<git build count>) before reading it: both files
-# were pinned at 0.2.0 forever, so latest.json always matched the installed
-# version and the updater never fired. Idempotent; the Windows CI leg runs
-# the same script before its tauri build, keeping both legs at one version.
+# Stamp the version (release tag or VERSION file base + commits since it)
+# before reading it. Idempotent; the Windows CI leg runs the same script
+# before its tauri build, keeping both legs at one version.
 ./scripts/sync-app-version.sh
 
 VERSION="$(node -p "require('./frontend/src-tauri/tauri.conf.json').version")"

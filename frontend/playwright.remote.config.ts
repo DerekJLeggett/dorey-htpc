@@ -87,6 +87,11 @@ export default defineConfig({
   reporter: [
     ['list'],
     ['html', { open: 'never', outputFolder: 'playwright-report/remote' }],
+    // `scripts/full-live-nightly.sh` asks for a JSON report so it can list every
+    // skipped test with its skip reason on the scheduled full run.
+    ...(process.env.THEDOREY_JSON_REPORT
+      ? [['json', { outputFile: process.env.THEDOREY_JSON_REPORT }] as const]
+      : []),
   ],
   timeout: testTimeoutMs,
   expect: { timeout: expectTimeoutMs },

@@ -21,6 +21,9 @@
 // client jar any more.
 
 mod artwork_cache;
+// One-file backup and restore of the box's user data (About → Connection &
+// Storage). No media files and no API keys travel in the file.
+mod backup;
 // What the app thinks the user would have asked to record: the library's own
 // taste, ranked against the stored guide (auto_record).
 mod auto_record;
@@ -65,6 +68,7 @@ mod kroger;
 mod live_translate;
 mod mcp;
 mod media;
+mod media_captions;
 mod stt_remote;
 // AZ 511 (Arizona DOT) traffic cameras and road-weather stations for /world.
 mod az511;
@@ -592,6 +596,8 @@ fn configure(builder: Builder) -> Builder {
             commands::dongle_reset,
             commands::schedule_status,
             commands::artwork_cache_clear,
+            commands::backup_create,
+            commands::backup_restore,
             commands::podcast_audio_cached,
             commands::podcast_audio_cache,
             commands::ollama_pull_model,

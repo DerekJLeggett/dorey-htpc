@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, ViewChild, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, ViewChild, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { PoseReferenceActivitySummary, PoseReferenceDiscipline, PoseReferenceLibraryService } from '../../services/pose-reference-library.service';
 import { WebcamGestureService } from '../../services/webcam-gesture.service';
 
@@ -50,6 +50,7 @@ type PoseLandmarkerApi = {
   standalone: true,
   imports: [CommonModule],
   templateUrl: './pose-demo.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './pose-demo.component.css',
 })
 export class PoseDemoComponent implements AfterViewInit, OnDestroy {

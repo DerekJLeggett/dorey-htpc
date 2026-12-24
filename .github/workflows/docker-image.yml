@@ -48,14 +48,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The version is 0.2.<git commit count>; a shallow clone counts 1.
+          # The version is based on a release tag or the VERSION file, plus
+          # commits since that base; fetch-depth 0 keeps tags and history.
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Stamp the app version from the commit count
+      - name: Stamp the app version from the release tag or VERSION file
         run: ./scripts/sync-app-version.sh
 
       - name: Compute the image name

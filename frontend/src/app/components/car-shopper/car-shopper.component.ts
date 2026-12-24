@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { NativeBridgeService } from '../../services/native-bridge.service';
@@ -121,6 +121,7 @@ const SORT_DESC_FIRST: ReadonlySet<CarSortColumn> = new Set<CarSortColumn>([
   standalone: true,
   imports: [FormsModule, ProxiedArtworkDirective],
   templateUrl: './car-shopper.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./car-shopper.component.css'],
 })
 export class CarShopperComponent implements OnInit, OnDestroy {

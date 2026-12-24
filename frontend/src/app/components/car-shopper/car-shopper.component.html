@@ -424,7 +424,7 @@
                          stored car's picture and asks the vision model about
                          each, one at a time in the background. -->
                     <button type="button" class="car-link"
-                            [disabled]="visionDrain?.running"
+                            [disabled]="$safeNavigationMigration(visionDrain?.running)"
                             title="Keeps the seller’s picture of every stored car and asks the vision model about each — free, one at a time"
                             (click)="readEveryPhoto()">
                       Read every picture (free)
@@ -433,7 +433,7 @@
                          lookup and no turn, so the whole list fills in one
                          sweep while the reader watches the count. -->
                     <button type="button" class="car-link"
-                            [disabled]="photosDrain?.running"
+                            [disabled]="$safeNavigationMigration(photosDrain?.running)"
                             title="Keeps the seller’s picture of every stored car — free, no model turn, pictures only"
                             (click)="keepEveryPicture()">
                       {{ photosDrain?.running ? 'Keeping pictures…' : 'Keep every picture (free)' }}

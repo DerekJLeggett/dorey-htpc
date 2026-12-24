@@ -73,11 +73,65 @@ describe('diagnostics util', () => {
       }),
     );
     expect(rows.find((r) => r.label === 'Library disk')?.state).toBe('warn');
+    expect(rows.find((r) => r.label === 'Library disk')?.hint).toContain('Delete old recordings');
     expect(rows.find((r) => r.label === 'TV tuners')?.value).toContain('2 tuners');
     expect(rows.find((r) => r.label === 'TV tuners')?.value).toContain('1 OTA capture');
     expect(rows.find((r) => r.label === 'Local AI (Ollama)')?.value).toContain('connection refused');
     expect(rows.find((r) => r.label === 'Local AI (Ollama)')?.state).toBe('warn');
+    expect(rows.find((r) => r.label === 'Local AI (Ollama)')?.hint).toContain('Start Ollama');
+    expect(rows.find((r) => r.label === 'Host load')?.hint).toBeUndefined();
     expect(rows.find((r) => r.label === 'Updates')?.value).toContain('Automatic checks on');
+  });
+
+  it('gives each red row a short hint and leaves ok and unknown rows without one', () => {
+    const warnings = diagnosticsRows(
+      input({
+        native: true,
+        version: '0.2.1100',
+        system: {
+          nowMs: 0,
+          cores: 4,
+          load1: 1,
+          load5: null,
+          load15: null,
+          cpuTempC: 91,
+          diskFreeBytes: 1024 ** 3,
+          diskTotalBytes: 100 * 1024 ** 3,
+          diskPath: '/library',
+          uptimeSecs: 3600,
+        },
+        health: { tuners: 0, dongle: 'absent', storeOk: false, sessions: [] },
+        ollama: {
+          reachable: true,
+          url: 'http://127.0.0.1:11434',
+          model: 'qwen3.5',
+          modelInstalled: false,
+          models: [],
+          error: null,
+        },
+        updatesSupported: true,
+      }),
+    );
+    expect(warnings.find((r) => r.label === 'Host load')?.hint).toContain('airflow');
+    expect(warnings.find((r) => r.label === 'TV tuners')?.hint).toBe(
+      'Connect a tuner and check its drivers.',
+    );
+    expect(warnings.find((r) => r.label === 'Media store')?.hint).toContain('media folder');
+    expect(warnings.find((r) => r.label === 'Local AI (Ollama)')?.hint).toContain('Install');
+    for (const row of warnings) {
+      expect(Boolean(row.hint), row.label).toBe(row.state === 'warn');
+    }
+
+    const tunerOnly = diagnosticsRows(
+      input({
+        native: true,
+        version: '0.2.1100',
+        health: { tuners: 2, dongle: 'absent', storeOk: true, sessions: [] },
+        ollama: { reachable: true, url: 'http://127.0.0.1:11434', model: 'm', modelInstalled: true, models: [], error: null },
+        updatesSupported: true,
+      }),
+    );
+    expect(tunerOnly.find((r) => r.label === 'TV tuners')?.hint).toContain('Reconnect');
   });
 
   it('builds a report with the rows and the last errors', () => {
@@ -87,5 +141,24 @@ describe('diagnostics util', () => {
     expect(report).toContain('App version: [ok] 0.2.1100');
     expect(report).toContain('- Host status: timed out');
     expect(diagnosticsReport(rows, [], 0)).toContain('- none');
+    const warned = diagnosticsReport(
+      diagnosticsRows(
+        input({
+          native: true,
+          version: '0.2.1100',
+          ollama: {
+            reachable: false,
+            url: 'http://127.0.0.1:11434',
+            model: 'qwen3.5',
+            modelInstalled: false,
+            models: [],
+            error: 'connection refused',
+          },
+        }),
+      ),
+      [],
+      0,
+    );
+    expect(warned).toContain('Start Ollama');
   });
 });

@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { SwUpdate } from '@angular/service-worker';
@@ -22,11 +22,13 @@ const { listenMock, eventHandlers } = vi.hoisted(() => {
 vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
 
 /** Stands in for the entity index: this test is about ARRIVING, not rendering. */
-@Component({ selector: 'app-entities-stub', standalone: true, template: '<p class="entities-stub">Entity index</p>' })
+@Component({ selector: 'app-entities-stub', standalone: true, changeDetection: ChangeDetectionStrategy.Eager,
+ template: '<p class="entities-stub">Entity index</p>' })
 class EntitiesStub {}
 
 /** Stands in for About: the health action only has to LAND there. */
-@Component({ selector: 'app-about-stub', standalone: true, template: '<p class="about-stub">About</p>' })
+@Component({ selector: 'app-about-stub', standalone: true, changeDetection: ChangeDetectionStrategy.Eager,
+ template: '<p class="about-stub">About</p>' })
 class AboutStub {}
 
 describe('App', () => {

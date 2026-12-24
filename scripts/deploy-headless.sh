@@ -30,10 +30,11 @@
 #   * CRLF is stripped on the host. Deploying from a Windows checkout ships
 #     `#!/usr/bin/env bash\r` shebangs, and the remote build script then dies
 #     on its first line with a meaningless "No such file or directory".
-#   * The host clone's HEAD is moved to THIS commit. The deb version is
-#     `0.2.<git rev-list --count HEAD>` (scripts/sync-app-version.sh runs inside
-#     the build), so a stale clone stamps an older version and About/updater
-#     start lying about what is installed.
+#   * The host clone's HEAD is moved to THIS commit. The deb version is based
+#     on a release tag or the `VERSION` file plus the commits since that base
+#     (`scripts/app-version.sh`), and this script passes the local tree's
+#     version to the build. A stale clone or shortened history cannot leave
+#     the version behind the installed one.
 #   * `apt install --reinstall`: dpkg treats an equal version as already
 #     installed, so a same-version redeploy would silently keep the old binary.
 #   * A recording in flight is CUT — but only after the deploy WAITED for one
@@ -188,10 +189,17 @@ else
 fi
 
 LOCAL_SHA="$(git rev-parse HEAD)"
-# The count of the tree this deploy ships, taken HERE: rsync carries no `.git`,
-# so the host clone cannot count a commit that was never pushed, and the
-# version used to come from origin/main and land BEHIND the code it installed.
-LOCAL_COUNT="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+# The version of the tree this deploy ships, computed HERE with the same
+# script the build uses: a release tag or the VERSION file is the base and the
+# commits since that base are added. It is passed to the host because rsync
+# carries no `.git`, so an unpushed commit cannot be counted on the clone.
+LOCAL_VERSION="$(bash ./scripts/app-version.sh)"
+case "${LOCAL_VERSION}" in
+    ''|*[!0-9.]*)
+        echo "cannot compute the app version (got '${LOCAL_VERSION}')" >&2
+        exit 1
+        ;;
+esac
 STAGE="/tmp/thedorey-deploy-$$"
 BUILD_LOG="/tmp/thedorey-deploy-build.log"
 WORK="$(mktemp -d)"
@@ -332,9 +340,9 @@ $SSH "$HOST" "rm -rf '$STAGE' && mkdir -p '$STAGE'"
 $SSH "$HOST" "tar xzf - -C '$STAGE'" < "$WORK/src.tgz"
 
 # --- 2. normalise line endings + sync into the clone ------------------------
-$SSH "$HOST" bash -s -- "$STAGE" "$REMOTE_DIR" "$LOCAL_SHA" "${THEDOREY_DEPLOY_ALLOW_REPEAT:-0}" "$LOCAL_COUNT" <<'REMOTE'
+$SSH "$HOST" bash -s -- "$STAGE" "$REMOTE_DIR" "$LOCAL_SHA" "${THEDOREY_DEPLOY_ALLOW_REPEAT:-0}" "$LOCAL_VERSION" <<'REMOTE'
 set -euo pipefail
-stage=$1 dir=$2 sha=$3 allow_repeat=${4:-0} local_count=${5:-0}
+stage=$1 dir=$2 sha=$3 allow_repeat=${4:-0} version=${5:-}
 cd "$stage"
 crlf=$(grep -rIl $'\r' . | wc -l || true)
 if [ "$crlf" -gt 0 ]; then
@@ -367,66 +375,32 @@ if [ "$pruned" -gt 0 ]; then
     echo "[prune] removed $pruned file(s) this deploy did not ship"
 fi
 git fetch --quiet origin main 2>/dev/null || true
-# The version is 0.2.<commit count> and it has to describe what is being
-# INSTALLED, not whatever commit the clone happened to be sitting on. The
-# clone is only ever AHEAD of origin/main by accident (a push that raced the
-# deploy, a commit never pushed), and its stale HEAD used to ship the
-# PREVIOUS version again: bench 2026-11-10 stamped 0.2.496 twice while the
-# tree it built was two commits newer, so About and the updater both said
-# the box was already current.
-#
-# So the count is the LARGER of two things that both describe this build:
-# origin/main (what a clone can see) and the LOCAL tree's own HEAD count, which
-# is computed on the deploying box and passed in — rsync ships no `.git`, so
-# the clone cannot count a commit that was never pushed. That second half is
-# the fix for a version that used to land BEHIND the tree it installed and
-# then needed the installed+1 floor (and a warning nobody could act on): an
-# unpushed fix is still code this deploy installs, and its own commit count
-# says so. The count is handed to scripts/sync-app-version.sh as
-# THEDOREY_BUILD_COUNT by the build step below.
-count=$(git rev-list --count origin/main 2>/dev/null || echo 0)
-ref="origin/main"
-if [ "$local_count" -gt "$count" ]; then
-    count=$local_count
-    ref="the shipped tree"
-fi
+# The version comes from the deploying tree (scripts/app-version.sh): a
+# release tag or the explicit VERSION file, plus the commits since that base.
+# Commit count alone is not used — a shortened or shallow history can sit far
+# below the installed version. The local tree's version is passed in because
+# rsync ships no `.git`.
+case "$version" in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) echo "[ref] invalid app version '${version:-}'" >&2; exit 1 ;;
+esac
+case "$version" in
+    *[!0-9.]*) echo "[ref] invalid app version '${version}'" >&2; exit 1 ;;
+esac
 # The clone's HEAD is moved to the shipped commit where the clone HAS it, so
-# the prune step above compares against the right file list. An unpushed commit
-# cannot be moved to and is not a problem: the prune reads what the deploy
-# shipped, and the version no longer depends on this clone at all.
+# the prune step above compares against the right file list.
 if git cat-file -e "$sha^{commit}" 2>/dev/null; then
     git reset --quiet "$sha"
 fi
-# The number the commit graph says is what the ledger check below judges. It
-# has to be taken BEFORE the bump: a repeat of the same tree is exactly the
-# case where count == installed, and comparing the BUMPED count let a second
-# run of the same commit resolve to installed+1 and ship again (bench
-# 2026-11-10: 0.2.502 installed, the same tree built as 0.2.503).
-natural=$count
-# A version that does not EXCEED the installed one is the trap this exists
-# for: the updater compares numbers, so installing 0.2.496 over 0.2.496 reads
-# "up to date" forever. A count at or below the package's is bumped past it.
-installed=$(dpkg-query -W -f='${Version}' the-dorey-server 2>/dev/null \
-    || dpkg-query -W -f='${Version}' the-dorey 2>/dev/null || true)
-installed_n=${installed##*.}
-case "$installed_n" in ''|*[!0-9]*) installed_n=0 ;; esac
-if [ "$count" -le "$installed_n" ]; then
-    echo "[ref] WARNING: $count commit(s) does not exceed the installed" \
-         "$installed — stamping $((installed_n + 1)) so the updater sees a" \
-         "newer build" >&2
-    count=$((installed_n + 1))
-fi
-# A number this box has ALREADY RUN is not something to paper over. The count
-# is a property of the commit graph, so re-running the deploy (or a clone whose
-# origin/main has not moved) resolves to the version already installed, and the
-# bump below would ship the same tree as "installed + 1": code that is not new
-# wearing a number that is. The ledger is the box's own record of versions it
-# has been seen running (written by record_version once a deploy is PROVEN
-# live, seeded from the installed package on the first run), so a repeat is
-# REFUSED here — before anything is built.
+# A number this box has ALREADY RUN is not something to paper over. The ledger
+# is the box's own record of versions it has been seen running (written by
+# record_version once a deploy is PROVEN live, seeded from the installed
+# package on the first run), so a repeat is REFUSED here — before anything is
+# built.
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/com.leggett.thedorey"
 ledger="$data_dir/deploy-versions.txt"
-version="0.2.$natural"
+installed=$(dpkg-query -W -f='${Version}' the-dorey-server 2>/dev/null \
+    || dpkg-query -W -f='${Version}' the-dorey 2>/dev/null || true)
 if [ ! -f "$ledger" ] && [ -n "${installed:-}" ]; then
     mkdir -p "$data_dir"
     printf '%s %s %s\n' "$installed" "-" "$(date +%s)" > "$ledger"
@@ -434,14 +408,25 @@ fi
 seen=$(awk -v v="$version" '$1==v {print $2" seen "(strftime("%Y-%m-%d %H:%M", $3) != "" ? strftime("%Y-%m-%d %H:%M", $3) : $3); exit}' "$ledger" 2>/dev/null || true)
 if [ "$allow_repeat" != 1 ] && [ -n "$seen" ]; then
     echo "[ref] REFUSING to build $version: this box has already run it ($seen)." >&2
-    echo "      Nothing was built and nothing was installed. The version is" >&2
-    echo "      0.2.<commit count>, so a repeat means the code is the same code:" >&2
-    echo "      push main (or commit the change) and run the deploy again." >&2
+    echo "      Nothing was built and nothing was installed. Raise the number in" >&2
+    echo "      VERSION (or tag a new release) so the version rises above it." >&2
     echo "      THEDOREY_DEPLOY_ALLOW_REPEAT=1 reinstalls it on purpose." >&2
     exit 1
 fi
-printf '%s' "$count" > "$dir/.git/thedorey-deploy-count"
-echo "[ref] ${sha:0:8} — version 0.2.$count ($ref)"
+# A version that does not EXCEED the installed one is the trap this exists
+# for: the updater compares numbers, so installing the same or an older
+# version reads "up to date" forever. Refuse and name the fix rather than
+# inventing a number at deploy time.
+if [ -n "${installed:-}" ]; then
+    newest=$(printf '%s\n%s\n' "$version" "$installed" | sort -V | tail -n 1)
+    if [ "$version" = "$installed" ] || [ "$newest" != "$version" ]; then
+        echo "[ref] REFUSING to build $version: it does not exceed installed ${installed}." >&2
+        echo "      Raise the number in VERSION (or tag a new release) and run again." >&2
+        exit 1
+    fi
+fi
+printf '%s' "$version" > "$dir/.git/thedorey-deploy-version"
+echo "[ref] ${sha:0:8} — version $version (tag/VERSION base + commits)"
 REMOTE
 
 # --- recording report: say what the restart will cut ------------------------
@@ -667,7 +652,7 @@ report_recordings "pre-build"
 
 # --- 3. build the deb there -------------------------------------------------
 echo "[3/5] building the $PACKAGE package on $HOST (log: $BUILD_LOG)"
-$SSH "$HOST" "cd '$REMOTE_DIR' && THEDOREY_BUILD_COUNT=\$(cat '$REMOTE_DIR/.git/thedorey-deploy-count' 2>/dev/null) $BUILD_SCRIPT > '$BUILD_LOG' 2>&1; rc=\$?;
+$SSH "$HOST" "cd '$REMOTE_DIR' && THEDOREY_VERSION=\$(cat '$REMOTE_DIR/.git/thedorey-deploy-version' 2>/dev/null) $BUILD_SCRIPT > '$BUILD_LOG' 2>&1; rc=\$?;
     if [ \$rc -ne 0 ]; then echo '[build] FAILED'; tail -n 60 '$BUILD_LOG'; exit \$rc; fi
     tail -n 4 '$BUILD_LOG'"
 

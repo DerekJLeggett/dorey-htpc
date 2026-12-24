@@ -16,6 +16,24 @@ import type {
   WorkerSwitch,
 } from '../../services/native-media.service';
 import { parseRate, rateChoice, rateHint, rateOptions } from '../../services/tts-rate.util';
+import {
+  epgEventTime as guideEventTime,
+  epgProgressLabel as guideProgressLabel,
+  epgStartLabel as guideStartLabel,
+  sdAccountRefusalHint as grabRefusalHint,
+  sdEventLabel as guideSdEventLabel,
+  sdFailedAtNote as grabFailedAtNote,
+  sdFreshnessLabel as captureFreshnessLabel,
+  sdRetryNote as grabRetryNote,
+} from '../../services/about-guide.util';
+import {
+  autoMapAssignments,
+  isSdMapping as isSdStationMapping,
+  sdAutoMapSuggestions as buildSdAutoMapSuggestions,
+  sdMappingRepairs as buildSdMappingRepairs,
+  type SdAutoMapSuggestion,
+  type SdMappingRepair,
+} from '../../services/about-sd-mapping.util';
 import { RouterLink } from '@angular/router';
 
 import { environment } from '../../../environments/environment';
@@ -61,11 +79,12 @@ import {
 import type { RepairTrendDay } from '../../services/repair-trend.util';
 import { AppUpdateService } from '../../services/app-update.service';
 import { McpToolsComponent } from '../mcp-tools/mcp-tools.component';
+import { AboutBackupComponent } from './about-backup.component';
 import { AccountAuthComponent } from '../account-auth/account-auth.component';
 import { OtaRadioComponent } from '../radio-browser/ota-radio.component';
 import { isSdMappedStationId } from '../iptv-viewer/sd-broadcast-channels';
 import { RadioNowPlayingComponent } from '../radio-player/radio-now-playing.component';
-import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import type { MailStatus } from '../../models/mail-status.model';
 import type { GroceryDealStatus } from '../../models/kroger.model';
 import { dealWatchLine, dealWatchPill } from '../../services/grocery-watch.util';
@@ -184,28 +203,6 @@ export interface MediaHealthSnapshot {
  * scan/mapping UI on the shell's Rust commands but buried it inside the
  * Connection tab, leaving no visible tuner admin in the desktop app).
  */
-/** Alnum-uppercase squeeze for fuzzy identity joins ("KAZT-CD" → "KAZTCD"). */
-function normId(s: string): string {
-  return s.replace(/[^a-z0-9]/gi, '').toUpperCase();
-}
-
-/** One auto-map suggestion: the SD station, the matched scan row and why. */
-interface SdAutoMapSuggestion {
-  rowId: string;
-  station: SdStationInfo;
-  why: 'broadcaster facts' | 'virtual channel' | 'callsign' | 'name';
-}
-
-/** One stored SD mapping that points at the wrong station, and its fix. */
-interface SdMappingRepair {
-  rowId: string;
-  /** Station id the row is stored against now (wrong). */
-  fromId: string;
-  /** That station's record (for the channum shown in the button). */
-  from: SdStationInfo;
-  /** Station on the row's own virtual channel (the fix). */
-  to: SdStationInfo;
-}
 
 /**
  * Autocomplete options for the station-ID mapping inputs, built from the
@@ -251,8 +248,10 @@ export function sdStationOptions(
     RadioNowPlayingComponent,
     ProxiedArtworkDirective,
     McpToolsComponent,
+    AboutBackupComponent,
   ],
   templateUrl: './about.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./about.component.css'],
 })
 export class AboutComponent implements OnDestroy {
@@ -645,24 +644,7 @@ export class AboutComponent implements OnDestroy {
 
   /** Human line for the running fetch's current stage. */
   epgProgressLabel(): string {
-    const p = this.epgProgress();
-    if (!p) {
-      return 'Starting…';
-    }
-    switch (p.stage) {
-      case 'tuning': return 'Tuning the mux…';
-      case 'tables': return 'Reading guide tables…';
-      case 'eit':
-        return p.total > 0
-          ? `Reading schedules (EIT ${p.done}/${p.total})…`
-          : 'Reading schedules…';
-      case 'ett':
-        return p.total > 0
-          ? `Reading descriptions (ETT ${p.done}/${p.total})…`
-          : 'Reading descriptions…';
-      case 'done': return 'Almost done…';
-      default: return 'Working…';
-    }
+    return guideProgressLabel(this.epgProgress());
   }
 
   /** Toggle the expanded channel; only one stays open at a time. */
@@ -672,34 +654,12 @@ export class AboutComponent implements OnDestroy {
 
   /** The STT-anchored wall-clock time of one event row (start or end). */
   epgEventTime(row: PsipEventRow, end = false): string | null {
-    const guide = this.epgGuide();
-    if (!guide) {
-      return null;
-    }
-    // station_clock_age_days > 0 (the Phoenix case: −7314 d) means the
-    // encoder clock is dead — offsets are the only honest display.
-    if (guide.stationClockAgeDays !== 0) {
-      return null;
-    }
-    const gps = guide.stationGpsSeconds + row.startOffsetSeconds + (end ? row.durationSeconds : 0);
-    return new Date((gps - 315_964_800) * 1000).toLocaleString();
-
+    return guideEventTime(this.epgGuide(), row, end);
   }
 
   /** Human line for an event's start: wall clock when anchored, else relative. */
   epgStartLabel(row: PsipEventRow): string {
-    const when = this.epgEventTime(row);
-    if (when) {
-      return when;
-    }
-    const off = row.startOffsetSeconds;
-    if (off < -60) {
-      return `${Math.round(-off / 60)} min ago`;
-    }
-    if (off < 60) {
-      return 'now';
-    }
-    return `in ${Math.round(off / 60)} min`;
+    return guideStartLabel(this.epgGuide(), row);
   }
 
   // ---- Schedules Direct local-DB EPG (~/.xmltv/SchedulesDirect.DB) -------
@@ -782,46 +742,21 @@ export class AboutComponent implements OnDestroy {
 
   readonly sdGrab = signal<SdGrabStatus | null>(null);
 
-  /** "automatic retry after …" for a grab standing down, else null. A
-   *  refused account waits a day rather than re-logging in every tick. */
+  /** "automatic retry after …" for a grab standing down, else null. */
   sdRetryNote(grab: SdGrabStatus): string | null {
-    const at = grab.retryAt;
-    if (!at) {
-      return null;
-    }
-    const ms = at * 1000;
-    if (ms <= Date.now()) {
-      return null;
-    }
-    return `automatic retry after ${new Date(ms).toLocaleString()}`;
+    return grabRetryNote(grab);
   }
 
-  /** "last attempt …" — dates a failure that may predate this launch. The
-   *  shell persists the last outcome, so a capture that stopped days ago
-   *  still says WHEN it stopped, not just why. */
+  /** "last attempt …" — dates a failure that may predate this launch. */
   sdFailedAtNote(grab: SdGrabStatus): string | null {
-    const at = grab.failedAt;
-    if (!at) {
-      return null;
-    }
-    return `last attempt ${new Date(at * 1000).toLocaleString()}`;
+    return grabFailedAtNote(grab);
   }
 
-  /** The one refusal retrying cannot clear: SD disabling JSON access for the
-   *  account (4005). Saying so is the difference between "try again later"
-   *  and knowing the fix is an email to SD support. */
+  /** The one refusal retrying cannot clear (4005), else null. */
   sdAccountRefusalHint(grab: SdGrabStatus): string | null {
-    const err = (grab.error ?? '').toLowerCase();
-    if (!err) {
-      return null;
-    }
-    const refused = ['4005', 'json has been disabled', 'json_account_access_disabled'].some(
-      (marker) => err.includes(marker),
-    );
-    return refused
-      ? 'Schedules Direct has disabled JSON access for this account — only Schedules Direct support can re-enable it (service@schedulesdirect.org), so automatic retries will not clear this.'
-      : null;
+    return grabRefusalHint(grab);
   }
+
   readonly sdLinkUser = signal('');
   readonly sdLinkPass = signal('');
   readonly sdLinkBusy = signal(false);
@@ -900,41 +835,14 @@ export class AboutComponent implements OnDestroy {
     this.sdUnlisten = null;
   }
 
-  /**
-   * Human freshness line for the local capture: a stale grab must be
-   * visible, not silently trusted (the guide's own clock pins it to the
-   * day the grab last ran).
-   */
+  /** Human freshness line for the local capture. */
   sdFreshnessLabel(): string | null {
-    const status = this.sdStatus();
-    if (!status?.available) {
-      return null;
-    }
-    const age = status.ageDays;
-    if (age == null) {
-      return null;
-    }
-    if (age <= 0) {
-      return 'Capture downloaded today — fresh.';
-    }
-    if (age <= 7) {
-      return `Capture downloaded ${age} day${age === 1 ? '' : 's'} ago.`;
-    }
-    return `Capture downloaded ${age} days ago — re-run tv_grab_zz_sdjson_sqlite to refresh.`;
+    return captureFreshnessLabel(this.sdStatus());
   }
 
   /** Wall-clock label for an SD event boundary (offsets are real UTC). */
   sdEventLabel(row: { startOffsetSeconds: number }): string {
-    const off = row.startOffsetSeconds;
-    if (off < -60) {
-      const mins = Math.round(-off / 60);
-      return mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min ago` : `${mins} min ago`;
-    }
-    if (off < 60) {
-      return 'now';
-    }
-    const mins = Math.round(off / 60);
-    return mins >= 60 ? `in ${Math.floor(mins / 60)} h ${mins % 60} min` : `in ${mins} min`;
+    return guideSdEventLabel(row);
   }
 
   // ---- Media subsystem diagnostics (media_health drawer) -----------------
@@ -1442,71 +1350,16 @@ export class AboutComponent implements OnDestroy {
   }
 
   /**
-   * Auto-map suggestions for every unmapped scan row, ranked. Joins, in
-   * order of trust:
-   *  1. Broadcaster facts — SD's lineup entry carries the physical RF
-   *     (uhfVhf) and minor virtual number (atscMinor): scan row
-   *     (rf, service_id) == (uhfVhf, atscMinor) is the tuner's own
-   *     identity and survives every remap (virtual 22.7 on physical 18).
-   *  2. Virtual channel — scan vchannel == SD channum ("33.4").
-   *  3. Callsign — squeezed scan name == squeezed SD callsign.
-   *  4. Name — squeezed scan name (≥4 chars) inside SD name/affiliate.
-   * Each scan row takes at most ONE suggestion (its best); rows with a
-   * short squeezed name only match by facts or vchannel — "3" matches
-   * dozens of names.
+   * Auto-map suggestions for every unmapped scan row, ranked. The matching
+   * rules live in `about-sd-mapping.util.ts`.
    */
-  readonly sdAutoMapSuggestions = computed<SdAutoMapSuggestion[]>(() => {
-    const stations = this.sdStations() ?? [];
-    if (stations.length === 0) {
-      return [];
-    }
-    const out: SdAutoMapSuggestion[] = [];
-    for (const row of this.scannedChannels()) {
-      if (this.stationMappings()[row.id]) {
-        continue; // mapped rows stay untouched
-      }
-      let pick: SdAutoMapSuggestion | null = null;
-      for (const st of stations) {
-        let why: SdAutoMapSuggestion['why'] | null = null;
-        if (
-          st.uhfVhf != null && st.atscMinor != null &&
-          st.uhfVhf === row.rf_channel && st.atscMinor === row.service_id
-        ) {
-          why = 'broadcaster facts';
-        } else if (row.vchannel && st.channum === row.vchannel) {
-          why = 'virtual channel';
-        }
-        const name = normId(row.service_name ?? '');
-        if (!why && name.length >= 4) {
-          if (name === normId(st.callsign)) {
-            why = 'callsign';
-          } else if (
-            [st.displayName ?? '', st.affiliate ?? '']
-              .map(normId)
-              .some((h) => h.includes(name))
-          ) {
-            why = 'name';
-          }
-        }
-        if (why && (!pick || rank(why) < rank(pick.why))) {
-          pick = { rowId: row.id, station: st, why };
-        }
-      }
-      if (pick) {
-        out.push(pick);
-      }
-    }
-    return out;
-
-    function rank(why: SdAutoMapSuggestion['why']): number {
-      switch (why) {
-        case 'broadcaster facts': return 0;
-        case 'virtual channel': return 1;
-        case 'callsign': return 2;
-        default: return 3;
-      }
-    }
-  });
+  readonly sdAutoMapSuggestions = computed<SdAutoMapSuggestion[]>(() =>
+    buildSdAutoMapSuggestions(
+      this.sdStations() ?? [],
+      this.scannedChannels(),
+      this.stationMappings(),
+    ),
+  );
 
   /** This row's auto-map suggestion, if the row is still unfilled. */
   sdSuggestionFor(rowId: string): SdAutoMapSuggestion | null {
@@ -1518,31 +1371,20 @@ export class AboutComponent implements OnDestroy {
 
   /**
    * Apply every auto-map suggestion whose station is not already claimed
-   * by an earlier row (double-picking a guide station would double-count
-   * its schedule rows). Idempotent and conservative: rows that already
-   * have a saved mapping OR a typed/filled input are left alone. Returns
-   * how many inputs were filled.
+   * by an earlier row. Idempotent and conservative: rows that already have
+   * a saved mapping OR a typed input are left alone. Returns how many inputs
+   * were filled.
    */
   autoMapSd(): number {
-    const claimed = new Set<string>(
-      [...Object.values(this.stationMappings()), ...Object.values(this.mappingInputs())].filter(
-        (id) => this.isSdStationId(id),
-      ),
+    const assignments = autoMapAssignments(
+      this.sdAutoMapSuggestions(),
+      this.stationMappings(),
+      this.mappingInputs(),
     );
-    let applied = 0;
-    for (const sug of this.sdAutoMapSuggestions()) {
-      if (
-        claimed.has(sug.station.stationId) ||
-        this.mappingInputs()[sug.rowId] ||
-        this.stationMappings()[sug.rowId]
-      ) {
-        continue;
-      }
-      this.onMappingInput(sug.rowId, sug.station.stationId);
-      claimed.add(sug.station.stationId);
-      applied++;
+    for (const assignment of assignments) {
+      this.onMappingInput(assignment.rowId, assignment.stationId);
     }
-    return applied;
+    return assignments.length;
   }
 
   /**
@@ -1565,54 +1407,13 @@ export class AboutComponent implements OnDestroy {
    * capture legitimately lists some virtual numbers twice, e.g. two 35.1
    * rows), because guessing there would rewrite a right mapping.
    */
-  readonly sdMappingRepairs = computed<SdMappingRepair[]>(() => {
-    const stations = this.sdStations() ?? [];
-    if (stations.length === 0) {
-      return [];
-    }
-    const byId = new Map<string, SdStationInfo>();
-    const byChannel = new Map<string, SdStationInfo[]>();
-    for (const st of stations) {
-      byId.set(st.stationId.trim().toLowerCase(), st);
-      const vch = (st.channum ?? '').trim();
-      if (!vch) {
-        continue;
-      }
-      const bucket = byChannel.get(vch);
-      if (bucket) {
-        bucket.push(st);
-      } else {
-        byChannel.set(vch, [st]);
-      }
-    }
-    const out: SdMappingRepair[] = [];
-    for (const row of this.scannedChannels()) {
-      const mappedId = (this.stationMappings()[row.id] ?? '').trim();
-      if (!this.isSdMapping(mappedId)) {
-        continue;
-      }
-      const current = byId.get(mappedId.toLowerCase());
-      const vch = (row.vchannel ?? '').trim();
-      if (!current || !vch || !current.channum || current.channum === vch) {
-        continue;
-      }
-      const candidates = (byChannel.get(vch) ?? []).filter(
-        (st) => st.stationId.trim().toLowerCase() !== mappedId.toLowerCase(),
-      );
-      const facts = candidates.filter(
-        (st) =>
-          st.uhfVhf != null &&
-          st.atscMinor != null &&
-          st.uhfVhf === row.rf_channel &&
-          st.atscMinor === row.service_id,
-      );
-      const to = facts.length === 1 ? facts[0] : candidates.length === 1 ? candidates[0] : null;
-      if (to) {
-        out.push({ rowId: row.id, fromId: mappedId, from: current, to });
-      }
-    }
-    return out;
-  });
+  readonly sdMappingRepairs = computed<SdMappingRepair[]>(() =>
+    buildSdMappingRepairs(
+      this.sdStations() ?? [],
+      this.scannedChannels(),
+      this.stationMappings(),
+    ),
+  );
 
   /** True while the mapping-repair sweep runs. */
   readonly repairSdBusy = signal(false);
@@ -1847,7 +1648,7 @@ export class AboutComponent implements OnDestroy {
    * Canadian mapping look like a catalog id and drop out of every lookup.
    */
   isSdStationId(stationId: string | undefined | null): boolean {
-    return !!stationId && isSdMappedStationId(stationId);
+    return isSdStationMapping(stationId);
   }
 
   /** True when the stored mapping points at a Schedules Direct station. */

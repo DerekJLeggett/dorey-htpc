@@ -1,0 +1,17 @@
+[Unit]
+Description=Weekly full live suite and lineup sweep on this box
+Documentation=file://%h/git/rss/CHANGELOG.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/git/rss
+ExecStart=/bin/bash %h/git/rss/scripts/full-live-nightly.sh
+# On-host loopback: the gateway-proxy cases need their test upstreams on this
+# machine's own loopback, so this run drives 127.0.0.1, not the LAN name.
+Environment=THEDOREY_APP_URL=http://127.0.0.1:8780
+Environment=FULL_LIVE_OUT=%h/git/rss/live-full-out
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Nice=10
+# The app suite took 14 min on a loaded box, and the lineup sweep up to 50 min
+# alone; this is the hang guard for both together, not the expected cost.
+TimeoutStartSec=5400

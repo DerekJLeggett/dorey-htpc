@@ -33,6 +33,8 @@ export interface DiagRow {
   label: string;
   value: string;
   state: DiagState;
+  /** What to do about a red (warn) row. Never set on an ok or unknown row. */
+  hint?: string;
 }
 
 /** A size as a person reads it: `46 GB`, `1.2 TB`. */
@@ -95,12 +97,16 @@ export function diagnosticsRows(input: DiagnosticsInput): DiagRow[] {
   } else {
     if (status.diskFreeBytes != null && status.diskTotalBytes != null && status.diskTotalBytes > 0) {
       const share = status.diskFreeBytes / status.diskTotalBytes;
+      const diskWarn = share < 0.05;
       rows.push({
         label: 'Library disk',
         value:
           `${formatSize(status.diskFreeBytes)} free of ${formatSize(status.diskTotalBytes)}` +
           (status.diskPath ? ` at ${status.diskPath}` : ''),
-        state: share < 0.05 ? 'warn' : 'ok',
+        state: diskWarn ? 'warn' : 'ok',
+        ...(diskWarn
+          ? { hint: 'Delete old recordings in Library, or lower the keep policy in About.' }
+          : {}),
       });
     } else {
       rows.push({
@@ -115,10 +121,14 @@ export function diagnosticsRows(input: DiagnosticsInput): DiagRow[] {
       if (status.cpuTempC != null) {
         value += ` · CPU ${Math.round(status.cpuTempC)}°C`;
       }
+      const hot = status.cpuTempC != null && status.cpuTempC >= 85;
       rows.push({
         label: 'Host load',
         value,
-        state: status.cpuTempC != null && status.cpuTempC >= 85 ? 'warn' : 'ok',
+        state: hot ? 'warn' : 'ok',
+        ...(hot
+          ? { hint: 'Check that the box has clear airflow and find what is using the CPU.' }
+          : {}),
       });
     } else {
       rows.push({
@@ -143,18 +153,30 @@ export function diagnosticsRows(input: DiagnosticsInput): DiagRow[] {
   } else {
     const tuners = health.tuners ?? 0;
     const capacity = health.otaCapacity && health.otaCapacity > 0 ? health.otaCapacity : tuners;
+    const tunersOk = tuners > 0 && health.dongle !== 'absent';
     rows.push({
       label: 'TV tuners',
       value:
         `${tuners} ${tuners === 1 ? 'tuner' : 'tuners'} on the box · ` +
         `${capacity} OTA ${capacity === 1 ? 'capture' : 'captures'} at once · ` +
         `dongle ${health.dongle ?? 'unknown'}`,
-      state: tuners > 0 && health.dongle !== 'absent' ? 'ok' : 'warn',
+      state: tunersOk ? 'ok' : 'warn',
+      ...(tunersOk
+        ? {}
+        : {
+            hint:
+              tuners === 0
+                ? 'Connect a tuner and check its drivers.'
+                : 'Reconnect the TV dongle, then press Refresh.',
+          }),
     });
     rows.push({
       label: 'Media store',
       value: health.storeOk ? 'Reachable' : 'Not reachable',
       state: health.storeOk ? 'ok' : 'warn',
+      ...(health.storeOk
+        ? {}
+        : { hint: 'Check that the media folder exists and the app can write to it.' }),
     });
     rows.push({
       label: 'Active media sessions',
@@ -177,12 +199,16 @@ export function diagnosticsRows(input: DiagnosticsInput): DiagRow[] {
         `Reachable at ${ollama.url} · model ${ollama.model} ` +
         `${ollama.modelInstalled ? 'installed' : 'not installed'}`,
       state: ollama.modelInstalled ? 'ok' : 'warn',
+      ...(ollama.modelInstalled
+        ? {}
+        : { hint: 'Install the model or pick another in About.' }),
     });
   } else {
     rows.push({
       label: 'Local AI (Ollama)',
       value: `Not reachable at ${ollama.url}${ollama.error ? ` — ${ollama.error}` : ''}`,
       state: 'warn',
+      hint: 'Start Ollama on the box, or check its address in About.',
     });
   }
 
@@ -201,7 +227,7 @@ export function diagnosticsRows(input: DiagnosticsInput): DiagRow[] {
 export function diagnosticsReport(rows: DiagRow[], errors: string[], atMs: number): string {
   const lines = ['TheDorey diagnostics', `Checked: ${new Date(atMs).toISOString()}`, ''];
   for (const row of rows) {
-    lines.push(`${row.label}: [${row.state}] ${row.value}`);
+    lines.push(`${row.label}: [${row.state}] ${row.value}${row.hint ? ` — ${row.hint}` : ''}`);
   }
   lines.push('', 'Last errors:');
   if (errors.length) {

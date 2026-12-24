@@ -1,6 +1,6 @@
 [package]
 name = "thedorey"
-version = "0.2.1034"
+version = "0.2.1064"
 description = "TheDorey — IPTV, radio, podcasts and RSS client for the thedorey stack"
 authors = ["TheDorey contributors <maintainer@example.com>"]
 license = "MIT"
@@ -34,11 +34,12 @@ required-features = ["server"]
 
 [features]
 default = ["desktop"]
-# HTTPS for the LAN gateway. OFF by default on purpose: it pulls tiny_http's
-# own rustls (0.20, beside reqwest's) and ring, which needs perl on the Windows
-# leg the pre-push gate compiles. Only the SERVER deb enables it
-# (scripts/build-server-deb.sh) - a headless/kiosk box is the one whose pages a
-# phone opens, and a phone opens its microphone ONLY on a secure origin.
+# HTTPS for the LAN gateway. OFF by default on purpose: the desktop build does
+# not need it, and the HTTPS path is only enabled on the server. It uses the
+# vendored tiny_http copy (`vendor/tiny_http`), which runs TLS on rustls 0.23 —
+# the same rustls reqwest's stack already compiles. Only the SERVER deb enables
+# it (scripts/build-server-deb.sh) - a headless/kiosk box is the one whose
+# pages a phone opens, and a phone opens its microphone ONLY on a secure origin.
 lan-tls = ["tiny_http/ssl-rustls"]
 # The desktop/kiosk shell: WebKitGTK (or WebView2) and a status-notifier tray.
 # This is exactly the feature set the desktop app has always been built with;
@@ -64,6 +65,13 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+# tiny_http 0.12 (the latest release) hard-codes rustls 0.20 + ring 0.16 for
+# its HTTPS feature, which GitHub's alerts flag. The vendored copy under
+# `vendor/tiny_http` has the same API on rustls 0.23 (the crate already builds
+# rustls 0.23 for reqwest); only `src/ssl/rustls.rs` differs.
+[patch.crates-io]
+tiny_http = { path = "vendor/tiny_http" }
 
 [dependencies]
 # `unstable` is for the in-app browser: one window with TWO child webviews

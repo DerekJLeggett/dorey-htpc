@@ -40,6 +40,11 @@ on:
       - "frontend/scripts/boss-streets-rule.mjs"
       - "frontend/scripts/hud-chips-check.mjs"
       - "frontend/scripts/make-promo-video.mjs"
+      - "frontend/src-tauri/src/**"
+      - "frontend/src-tauri/Cargo.toml"
+      - "frontend/src-tauri/Cargo.lock"
+      - "frontend/src-tauri/build.rs"
+      - "frontend/src-tauri/vendor/**"
       - "frontend/src-tauri/src/multiplayer.rs"
       - "frontend/src-tauri/boss-streets.json"
       - "api-tests/**"
@@ -62,6 +67,11 @@ on:
       - "frontend/scripts/boss-streets-rule.mjs"
       - "frontend/scripts/hud-chips-check.mjs"
       - "frontend/scripts/make-promo-video.mjs"
+      - "frontend/src-tauri/src/**"
+      - "frontend/src-tauri/Cargo.toml"
+      - "frontend/src-tauri/Cargo.lock"
+      - "frontend/src-tauri/build.rs"
+      - "frontend/src-tauri/vendor/**"
       - "frontend/src-tauri/src/multiplayer.rs"
       - "frontend/src-tauri/boss-streets.json"
       - "api-tests/**"
@@ -118,6 +128,9 @@ jobs:
       - name: Install the page's dependencies
         working-directory: frontend
         run: npm ci --no-audit --no-fund
+      - name: Audit the lockfile for high and critical advisories
+        working-directory: frontend
+        run: npm audit --audit-level=high
       - name: Run the unit tests once
         working-directory: frontend
         run: npm test -- --watch=false
@@ -297,6 +310,40 @@ jobs:
           name: api-test-reports
           path: api-tests/target/surefire-reports
           if-no-files-found: ignore
+
+  rust-tests:
+    name: The Rust backend keeps its unit promises
+    # The whole `cargo test --lib` suite of the shell/backend crate, built with
+    # the default desktop features so every module and task is compiled. `--locked`
+    # tests the committed Cargo.lock: a dependency change without a refreshed
+    # lock fails here instead of drifting. Linking the shell needs the Tauri
+    # Linux headers (the same set the installer legs install).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+          key: rust-tests
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libssl-dev libxdo-dev libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev libgdk-pixbuf-2.0-dev libglib2.0-dev \
+            libpango1.0-dev libatk1.0-dev libcairo2-dev \
+            libasound2-dev libudev-dev pkg-config build-essential
+
+      - name: Run the Rust unit tests
+        working-directory: frontend/src-tauri
+        run: cargo test --lib --locked
 
   pwa-origin:
     name: The PWA works under /app

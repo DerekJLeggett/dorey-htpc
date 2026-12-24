@@ -3,15 +3,32 @@
     <div>
       <h1>Diagnostics</h1>
       <p class="diag-lead">
-        Host status, tuner, AI and update checks in one place. Read once on open, or press Refresh.
+        Host status, tuner, AI and update checks in one place. Read once on open, on Refresh, or
+        every 30 seconds with auto-refresh.
       </p>
     </div>
     <div class="diag-actions">
       <button type="button" class="btn btn-secondary" (click)="refresh()" [disabled]="loading()">
         {{ loading() ? 'Checking…' : 'Refresh' }}
       </button>
+      <label class="diag-toggle">
+        <input
+          type="checkbox"
+          [checked]="autoRefresh()"
+          (change)="setAutoRefresh($event)"
+        />
+        Auto-refresh
+      </label>
       <button type="button" class="btn btn-primary" (click)="copyReport()" [disabled]="loading()">
         Copy report
+      </button>
+      <button
+        type="button"
+        class="btn btn-secondary"
+        (click)="saveReport()"
+        [disabled]="loading() || !reportText()"
+      >
+        Save report to file
       </button>
     </div>
   </header>
@@ -19,8 +36,8 @@
   @if (loading()) {
   <p class="diag-note" role="status">Checking the host…</p>
   }
-  @if (copyNote()) {
-  <p class="diag-note" role="status">{{ copyNote() }}</p>
+  @if (statusNote()) {
+  <p class="diag-note" role="status">{{ statusNote() }}</p>
   }
 
   <section class="diag-card" aria-labelledby="diag-checks-title">
@@ -34,11 +51,16 @@
       </thead>
       <tbody>
         @for (row of rows(); track row.label) {
-        <tr>
+        <tr [class.diag-row--warn]="row.state === 'warn'">
           <th scope="row">{{ row.label }}</th>
           <td>
-            <span class="diag-pill">{{ stateLabel(row.state) }}</span>
+            <span class="diag-pill" [class.diag-pill--warn]="row.state === 'warn'">
+              {{ stateLabel(row.state) }}
+            </span>
             {{ row.value }}
+            @if (row.hint) {
+            <p class="diag-hint">{{ row.hint }}</p>
+            }
           </td>
         </tr>
         }

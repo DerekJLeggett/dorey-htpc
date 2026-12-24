@@ -404,6 +404,8 @@ pub const DISPATCHED: &[&str] = &[
     "win_tuner_stop",
     "artwork_cache_get",
     "artwork_cache_stats",
+    "backup_create",
+    "backup_restore",
     "artwork_cache_clear",
     "recovery_repair_log",
     "deploy_cuts",
@@ -1166,6 +1168,14 @@ fn shard_2(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             ser(crate::commands::artwork_cache_stats(app))
 
         }
+        "backup_restore" => {
+            let state: tauri::State<AppState> = app.state();
+            let app: AppHandle = app.clone();
+            let data: String = take(body, "data", cmd)?;
+
+            ser(crate::commands::backup_restore(app, state, data))
+
+        }
         "mapillary_sequence" => {
             let state: tauri::State<'_, AppState> = app.state();
             let sequence_id: String = take(body, "sequenceId", cmd)?;
@@ -1572,6 +1582,12 @@ fn shard_4(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             let channel_id: String = take(body, "channelId", cmd)?;
 
             ser(crate::commands::youtube_unsubscribe(state, profile_id, channel_id))
+
+        }
+        "backup_create" => {
+            let state: tauri::State<AppState> = app.state();
+            let app: AppHandle = app.clone();
+            ser(crate::commands::backup_create(app, state))
 
         }
         "az511_weather" => {

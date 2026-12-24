@@ -1,8 +1,9 @@
-import { Component, ElementRef, Input, ViewChild, AfterViewInit, OnDestroy } from '@angular/core';
+import { Component, ElementRef, Input, ViewChild, AfterViewInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   selector: 'app-equalizer',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<canvas #eqCanvas width="600" height="60" style="width:100%;height:60px;display:block;"></canvas>`
 })
 export class EqualizerComponent implements AfterViewInit, OnDestroy {

@@ -46,7 +46,7 @@ jobs:
             arch: arm64
             runner: ubuntu-22.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The version is based on a release tag or the VERSION file, plus
           # commits since that base; fetch-depth 0 keeps tags and history.

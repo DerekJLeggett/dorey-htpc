@@ -56,6 +56,7 @@ mod commands;
 // window exists (server mode). REGENERATE with scripts/gen-command-dispatch.py
 mod commands_dispatch;
 mod in_app_browser;
+mod streaming_window;
 mod iptv_catalog;
 mod iptv_epg;
 // The grocery shelf: Kroger's own catalogue, read with the app's client pair.
@@ -817,6 +818,8 @@ fn configure(builder: Builder) -> Builder {
             commands::open_external_url,
             commands::in_app_browser_open,
             commands::in_app_browser_nav,
+            commands::streaming_window_open,
+            commands::streaming_window_close,
             commands::dvr_schedules_list,
             commands::dvr_schedule_create,
             commands::dvr_schedule_set_status,

@@ -174,6 +174,26 @@ type MicPermissionState = 'granted' | 'denied' | 'prompt' | 'unsupported' | 'unk
 export class VoiceControlService {
   private router = inject(Router);
   private nativeBridge = inject(NativeBridgeService);
+
+  /**
+   * Open a streaming service where the screen can come back from.
+   *
+   * On the browser kiosk the app IS the kiosk window: navigating this tab to a
+   * streaming site would unload the app (and its voice and phone-remote
+   * listeners), so the shell opens the site in its own Chromium window on the
+   * TV and Home closes it again. Anywhere else a new tab is right.
+   */
+  private openStreamingSite(url: string): void {
+    if (this.nativeBridge.onKioskScreen()) {
+      void this.nativeBridge.openStreamingWindow(url).then((started) => {
+        if (!started) {
+          window.location.assign(url);
+        }
+      });
+      return;
+    }
+    window.open(url, '_blank');
+  }
   private recognition: any;
   private isListening = signal(false);
   private isEnabled = signal(false);
@@ -381,27 +401,27 @@ export class VoiceControlService {
     },
     {
       keywords: ['netflix'],
-      action: () => window.open('https://www.netflix.com', '_blank'),
+      action: () => this.openStreamingSite('https://www.netflix.com'),
       description: 'Open Netflix'
     },
     {
       keywords: ['paramount', 'paramount plus'],
-      action: () => window.open('https://www.paramountplus.com', '_blank'),
+      action: () => this.openStreamingSite('https://www.paramountplus.com'),
       description: 'Open Paramount Plus'
     },
     {
       keywords: ['pluto', 'pluto tv'],
-      action: () => window.open('https://pluto.tv', '_blank'),
+      action: () => this.openStreamingSite('https://pluto.tv'),
       description: 'Open Pluto TV'
     },
     {
       keywords: ['peacock'],
-      action: () => window.open('https://www.peacocktv.com', '_blank'),
+      action: () => this.openStreamingSite('https://www.peacocktv.com'),
       description: 'Open Peacock'
     },
     {
       keywords: ['hulu'],
-      action: () => window.open('https://www.hulu.com', '_blank'),
+      action: () => this.openStreamingSite('https://www.hulu.com'),
       description: 'Open Hulu'
     },
     {
@@ -411,7 +431,12 @@ export class VoiceControlService {
     },
     {
       keywords: ['home'],
-      action: () => this.router.navigate(['/']),
+      action: () => {
+        // Home also closes a streaming window open on the TV (or the desktop's
+        // in-app browser window), so one word gets back from a streaming site.
+        void this.nativeBridge.closeStreamingWindow?.().catch(() => false);
+        this.router.navigate(['/']);
+      },
       description: 'Go to Home'
     },
     {

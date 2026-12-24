@@ -525,6 +525,44 @@ describe('HomeComponent dashboard', () => {
     vi.restoreAllMocks();
   });
 
+  it('opens a streaming tile in its own window on the browser kiosk', () => {
+    create();
+    const bridge = (fixture.componentInstance as unknown as {
+      bridge: {
+        onKioskScreen: () => boolean;
+        openStreamingWindow: (url: string) => Promise<string | null>;
+      };
+    }).bridge;
+    vi.spyOn(bridge, 'onKioskScreen').mockReturnValue(true);
+    const open = vi.spyOn(bridge, 'openStreamingWindow').mockResolvedValue('chromium');
+    const component = fixture.componentInstance;
+    const event = { preventDefault: vi.fn() } as unknown as Event;
+
+    component.openStreaming(event, component.streamingServices[0]);
+
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(open).toHaveBeenCalledWith('https://www.netflix.com');
+  });
+
+  it('leaves a streaming tile as a plain link anywhere but the kiosk', () => {
+    create();
+    const bridge = (fixture.componentInstance as unknown as {
+      bridge: {
+        onKioskScreen: () => boolean;
+        openStreamingWindow: (url: string) => Promise<string | null>;
+      };
+    }).bridge;
+    vi.spyOn(bridge, 'onKioskScreen').mockReturnValue(false);
+    const open = vi.spyOn(bridge, 'openStreamingWindow');
+    const component = fixture.componentInstance;
+    const event = { preventDefault: vi.fn() } as unknown as Event;
+
+    component.openStreaming(event, component.streamingServices[0]);
+
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
   async function until(check: () => boolean): Promise<void> {
     // A wall-clock deadline, not 200 iterations. The dashboard makes ten shell
     // reads, and 1 s of 5 ms polls is an assumption about LOAD: the pre-push

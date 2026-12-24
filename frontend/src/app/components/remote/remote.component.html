@@ -73,6 +73,9 @@
   </section>
 
   <section class="remote-row" aria-label="Navigation">
+    <!-- Home leaves a streaming service window (or the app's browser window)
+         and shows the app's home page. -->
+    <button type="button" class="remote-btn wide" (click)="press('home')">Home</button>
     <button type="button" class="remote-btn wide" (click)="press('back')">Back</button>
     <button type="button" class="remote-btn wide" (click)="press('play_pause')">Play / Pause</button>
     <!-- Stop closes the player outright: it is the same MediaStop the video
@@ -87,8 +90,8 @@
   </section>
 
   <section class="remote-row" aria-label="Volume">
-    <button type="button" class="remote-btn" (click)="press('volume_down')" aria-label="Volume down">Vol −</button>
-    <button type="button" class="remote-btn" (click)="press('volume_up')" aria-label="Volume up">Vol +</button>
+    <button type="button" class="remote-btn" (click)="press('volume_down')" aria-label="Vol − (volume down)">Vol −</button>
+    <button type="button" class="remote-btn" (click)="press('volume_up')" aria-label="Vol + (volume up)">Vol +</button>
     <button type="button" class="remote-btn" (click)="press('mute')">Mute</button>
   </section>
 

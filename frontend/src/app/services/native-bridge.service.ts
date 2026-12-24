@@ -18,6 +18,7 @@ import type {
 } from '../models/az511.model';
 import type { MapillaryStatus, StreetImage } from '../models/mapillary.model';
 import type { AdsbReport, AdsbStatus, DongleReset } from '../models/adsb.model';
+import { normalizeYoutubeHistory } from '../models/youtube.model';
 
 /** Outcome of a press on the /remote page (`remote_key`). */
 export interface RemoteKeyResult {
@@ -2837,9 +2838,10 @@ export class NativeBridgeService {
     if (!this.isNative) return null;
     try {
       const core = await import('@tauri-apps/api/core');
-      return (await core.invoke('youtube_history')) as import(
-        '../models/youtube.model'
-      ).YoutubeHistory;
+      // The shell sends each history row FLAT (video fields + atMs); the page's
+      // model nests the video under `video`. Normalise here so every reader
+      // (the YouTube page and the dashboard chip) gets one shape.
+      return normalizeYoutubeHistory(await core.invoke('youtube_history'));
     } catch {
       return null;
     }
@@ -4821,6 +4823,45 @@ export class NativeBridgeService {
     } catch (err) {
       console.warn('[native-bridge] open_app_window failed:', err);
       return null;
+    }
+  }
+
+  /**
+   * Open a streaming service in its own browser window on the TV (browser
+   * kiosk): the app page stays loaded behind it, so voice and the phone remote
+   * keep working. Returns the launching binary, null when the shell could not
+   * open one (not native, no browser, host refused) — the caller then falls
+   * back to navigating its own tab.
+   */
+  async openStreamingWindow(url: string): Promise<string | null> {
+    if (!this.isNative) {
+      return null;
+    }
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return await invoke<string>('streaming_window_open', { url });
+    } catch (err) {
+      console.warn('[native-bridge] streaming_window_open failed:', err);
+      return null;
+    }
+  }
+
+  /**
+   * Close the streaming window a previous `openStreamingWindow` opened — or,
+   * on the desktop shell, the app's own browser window. The phone remote's
+   * Home and the voice "home" command call this before going to the app's
+   * home page; false when nothing was open.
+   */
+  async closeStreamingWindow(): Promise<boolean> {
+    if (!this.isNative) {
+      return false;
+    }
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return (await invoke<boolean>('streaming_window_close')) === true;
+    } catch (err) {
+      console.warn('[native-bridge] streaming_window_close failed:', err);
+      return false;
     }
   }
 }

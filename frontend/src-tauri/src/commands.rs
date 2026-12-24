@@ -994,6 +994,7 @@ pub const REMOTE_ACTIONS: &[&str] = &[
     "right",
     "enter",
     "back",
+    "home",
     "play_pause",
     "stop",
     "captions",
@@ -1031,7 +1032,33 @@ pub fn remote_key(app: crate::AppHandle, action: String) -> Result<(), String> {
                 .to_string(),
         );
     }
+    // Desktop shell: the app's own browser window is in front of the app, so
+    // the remote drives the site there; Home closes the window. A browser
+    // kiosk has no such window — its streaming window is its own Chromium
+    // process, and the app page behind it handles Home.
+    if crate::in_app_browser::is_open(&app) {
+        if let Some(nav) = in_app_browser_action(&action) {
+            return crate::in_app_browser::nav(&app, nav);
+        }
+    }
     app.emit(REMOTE_KEY_EVENT, action).map_err(|e| e.to_string())
+}
+
+/// How a remote button maps onto the app's own browser window while that
+/// window is open. `None`: the app itself handles the button.
+fn in_app_browser_action(action: &str) -> Option<&'static str> {
+    Some(match action {
+        "up" => "scroll-up",
+        "down" => "scroll-down",
+        "left" => "back-or-close",
+        "right" => "forward",
+        "enter" => "activate",
+        "back" => "back-or-close",
+        "home" => "close",
+        "play_pause" => "play-pause",
+        "stop" => "stop",
+        _ => return None,
+    })
 }
 
 /// The event the app's own screen listens on to open ONE capture.
@@ -9272,11 +9299,15 @@ const APP_WINDOW_HOSTS: &[&str] = &[
     "pluto.tv",
     "peacocktv.com",
     "hulu.com",
+    "disneyplus.com",
+    "primevideo.com",
+    "max.com",
+    "tv.apple.com",
 ];
 
 /// Validate an app-window URL: https only, host on the streaming allow-list.
 /// Standalone so the LAN surface and tests share one definition.
-fn parse_app_window_url(url: &str) -> Result<String, String> {
+pub(crate) fn parse_app_window_url(url: &str) -> Result<String, String> {
     let parsed = tauri::Url::parse(url).map_err(|e| format!("not a URL: {e}"))?;
     if parsed.scheme() != "https" {
         return Err(format!(
@@ -9343,6 +9374,22 @@ pub fn open_app_window(url: String) -> Result<String, String> {
         "no Chrome/Chromium/Edge binary found (tried google-chrome, chromium, chrome, the Windows install paths, and the macOS bundles)"
             .to_string(),
     )
+}
+
+/// Open a streaming service in its own browser window on the TV (browser
+/// kiosk) — see `streaming_window.rs`. The app page stays loaded behind it, so
+/// voice and the phone remote keep working. Returns the binary that launched.
+#[tauri::command]
+pub fn streaming_window_open(app: crate::AppHandle, url: String) -> Result<String, String> {
+    crate::streaming_window::open(&app, &url)
+}
+
+/// Close the streaming window opened by `streaming_window_open`, or the app's
+/// own browser window on the desktop shell. False when neither was open
+/// (pressing Home twice is harmless).
+#[tauri::command]
+pub fn streaming_window_close(app: crate::AppHandle) -> Result<bool, String> {
+    Ok(crate::streaming_window::close(&app))
 }
 
 // ---------------------------------------------------------------------------
@@ -9697,8 +9744,8 @@ mod tests {
     #[test]
     fn the_phone_remote_only_presses_buttons_a_remote_has() {
         for action in [
-            "up", "down", "left", "right", "enter", "back", "play_pause", "stop", "captions",
-            "guide", "mute", "volume_up", "volume_down",
+            "up", "down", "left", "right", "enter", "back", "home", "play_pause", "stop",
+            "captions", "guide", "mute", "volume_up", "volume_down",
         ] {
             assert!(is_remote_action(action), "{action} is a remote button");
         }
@@ -9796,6 +9843,18 @@ mod tests {
         assert!(parse_app_window_url("https://www.peacocktv.com/").is_ok());
         assert!(parse_app_window_url("https://watch.paramountplus.com/show").is_ok());
         assert!(parse_app_window_url("https://www.hulu.com/").is_ok());
+        assert!(parse_app_window_url("https://www.disneyplus.com/").is_ok());
+        assert!(parse_app_window_url("https://www.primevideo.com/").is_ok());
+        assert!(parse_app_window_url("https://www.max.com/").is_ok());
+        assert!(parse_app_window_url("https://tv.apple.com/").is_ok());
+    }
+
+    #[test]
+    fn a_remote_drives_an_open_browser_window_and_home_closes_it() {
+        assert_eq!(super::in_app_browser_action("up"), Some("scroll-up"));
+        assert_eq!(super::in_app_browser_action("back"), Some("back-or-close"));
+        assert_eq!(super::in_app_browser_action("home"), Some("close"));
+        assert_eq!(super::in_app_browser_action("captions"), None);
     }
 
     #[test]

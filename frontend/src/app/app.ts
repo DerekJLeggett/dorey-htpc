@@ -37,7 +37,6 @@ import { NativeBridgeService } from './services/native-bridge.service';
 import type { SystemStatus } from './models/system-status.model';
 import { rememberDevices, usbWarning as usbWarningText } from './models/usb-health.model';
 import { clockLabel, systemAriaLabel, systemLine } from './services/system-status.util';
-declare const bootstrap: any;
 
 /**
  * A TV remote's whole vocabulary: 4-way + OK, Back, and the transport keys.
@@ -52,6 +51,7 @@ type RemoteKey =
   | 'right'
   | 'enter'
   | 'back'
+  | 'home'
   | 'play_pause'
   | 'stop'
   // Buttons a TV/tuner remote has that the D-pad vocabulary does not: CC,
@@ -1224,15 +1224,7 @@ export class App implements AfterViewInit, OnDestroy {
     const dropdowns = document.querySelectorAll('.dropdown-toggle');
 
     dropdowns.forEach(dropdown => {
-      // Check if Bootstrap is available
-      if (typeof bootstrap !== 'undefined' && bootstrap.Dropdown) {
-        const dropdownInstance = bootstrap.Dropdown.getInstance(dropdown);
-        if (dropdownInstance) {
-          dropdownInstance.hide();
-        }
-      }
-
-      // Also remove the 'show' class as a fallback
+      // Menus here are opened and closed by Angular; clear the open state.
       const dropdownMenu = dropdown.nextElementSibling;
       if (dropdownMenu) {
         dropdownMenu.classList.remove('show');
@@ -1364,6 +1356,10 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   goHomeFromKiosk(): void {
+    // Close a streaming service window first (its own Chromium window on the TV
+    // kiosk, the in-app browser window on the desktop): Home returns to the
+    // app, which is already loaded behind it.
+    void this.sysBridge.closeStreamingWindow?.().catch(() => false);
     this.router.navigateByUrl('/');
   }
 
@@ -1599,6 +1595,14 @@ export class App implements AfterViewInit, OnDestroy {
       return;
     }
 
+    // The phone remote's Home: close a streaming window open on the TV (or the
+    // app's own browser window) and show the app's home page.
+    if (normalizedKey === 'home') {
+      this.goHomeFromKiosk();
+      keyboardEvent?.preventDefault();
+      return;
+    }
+
     if (normalizedKey === 'back') {
       if (this.handleBackAction()) {
         keyboardEvent?.preventDefault();
@@ -1676,6 +1680,9 @@ export class App implements AfterViewInit, OnDestroy {
       case 'BrowserBack':
       case 'Back':
         return 'back';
+      case 'Home':
+      case 'BrowserHome':
+        return 'home';
       // Transport buttons (Samsung/LG/webOS TVs, Android TV webviews).
       case 'MediaPlayPause':
       case 'MediaPlay':
@@ -1731,6 +1738,8 @@ export class App implements AfterViewInit, OnDestroy {
       case 'Escape':
       case 'BrowserBack':
         return 'back';
+      case 'Home':
+        return 'home';
       case 'F2':
         return 'captions';
       case 'F3':

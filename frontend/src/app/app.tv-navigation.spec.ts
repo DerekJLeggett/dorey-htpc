@@ -270,6 +270,21 @@ describe('App — TV remote', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
+  it('maps a remote Home button onto the home page and closes a streaming window', () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const bridge = (app as unknown as {
+      sysBridge: { closeStreamingWindow: () => Promise<boolean> };
+    }).sysBridge;
+    const close = vi.spyOn(bridge, 'closeStreamingWindow').mockResolvedValue(true);
+
+    const event = new KeyboardEvent('keydown', { key: 'Home', cancelable: true });
+    app.onGlobalRemoteKeydown(event);
+
+    expect(close).toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith('/');
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it('maps a remote Stop button onto the live player', () => {
     const stop = vi.spyOn(app, 'stopActiveMedia').mockReturnValue(true);
 

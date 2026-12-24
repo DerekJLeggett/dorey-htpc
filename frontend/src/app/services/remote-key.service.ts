@@ -26,6 +26,7 @@ export type RemoteAction =
   | 'right'
   | 'enter'
   | 'back'
+  | 'home'
   | 'play_pause'
   | 'stop'
   | 'captions'
@@ -50,6 +51,7 @@ const DOM_KEY: Record<RemoteAction, string> = {
   right: 'ArrowRight',
   enter: 'Enter',
   back: 'Escape',
+  home: 'Home',
   play_pause: 'MediaPlayPause',
   stop: 'MediaStop',
   captions: 'F2',

@@ -148,12 +148,13 @@ export class HomeComponent implements OnInit, OnDestroy {
    * The third-party services a person already pays for.
    *
    * A kiosk has no app store and no desktop dock, so this row is the shortest
-   * route from "what can I watch" to the service itself. Each is a plain
-   * external link: the box's browser kiosk gives it the whole tab, the desktop
+   * route from "what can I watch" to the service itself. On the box's browser
+   * kiosk the tile opens the site in its own Chromium window on the TV, so the
+   * app page (voice and the phone remote) stays loaded behind it; the desktop
    * shell opens its in-app browser, and a LAN tab opens its own tab. Nothing
    * here reads a shell command or a credential.
    */
-  readonly streamingServices: readonly StreamingService[] = [
+    readonly streamingServices: readonly StreamingService[] = [
     { name: 'Netflix', url: 'https://www.netflix.com', mark: 'N', colour: '#e50914', ink: '#fff' },
     { name: 'Paramount+', url: 'https://www.paramountplus.com', mark: 'P+', colour: '#0064ff', ink: '#fff' },
     { name: 'Disney+', url: 'https://www.disneyplus.com', mark: 'D+', colour: '#113ccf', ink: '#fff' },
@@ -163,6 +164,23 @@ export class HomeComponent implements OnInit, OnDestroy {
     { name: 'Peacock', url: 'https://www.peacocktv.com', mark: 'peacock', colour: '#f5c518', ink: '#231d00' },
     { name: 'Apple TV+', url: 'https://tv.apple.com', mark: 'tv+', colour: '#2b2b2b', ink: '#fff' },
   ];
+
+  /**
+   * A streaming tile pressed on the browser kiosk. Anywhere else the plain link
+   * is right (desktop in-app browser, LAN tab), so only the kiosk is taken
+   * over here; if the shell cannot open the window the tab navigates instead.
+   */
+  openStreaming(event: Event, service: StreamingService): void {
+    if (!this.bridge.onKioskScreen()) {
+      return;
+    }
+    event.preventDefault();
+    void this.bridge.openStreamingWindow(service.url).then((started) => {
+      if (!started) {
+        window.location.assign(service.url);
+      }
+    });
+  }
   /** Names gaining attention: this week's sources against the week before. */
   readonly movers = signal<MoverRead>([]);
   /** Verdict counts across the library's claim checks (one read, no model). */

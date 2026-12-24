@@ -264,6 +264,25 @@ pub async fn open(app: AppHandle, raw: String) -> Result<(), String> {
 // the bar's controls
 // ---------------------------------------------------------------------------
 
+/// Is the app's own browser window open? (Desktop shell only; false on a
+/// kiosk.) The phone remote asks this to route a press to the site while the
+/// browser window is in front of the app.
+pub fn is_open(app: &AppHandle) -> bool {
+    app.get_window(WINDOW).is_some() && app.get_webview(CONTENT).is_some()
+}
+
+/// Close the browser window. True when it was open — the phone remote's Home
+/// and the streaming close both land here on the desktop shell.
+pub fn close(app: &AppHandle) -> bool {
+    match app.get_window(WINDOW) {
+        Some(win) => {
+            let _ = win.close();
+            true
+        }
+        None => false,
+    }
+}
+
 /// The bar's controls. Only the chrome webview has IPC, so only it can call
 /// this; the actions are evals into the content webview, which is where the
 /// site's own history and scroll position live.
@@ -364,10 +383,18 @@ pub fn nav(app: &AppHandle, action: &str) -> Result<(), String> {
             let url = content.url().map_err(|e| e.to_string())?;
             crate::commands::open_external_url(url.to_string())
         }
-        "close" => {
-            if let Some(win) = app.get_window(WINDOW) {
-                let _ = win.close();
+        // The phone remote's Back: back if the site has a page behind it, else
+        // close the window and return to the app (the bar's Escape does too).
+        "back-or-close" => {
+            if can_go(true) {
+                nav(app, "back")
+            } else {
+                close(app);
+                Ok(())
             }
+        }
+        "close" => {
+            close(app);
             Ok(())
         }
         other => Err(format!("unknown browser action: {other}")),

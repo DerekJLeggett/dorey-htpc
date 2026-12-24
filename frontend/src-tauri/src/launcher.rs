@@ -328,6 +328,19 @@ fn prepare(command: &mut Command, session: Session) -> Result<&'static str, Stri
     }
 }
 
+/// Give a child command the TV kiosk's Wayland session (`wayland-0`).
+///
+/// No kiosk socket (a desktop shell, Windows) leaves the command's own
+/// environment alone and answers false. The streaming window uses this so its
+/// Chromium lands on the TV, where the app's kiosk browser already sits.
+pub(crate) fn use_kiosk_session(command: &mut Command) -> bool {
+    let runtime = runtime_dir();
+    if wayland_display(&runtime).is_none() {
+        return false;
+    }
+    prepare(command, Session::Kiosk).is_ok()
+}
+
 /// The first way this machine can actually use, with the program to run.
 fn resolve(path_var: &str, ways: &'static [Launch]) -> Option<(&'static Launch, PathBuf)> {
     for way in ways {
@@ -441,7 +454,7 @@ fn session_bus(runtime: &Path) -> Option<String> {
 }
 
 /// The first executable of `names` in the directories of `path_var`.
-fn find_in(path_var: &str, names: &[&str]) -> Option<PathBuf> {
+pub(crate) fn find_in(path_var: &str, names: &[&str]) -> Option<PathBuf> {
     for dir in std::env::split_paths(path_var) {
         for name in names {
             let candidate = dir.join(name);
@@ -453,7 +466,7 @@ fn find_in(path_var: &str, names: &[&str]) -> Option<PathBuf> {
     None
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };

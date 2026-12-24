@@ -19,6 +19,7 @@ describe('remoteKeyName', () => {
     expect(remoteKeyName('right')).toBe('ArrowRight');
     expect(remoteKeyName('enter')).toBe('Enter');
     expect(remoteKeyName('back')).toBe('Escape');
+    expect(remoteKeyName('home')).toBe('Home');
     expect(remoteKeyName('play_pause')).toBe('MediaPlayPause');
     expect(remoteKeyName('stop')).toBe('MediaStop');
     // CC and the channel list: KEY_SUBTITLE/KEY_MENU have no keysym of their
@@ -32,9 +33,9 @@ describe('remoteKeyName', () => {
 
   it('covers every action exactly once, and nothing else', () => {
     expect(new Set(REMOTE_ACTIONS).size).toBe(REMOTE_ACTIONS.length);
-    // 4-way + OK, transport, CC/list, and the volume rocker — the whole
-    // vocabulary app.ts derives from a key event.
-    expect(REMOTE_ACTIONS.length).toBe(13);
+    // 4-way + OK, Back, Home, transport, CC/list, and the volume rocker — the
+    // whole vocabulary app.ts derives from a key event.
+    expect(REMOTE_ACTIONS.length).toBe(14);
   });
 });
 

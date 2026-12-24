@@ -155,18 +155,20 @@
     </div>
   </header>
 
-  <!-- The services a person already pays for, one press from the sofa. Plain
-       external links: the browser kiosk gives them the whole tab, the desktop
-       shell its own window, and a LAN tab a tab of its own. -->
+  <!-- The services a person already pays for, one press from the sofa. The
+       browser kiosk opens them in their own window on the TV (the app page,
+       and with it voice and the phone remote, stays loaded behind it); the
+       desktop shell opens its in-app browser, and a LAN tab a tab of its own. -->
   <section class="stream-grid" aria-labelledby="streaming-heading">
     <header class="stream-head">
       <h2 id="streaming-heading">Streaming services</h2>
-      <span>opens in this window</span>
+      <span>opens in its own window</span>
     </header>
     <ul class="stream-list">
       @for (service of streamingServices; track service.name) {
         <li>
           <a class="stream-tile" [href]="service.url" target="_self"
+             (click)="openStreaming($event, service)"
              [style.background]="service.colour" [style.color]="service.ink"
              [attr.aria-label]="'Open ' + service.name"
              [title]="'Open ' + service.name">

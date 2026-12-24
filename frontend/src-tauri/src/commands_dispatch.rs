@@ -445,6 +445,8 @@ pub const DISPATCHED: &[&str] = &[
     "grant_recording_dir",
     "reset_recording_dir",
     "open_app_window",
+    "streaming_window_open",
+    "streaming_window_close",
     "open_external_url",
     "in_app_browser_open",
     "in_app_browser_nav",
@@ -822,6 +824,14 @@ fn shard_1(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             ser(tauri::async_runtime::block_on(crate::commands::car_compare(state, app, vins)))
 
         }
+        "ollama_ask_context" => {
+            let context: String = take(body, "context", cmd)?;
+
+            let question: String = take(body, "question", cmd)?;
+
+            ser(tauri::async_runtime::block_on(crate::commands::ollama_ask_context(context, question)))
+
+        }
         "ollama_fallback_get" => {
             Ok(serde_json::to_value(crate::commands::ollama_fallback_get()).map_err(|e| e.to_string())?)
 
@@ -849,6 +859,13 @@ fn shard_1(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
         "deploy_cut_captures" => {
             let state: tauri::State<AppState> = app.state();
             ser(crate::commands::deploy_cut_captures(state))
+
+        }
+        "streaming_window_open" => {
+            let app: AppHandle = app.clone();
+            let url: String = take(body, "url", cmd)?;
+
+            ser(crate::commands::streaming_window_open(app, url))
 
         }
         "iptv_epg_map_set" => {
@@ -1125,14 +1142,6 @@ fn shard_2(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             let model: Option<String> = take(body, "model", cmd)?;
 
             ser(tauri::async_runtime::block_on(crate::commands::ollama_transcript_task(kind, text, arg, model)))
-
-        }
-        "ollama_ask_context" => {
-            let context: String = take(body, "context", cmd)?;
-
-            let question: String = take(body, "question", cmd)?;
-
-            ser(tauri::async_runtime::block_on(crate::commands::ollama_ask_context(context, question)))
 
         }
         "ollama_url_get" => {
@@ -3076,6 +3085,11 @@ fn shard_11(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
         "schedule_status" => {
             let state: tauri::State<AppState> = app.state();
             Ok(serde_json::to_value(crate::commands::schedule_status(state)).map_err(|e| e.to_string())?)
+
+        }
+        "streaming_window_close" => {
+            let app: AppHandle = app.clone();
+            ser(crate::commands::streaming_window_close(app))
 
         }
         "open_external_url" => {

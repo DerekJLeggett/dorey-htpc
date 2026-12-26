@@ -80,3 +80,9 @@ describe('checkpoint guide', () => {
     expect(aim?.lap).toBe(0);
   });
 });
+
+
+it('returns empty array for routes with fewer than 2 points', () => {
+  expect(checkpointIndices([])).toEqual([]);
+  expect(checkpointIndices([{ lat: 0, lon: 0 }])).toEqual([]);
+});

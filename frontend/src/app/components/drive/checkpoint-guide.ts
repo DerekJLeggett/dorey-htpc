@@ -15,7 +15,7 @@ export interface RoutePoint {
 
 /** Five checkpoints along the route, the last being its end. */
 export function checkpointIndices(route: readonly RoutePoint[]): number[] {
-  const last = Math.max(route.length - 1, 0);
+  if (route.length < 2) return []; const last = Math.max(route.length - 1, 0);
   const step = Math.ceil(route.length / 5);
   const out: number[] = [];
   for (let part = 1; part <= 4; part += 1) {

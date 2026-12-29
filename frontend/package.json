@@ -109,7 +109,7 @@
     "@types/stompjs": "^2.3.10",
     "jsdom": "^27.4.0",
     "typescript": "~6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
     "@emnapi/core": "^1.11.3",

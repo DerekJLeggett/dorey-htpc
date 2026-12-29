@@ -107,7 +107,7 @@
     "@types/event-source-polyfill": "^1.0.5",
     "@types/sockjs-client": "^1.5.4",
     "@types/stompjs": "^2.3.10",
-    "jsdom": "^27.4.0",
+    "jsdom": "^31.3.0",
     "typescript": "~6.0.3",
     "vitest": "^4.1.11"
   },

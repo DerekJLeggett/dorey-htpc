@@ -1,5 +1,6 @@
 //! Race steering and traffic decisions, in metres in the car's local map.
 use super::road_contacts::{HALF_LENGTH, HALF_WIDTH};
+use super::room_sandbox::Obstacle;
 use super::{bot_pace, LivePlayer, Point, Room, MAX_SPEED_MPH};
 
 // Signed offsets distinguish a committed pass from a shallow cover.
@@ -18,8 +19,15 @@ pub(super) struct Rival {
     bearing: f64,
 }
 
-pub(super) fn traffic(room: &Room) -> Vec<Rival> {
-    room.players
+#[derive(Default)]
+pub(super) struct Traffic {
+    rivals: Vec<Rival>,
+    obstacles: Vec<Obstacle>,
+}
+
+pub(super) fn traffic(room: &Room) -> Traffic {
+    let rivals = room
+        .players
         .values()
         .map(|live| (&live.player, live.pass_offset))
         .filter(|(p, _)| p.connected && p.health > 0 && p.mode == "drive" && p.altitude < 1.5)
@@ -33,7 +41,15 @@ pub(super) fn traffic(room: &Room) -> Vec<Rival> {
             speed: p.speed_mph * 0.44704,
             bearing: p.bearing,
         })
-        .collect()
+        .collect();
+    Traffic {
+        rivals,
+        obstacles: room
+            .sandbox
+            .as_ref()
+            .map(|s| s.obstacles())
+            .unwrap_or_default(),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -114,18 +130,126 @@ impl Corner {
         (-self.sign * d.dot(self.entry.right())).max(-self.sign * d.dot(self.exit.right()))
     }
 
+    // Rotate the inside line continuously, keeping its width at the apex.
+    fn inside_offset(&self) -> XY {
+        let run = self.apex.dot(self.entry);
+        let t = ((12.0 - run) / 7.0).clamp(0.0, 1.0);
+        let mix = t * t * (3.0 - 2.0 * t);
+        let normal = XY(0.0, 0.0)
+            .along(self.entry.right(), 1.0 - mix)
+            .along(self.exit.right(), mix)
+            .unit();
+        XY(0.0, 0.0).along(normal, 1.65 * self.sign)
+    }
+
     fn open_inside(&self, d: XY, velocity: XY, speed: f64) -> bool {
         let axis = self.entry.along(self.exit, 1.0).unit();
         let separation = d.dot(axis);
+        // Once committed, measure the two lanes across the bend. An
+        // outside car can cut the corner slightly without entering ours.
+        // The swept chassis check in plan still takes priority.
+        let across = axis.right();
+        let next = d.along(velocity, 0.35);
+        let distinct_arcs = separation.abs() < 5.5
+            && self.outside(XY(0.0, 0.0)) < -0.75
+            && self.outside(d) > 1.6
+            && self.outside(next) > 1.35
+            && -self.sign * d.dot(across) > 3.65
+            && -self.sign * next.dot(across) > 3.35;
         // Only take an already open lane. Recheck projected clearance
         // every tick so a driver turning in early can close the door.
         (-7.0..15.0).contains(&separation)
             && d.length() < 20.0
             && self.outside(XY(0.0, 0.0)) < 0.9
-            && self.outside(d) > 3.0
-            && self.outside(d.along(velocity, 0.35)) > 2.6
+            && (distinct_arcs || (self.outside(d) > 3.0 && self.outside(next) > 2.6))
             && velocity.dot(axis) > 0.6
             && speed < 21.0
+    }
+}
+
+// Project each body's sideways sweep around the time our nose reaches it.
+// A thrown prop only matters if it will be low enough to touch the car.
+#[derive(Clone, Copy)]
+struct Hazard {
+    gap: f64,
+    side: f64,
+    width: f64,
+}
+
+fn project_obstacle(p: &Obstacle, d: XY, forward: XY, lateral: f64, speed: f64) -> Option<Hazard> {
+    let gap = d.dot(forward);
+    if !(-4.0..=(speed * 1.75 + 12.).clamp(28., 102.)).contains(&gap) {
+        return None;
+    }
+    let v = XY(p.east, p.north);
+    let closing = speed.max(7.) - v.dot(forward);
+    if closing <= 0. && gap > 6. {
+        return None;
+    }
+    let t = ((gap - HALF_LENGTH) / closing.max(1.)).clamp(0., 1.7);
+    if p.height + p.up * t - 4.91 * t * t > 1.35 + p.radius {
+        return None;
+    }
+    let drift = v.dot(forward.right());
+    let side = lateral + d.dot(forward.right()) + drift * t;
+    let width = HALF_WIDTH + p.radius + 0.38 + (drift.abs() * 0.18).min(1.5);
+    (side.abs() < PASS_M + width).then_some(Hazard { gap, side, width })
+}
+
+const DETOURS: [f64; 4] = [-1.45, 1.45, -PASS_M, PASS_M];
+
+// Passing reserves a lane well ahead. A brief detour only needs the
+// swept corridor until the cars can no longer overlap.
+#[derive(Default)]
+struct Detours {
+    blocked: [bool; 4],
+    overlap: bool,
+}
+
+impl Detours {
+    fn reserve(&mut self, lateral: f64, gap: f64, predicted: f64, side: f64, future: f64) {
+        if gap.min(predicted) > 9. || gap.max(predicted) < -8. {
+            return;
+        }
+        self.overlap |= gap.abs() < 6. && side.abs() < 5.;
+        for (i, lane) in DETOURS.into_iter().enumerate() {
+            let left = lane.min(lateral);
+            let right = lane.max(lateral);
+            // Account for motion from our current position to the target,
+            // not just clearance at either endpoint.
+            self.blocked[i] |= side.min(future) < right + 2.35 && side.max(future) > left - 2.35;
+        }
+    }
+}
+
+fn avoid(hazards: &[Hazard], line: f64, lateral: f64, options: &Detours) -> (f64, f64) {
+    let clear = |lane: f64| hazards.iter().all(|h| (h.side - lane).abs() > h.width);
+    if clear(line) {
+        return (line, f64::INFINITY);
+    }
+    let gap = hazards
+        .iter()
+        .filter(|h| (h.side - line).abs() <= h.width)
+        .map(|h| h.gap)
+        .fold(f64::INFINITY, f64::min);
+    // Minimise steering change. Never cut across a neighbouring car or
+    // reverse an established side-by-side pass to dodge a movable prop.
+    let choice = DETOURS
+        .into_iter()
+        .enumerate()
+        .filter(|&(index, lane)| !options.blocked[index] && clear(lane))
+        .map(|(_, lane)| lane)
+        .min_by(|a, b| {
+            let cost = |x: f64| (x - lateral).abs() + 0.5 * (x - line).abs();
+            cost(*a).total_cmp(&cost(*b))
+        });
+    // When boxed in, shed speed early enough to turn once a rival clears.
+    // Leave a crawl speed so a movable object cannot deadlock the field.
+    let stop = (25. * (gap - 7.).max(0.)).sqrt().max(2.5);
+    match choice {
+        Some(lane) if gap > 5. || (lane - lateral).abs() < 1.5 => (lane, f64::INFINITY),
+        Some(lane) if gap > HALF_LENGTH && !options.overlap => (lane, stop),
+        _ => (line, stop),
     }
 }
 
@@ -134,7 +258,7 @@ pub(super) fn plan(
     route: &[Point],
     start: usize,
     gate: usize,
-    rivals: &[Rival],
+    traffic: &Traffic,
 ) -> (f64, f64) {
     let car = &live.player;
     let mx = car.lat.to_radians().cos() * 111_320.0;
@@ -251,6 +375,7 @@ pub(super) fn plan(
     let nose = XY(heading.sin(), heading.cos());
     let own_velocity = XY(nose.0 * speed, nose.1 * speed).along(nose.right(), car.lateral_mps);
     let mut blocked = [false; 2];
+    let mut detours = Detours::default();
     let mut alongside = false;
     let mut yield_lane = false;
     let mut hold_side = false;
@@ -266,7 +391,26 @@ pub(super) fn plan(
     let mut leader = None;
     // Start looking for slower traffic before entering its braking zone.
     let horizon = (speed * 0.95).clamp(22.0, 42.0);
-    for r in rivals {
+    let hazards: Vec<_> = traffic
+        .obstacles
+        .iter()
+        .filter_map(|p| {
+            let d = XY((p.lon - car.lon) * mx, (p.lat - car.lat) * 111320.);
+            if inside.is_some_and(|(run, _)| d.dot(forward) > run + 3.) {
+                return None;
+            }
+            project_obstacle(p, d, forward, lateral, speed)
+        })
+        .collect();
+    for h in &hazards {
+        for (i, lane) in LANES.iter().enumerate() {
+            blocked[i] |= (lane - h.side).abs() <= h.width;
+        }
+        if let Some((_, sign)) = inside {
+            safe_to_defend &= (DEFENSE_M * sign - h.side).abs() > h.width;
+        }
+    }
+    for r in &traffic.rivals {
         if r.id == car.id {
             continue;
         }
@@ -279,6 +423,12 @@ pub(super) fn plan(
         let closing = speed - pace;
         let velocity = XY(forward.0 * pace, forward.1 * pace).along(right, drift);
         let mut yielding = false;
+        if !hazards.is_empty() {
+            detours.reserve(lateral, gap, gap - closing * 1.2, side, side + drift * 1.2);
+            if r.line.abs() == PASS_M {
+                detours.reserve(lateral, gap, gap - closing * 1.2, side, r.line);
+            }
+        }
         if !on_grid && d.dot(d) < 35.0 * 35.0 {
             let other = XY(forward.0 * cos, forward.1 * cos).along(right, sin);
             let relative = velocity.along(own_velocity, -1.0);
@@ -464,7 +614,7 @@ pub(super) fn plan(
     if !alongside && !defending && (bend || leader.is_none()) {
         live.pass_offset = 0.0;
     }
-    if defending && (cover.is_none() || leader.is_some()) {
+    if defending && (cover.is_none() || leader.is_some() || (!safe_to_defend && !alongside)) {
         live.pass_offset = 0.0;
     }
     if pressured
@@ -587,19 +737,38 @@ pub(super) fn plan(
     } else {
         live.pass_offset
     };
-    if let Some(turn) = corner.filter(|_| contest && !inside_occupied) {
+    let (escape, cap) = avoid(&hazards, line, lateral, &detours);
+    target_speed = target_speed.min(cap);
+    // If the chosen line is clear but the chassis is still in the way,
+    // shorten the steering preview and cap the approach speed until clear.
+    if !bend && !detours.overlap && !on_grid {
+        for h in &hazards {
+            if h.gap > HALF_LENGTH
+                && h.gap < 18.
+                && (h.side - lateral).abs() < h.width - 0.25
+                && (h.side - escape).abs() > h.width
+            {
+                let preview = (h.gap - 1.).clamp(4., 12.);
+                aim = closest.along(forward, preview);
+                target_speed = target_speed.min((25. * (h.gap - 3.).max(0.)).sqrt().max(4.));
+            }
+        }
+    }
+    if let Some(turn) = corner.filter(|_| contest && !inside_occupied && hazards.is_empty()) {
         // A tighter radius for the attacker also protects an established
         // inside line against a car attempting to round the outside.
-        let run = turn.apex.dot(turn.entry);
-        let offset = 1.65 * turn.sign;
-        // Rotate the offset through turn-in rather than swapping its axis
-        // on a single tick. The inside defender leaves a predictable line.
-        let mix = ((11.0 - run) / 5.0).clamp(0.0, 1.0);
-        aim = aim
-            .along(turn.entry.right(), offset * (1.0 - mix))
-            .along(turn.exit.right(), offset * mix);
+        aim = aim.along(turn.inside_offset(), 1.0);
     } else {
-        aim = aim.along(right, line);
+        // Unwind before clearing the last cone. At high speed lateral
+        // momentum otherwise carries us into the next alternating station.
+        let correction = if escape != line && !bend && !detours.overlap {
+            let drift = own_velocity.dot(right);
+            let effort = (speed / 40.).clamp(0., 1.);
+            ((escape - lateral) * 0.9 - drift * 1.95).clamp(-1.6, 1.6) * effort
+        } else {
+            0.
+        };
+        aim = aim.along(right, (escape + correction).clamp(-PASS_M, PASS_M));
     }
     let heading = aim.bearing();
     let error = ((heading - car.bearing + 540.0) % 360.0 - 180.0).abs();
@@ -612,6 +781,79 @@ pub(super) fn plan(
 #[cfg(test)]
 mod corner_tests {
     use super::*;
+
+    #[test]
+    fn moving_debris_is_predicted_at_arrival() {
+        let mut prop = Obstacle {
+            lat: 0.,
+            lon: 0.,
+            east: -4.,
+            north: 0.,
+            up: 0.,
+            height: 0.3,
+            radius: 0.5,
+        };
+        let incoming = |p: &Obstacle| project_obstacle(p, XY(4., 22.), XY(0., 1.), 0., 20.);
+        let crossing = incoming(&prop).unwrap();
+        assert!(crossing.side.abs() < 0.1);
+        let (line, _) = avoid(
+            &[crossing],
+            0.,
+            0.,
+            &Detours {
+                blocked: [true, false, true, false],
+                overlap: false,
+            },
+        );
+        assert!(line > 2.5, "only the right lane is free");
+        let (line, limit) = avoid(
+            &[crossing],
+            0.,
+            0.,
+            &Detours {
+                blocked: [true; 4],
+                overlap: false,
+            },
+        );
+        assert_eq!(line, 0.);
+        assert!(limit < 25.);
+        prop.east = 4.;
+        assert!(incoming(&prop).is_none());
+        prop.east = -4.;
+        prop.up = 10.;
+        assert!(incoming(&prop).is_none());
+    }
+
+    #[test]
+    fn a_departing_car_frees_the_detour_but_an_incoming_car_blocks_it() {
+        let mut lanes = Detours::default();
+        lanes.reserve(1.0, 12., 29., -1.2, -1.2);
+        assert_eq!(lanes.blocked, [false; 4]);
+        lanes.reserve(1.0, -16., 2., -1.5, -1.8);
+        assert_eq!(lanes.blocked, [true, false, true, false]);
+    }
+
+    #[test]
+    fn obstacle_detours_do_not_cross_a_side_by_side_rival() {
+        let barrier = Hazard {
+            gap: 12.,
+            side: 1.1,
+            width: 2.1,
+        };
+        let (line, limit) = avoid(&[barrier], 0., 0., &Detours::default());
+        assert!(line < 0. && limit.is_infinite());
+        let (line, limit) = avoid(
+            &[barrier],
+            1.25,
+            1.1,
+            &Detours {
+                blocked: [true; 4],
+                overlap: true,
+            },
+        );
+        assert_eq!(line, 1.25);
+        assert!(limit < 16.);
+    }
 
     #[test]
     fn sweep_yields_to_a_cut_in_but_not_a_parallel_or_departing_car() {
@@ -634,6 +876,16 @@ mod corner_tests {
                 exit: XY(sign, 0.0),
                 sign,
             };
+            let offset = turn.inside_offset();
+            assert!((offset.length() - 1.65).abs() < 1e-6);
+            assert!(offset.0 * sign > 0.0 && offset.1 < 0.0);
+            let apex = Corner {
+                apex: XY(-1.8 * sign, 2.0),
+                ..turn
+            };
+            let wide = XY(-3.8 * sign, 3.2);
+            assert!(apex.open_inside(wide, XY(2.0 * sign, 2.0), 7.0));
+            assert!(!apex.open_inside(wide, XY(8.0 * sign, -1.0), 7.0));
             let diagonal = XY(-2.6 * sign, 10.6);
             assert!((turn.outside(diagonal) - 2.6_f64.hypot(2.6)).abs() < 1e-6);
             assert!(turn.open_inside(diagonal, XY(2.0 * sign, 2.0), 8.0));

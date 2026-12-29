@@ -31,6 +31,9 @@ const out = 'test-results/drive-windows' + (duel ? '/corners' : '') + (ladder ? 
 const circuit = city || process.env.DRIVE_TEST_CIRCUIT === '1';
 const race = circuit || process.env.DRIVE_TEST_RACE === '1';
 const histories = [[],[]];
+const propFrames = [new Map(),new Map()];
+const propHits = new Map();
+let gridProps;
 const resultsBySeat = [];
 let match;
 let grid;
@@ -93,6 +96,19 @@ try {
         const data = JSON.parse(payload);
         if (data.players) {
           if (race && data.match?.race) {
+            if (city && data.sandbox?.length) {
+              gridProps ??= data.sandbox;
+              if (data.match.state === 'live') {
+                propFrames[i].set(data.tick,JSON.stringify(data.sandbox));
+                for (const [id,index] of data.propHits ?? []) {
+                  const driver = data.players.find(p=>p.id===id);
+                  propHits.set(data.tick+'-'+id+'-'+index,{
+                    tick:data.tick,driver:driver?.name,bot:!!driver?.bot,index,
+                    kind:['cone','barrel','crate','barrier'][data.sandbox[index][0]],
+                  });
+                }
+              }
+            }
             match = data.match;
             grid ??= data.players;
             resultsBySeat[i] = data.match;
@@ -172,6 +188,12 @@ try {
     }, {i, circuit, city, technical, fourth, firstStreet, ladder, switchbacks, hour: i === 0 ? 'day' : process.env.DRIVE_TEST_HOUR ?? 'dusk'});
     await page.goto('http://127.0.0.1:4287/drive?room=ws://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
     await page.locator('#drive-start-melee-drive').waitFor({timeout:15000});
+    // The default Phoenix preset now starts at Tempe Town Lake.
+    if (circuit) await page.evaluate(() => {
+      window.ng.getComponent(document.querySelector('app-drive')).chooseSoloCity({
+        name: 'Downtown Phoenix', lat: 33.4484, lon: -112.074,
+      });
+    });
   }));
   let countdown;
   for (const page of pages) {
@@ -198,11 +220,17 @@ try {
       }));
       course = await page.evaluate(()=>window.ng.getComponent(document.querySelector('app-drive')).multiplayer.route());
 
+      if (city) {
+        assert.ok(Math.abs(course[0].lat - 33.44350) < 0.00001 &&
+          Math.abs(course[0].lon - (firstStreet ? -112.072526 : -112.07375)) < 0.00001,
+          'Room did not load the requested downtown circuit');
+      }
     } else await page.keyboard.down('w');
     assert.ok(await countdown,'Missing race countdown');
     assert.ok(grid.every(p=>p.speedMph===0));
     assert.equal(new Set(grid.map(p=>p.lat)).size,grid.length);
     let cornerCaptured = false, checkedOpening = false;
+    let renderedProps;
     let lap = -1;
     const deadline = Date.now() + (circuit ? 310000 : 130000);
     let nextLog = Date.now();
@@ -212,6 +240,12 @@ try {
         console.log('Progress',latest[0].map(p=>[p.name,p.lap,p.checkpoint,Math.round(p.speedMph)]));
         nextLog = Date.now()+20000;
       }
+      if (city && !renderedProps && self?.checkpoint >= 1) {
+        renderedProps = await Promise.all(pages.map(p=>p.evaluate(()=>{
+          const drive = window.ng.getComponent(document.querySelector('app-drive'));
+          return drive.sandboxPoses.map(prop=>prop.kind);
+        })));
+      }
       if (city && !cornerCaptured && self?.checkpoint === 1 && (firstStreet ? self.bearing<335 && self.bearing>255 : self.bearing>25 && self.bearing<105)) {
         await capture('race-madison-');
         cornerCaptured = true;
@@ -219,8 +253,13 @@ try {
       if (duel && !checkedOpening && self?.checkpoint>=2) {
         checkedOpening=true;
         const {racePasses}=await import('./drive-circuit.mjs');
-        console.log('Opening passes',racePasses(course,histories));
+        const openingPasses = racePasses(course,histories);
+        console.log('Opening passes',openingPasses);
         await writeFile(out+'/opening.json',JSON.stringify({course,histories}));
+        if (process.env.DRIVE_REQUIRE_OPENING_PASS === '1') {
+          assert.ok(openingPasses.some(p=>p.corner && !p.driver.startsWith('Driver')),
+            'No verified overtake in the opening bends');
+        }
       }
       const leading = Math.max(...latest[0].map(p=>p.lap));
       if (self && leading !== lap) {
@@ -286,6 +325,21 @@ try {
         frames:[...replay].sort((a,b)=>a-b).map(t=>[t,frames.get(t)])
       }));
       console.log('Simultaneous bot impacts at any speed',botHits.size);
+      if (city) {
+        let shared = 0;
+        for (const [tick,rows] of propFrames[0]) {
+          if (!propFrames[1].has(tick)) continue;
+          assert.equal(rows,propFrames[1].get(tick),'Prop mismatch at tick '+tick);
+          shared++;
+        }
+        const report = {count:gridProps?.length,shared,hits:[...propHits.values()],gridProps,renderedProps};
+        await writeFile(out+'/sandbox.json',JSON.stringify(report,null,2));
+        console.log('Race sandbox',report.count,shared,report.hits.length);
+        assert.ok(gridProps?.length && shared>100,'Expected a shared race sandbox');
+        const kinds=gridProps.map(row=>['cone','barrel','crate','barrier'][row[0]]);
+        assert.deepEqual(renderedProps,[kinds,kinds],'Both windows should render every room prop');
+        assert.equal(new Set(propFrames.flatMap(m=>[...m.keys()])).size,ticks.size);
+      }
       console.log('Race coverage', {ticks:ticks.size, impactTicks:allHits.size});
       console.log('Browser pair impact ticks above 2.5 m/s',browserHits.size);
       console.log('Shared impacts and first-straight passes',sharedHits,[...passed]);

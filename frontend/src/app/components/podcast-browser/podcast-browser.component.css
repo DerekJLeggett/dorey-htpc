@@ -408,3 +408,14 @@
 }
 .pb-pagemode:hover { color: #fff; border-color: #555; }
 .pb-pagemode.active { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+
+
+:host { padding:1rem clamp(12px,2vw,32px) 5rem; --bg:#0b1527; --surface:#15233b; --muted:#b1c1db }
+.pb-pagemodes { flex-wrap:wrap }
+.pb-pagemode { min-height:44px; color:#dae7ff; border-radius:12px }
+.pb-pagemode.active { color:#09142c; background:#ffd08b; border-color:transparent }
+.pb-card { border-radius:16px; box-shadow:0 6px 18px #0003 }
+app-section-hero { margin-bottom:1rem }
+@media(max-width:540px) { .pb-pagemode { flex:1; padding:6px; font-size:.8rem } }
+
+.pb-card__art img:not([hidden]) + .pb-card__art-fallback { display:none }

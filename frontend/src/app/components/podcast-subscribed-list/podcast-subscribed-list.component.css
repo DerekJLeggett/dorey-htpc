@@ -33,26 +33,6 @@
   margin-bottom: 1.25rem;
 }
 
-.eyebrow {
-  margin: 0;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-size: 0.74rem;
-  color: var(--accent);
-  font-weight: 700;
-}
-
-h2 {
-  margin: 0.25rem 0;
-  font-size: clamp(1.4rem, 2vw, 2rem);
-}
-
-.subtitle {
-  margin: 0;
-  color: var(--muted);
-  max-width: 60ch;
-}
-
 .stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(120px, 1fr));
@@ -746,4 +726,22 @@ app-equalizer {
        is the one width where a 44px target matters most. */
     min-height: 2.75rem;
   }
+}
+
+
+:host { padding:1rem; background:#0b1527 }
+:host-context(app-podcast-browser) { padding:0; min-height:0 }
+.podcast-manager { margin:0 auto; padding:0; background:transparent; border:none; box-shadow:none }
+.manager-header { margin:1rem 0 }
+.stats { width:100%; grid-template-columns:repeat(3,minmax(0,1fr)) }
+.stat-card { color:white; background:#182740; border-color:#32445e }
+.stat-label,.search > span { color:#becfe9 }
+.podcast-card { box-shadow:0 8px 24px #02081740 }
+@media(max-width:560px) {
+  .stats { gap:6px }
+  .stat-card { padding:12px 6px; text-align:center }
+  .stat-label { font-size:.65rem; letter-spacing:0; overflow-wrap:anywhere }
+  .stat-card strong { font-size:1.05rem }
+  .toolbar { flex-wrap:wrap }
+  .toolbar .search { flex:1 1 100%; min-width:0 }
 }

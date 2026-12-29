@@ -9,6 +9,8 @@ import {
   inject,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { SectionHeroComponent } from '../section-hero/section-hero.component';
+import { RemoteDialogDirective } from '../../directives/remote-dialog.directive';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import { FormsModule } from '@angular/forms';
 import { Podcast, PodcastCategory } from '../../models/podcast.model';
@@ -29,7 +31,7 @@ export type { Episode };
 @Component({
   selector: 'app-podcast-browser',
   standalone: true,
-  imports: [CommonModule, FormsModule, PodcastNowPlayingComponent, PodcastSubscribedListComponent, ProxiedArtworkDirective],
+  imports: [CommonModule, RemoteDialogDirective, SectionHeroComponent, FormsModule, PodcastNowPlayingComponent, PodcastSubscribedListComponent, ProxiedArtworkDirective],
   templateUrl: './podcast-browser.component.html',
   styleUrls: ['./podcast-browser.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -195,7 +197,7 @@ export class PodcastBrowserComponent implements OnInit {
 
   onImgError(event: Event, podcast: Podcast) {
     const img = event.target as HTMLImageElement;
-    if (img) img.style.display = 'none';
+    if (img) img.hidden = true;
   }
 
   showToast(message: string, type: 'success' | 'error' = 'success') {

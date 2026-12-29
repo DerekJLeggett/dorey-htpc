@@ -41,6 +41,17 @@ interface Az511TrafficEvent {
   closure: boolean;
 }
 
+// Never write fixtures to the household trip list, even if a worker is killed.
+async function mockTrips(page: Page, initial = '[]') {
+  let trips = initial;
+  await page.route('**/__lan/ipc/az511_trips_get', route => route.fulfill({ json: trips }));
+  await page.route('**/__lan/ipc/az511_trips_set', route => {
+    trips = route.request().postDataJSON().trips;
+    return route.fulfill({ json: true });
+  });
+  return () => trips;
+}
+
 async function ipc<T>(
   request: APIRequestContext,
   cmd: string,
@@ -179,51 +190,44 @@ test.describe('AZ 511 on the world map', () => {
     const status = await ipc<Az511Status>(request, 'az511_status');
     test.skip(!status.configured, 'this box has no AZ 511 key');
 
-    // The list lives on the BOX (so a phone and the kiosk share it), which means
-    // this test writes something that outlives its browser context: the stored
-    // document is put back exactly as it was found.
-    const before = await ipc<string>(request, 'az511_trips_get');
-    try {
-      await openCameras(page);
-      await centreOn(page, '33.4484', '-112.074');
-      await page.locator('#az511-route-lat').fill('32.2226');
-      await page.locator('#az511-route-lon').fill('-110.9747');
-      await page.locator('#az511-route-width').selectOption('10');
-      const name = `Phoenix to Tucson ${Date.now()}`;
-      await page.locator('#az511-route-name').fill(name);
-      await page.locator('#az511-route-save').click();
+    await mockTrips(page);
+    await openCameras(page);
+    await centreOn(page, '33.4484', '-112.074');
+    await page.locator('#az511-route-lat').fill('32.2226');
+    await page.locator('#az511-route-lon').fill('-110.9747');
+    await page.locator('#az511-route-width').selectOption('10');
+    const name = `Phoenix to Tucson ${Date.now()}`;
+    await page.locator('#az511-route-name').fill(name);
+    await page.locator('#az511-route-save').click();
 
-      const saved = page.locator('#az511-trip-list .world-trip__btn', { hasText: name });
-      await expect(saved).toBeVisible();
+    const saved = page.locator('#az511-trip-list .world-trip__btn', { hasText: name });
+    await expect(saved).toBeVisible();
 
-      // A saved trip is a JOURNEY, so the press has to use the start it was
-      // saved with: move the map to Flagstaff first, and a check from the map's
-      // centre would answer a 208 mi corridor instead of Phoenix's 106.
-      await centreOn(page, '35.1983', '-111.6513');
-      await saved.click();
+    // A saved trip is a JOURNEY, so the press has to use the start it was
+    // saved with: move the map to Flagstaff first, and a check from the map's
+    // centre would answer a 208 mi corridor instead of Phoenix's 106.
+    await centreOn(page, '35.1983', '-111.6513');
+    await saved.click();
 
-      const note = page.locator('#az511-route-note');
-      await expect(note).toContainText('of the 106 mi straight line', { timeout: 30_000 });
-      await expect(note).toContainText('32.2226° N, 110.9747° W');
-      // The row says where the trip starts and what its last check found.
-      const row = page.locator('#az511-trip-list .world-trip').filter({ hasText: name });
-      await expect(row).toContainText('from 33.4484° N, 112.0740° W');
-      await expect(row.locator('.world-trip__result')).toContainText('106 mi');
-      await expect(row.locator('.world-trip__result')).toContainText('155 cameras');
-      expect(
-        await page.locator('#az511-route-list .world-near__btn').count(),
-        'the saved trip is the route that was checked',
-      ).toBeGreaterThan(0);
-      // The trip's own corridor came back with it.
-      await expect(page.locator('#az511-route-width')).toHaveValue('10');
+    const note = page.locator('#az511-route-note');
+    await expect(note).toContainText('of the 106 mi straight line', { timeout: 30_000 });
+    await expect(note).toContainText('32.2226° N, 110.9747° W');
+    // The row says where the trip starts and what its last check found.
+    const row = page.locator('#az511-trip-list .world-trip').filter({ hasText: name });
+    await expect(row).toContainText('from 33.4484° N, 112.0740° W');
+    await expect(row.locator('.world-trip__result')).toContainText('106 mi');
+    await expect(row.locator('.world-trip__result')).toContainText('155 cameras');
+    expect(
+      await page.locator('#az511-route-list .world-near__btn').count(),
+      'the saved trip is the route that was checked',
+    ).toBeGreaterThan(0);
+    // The trip's own corridor came back with it.
+    await expect(page.locator('#az511-route-width')).toHaveValue('10');
 
-      await row.locator('.world-trip__x').click();
-      await expect(
-        page.locator('#az511-trip-list .world-trip__btn', { hasText: name }),
-      ).toHaveCount(0);
-    } finally {
-      await request.post('/__lan/ipc/az511_trips_set', { data: { trips: before } });
-    }
+    await row.locator('.world-trip__x').click();
+    await expect(
+      page.locator('#az511-trip-list .world-trip__btn', { hasText: name }),
+    ).toHaveCount(0);
   });
 
   test('follows the roads, which is what a trip actually drives', async ({ page, request }) => {
@@ -275,10 +279,8 @@ test.describe('AZ 511 on the world map', () => {
     const status = await ipc<Az511Status>(request, 'az511_status');
     test.skip(!status.configured, 'this box has no AZ 511 key');
 
-    // The trip list lives on the BOX, so this test writes a row that outlives
-    // its browser context: the stored document goes back exactly as found.
-    const before = await ipc<string>(request, 'az511_trips_get');
-    const beforeCount = (JSON.parse(before || '[]') as unknown[]).length;
+    const tripsStore = await mockTrips(page);
+    const beforeCount = 0;
     const stamp = Date.now();
     const name = `Edit sweep ${stamp}`;
     // Not a prefix of the new name: the assertion "the old name is gone" has to
@@ -288,99 +290,94 @@ test.describe('AZ 511 on the world map', () => {
       { name: string; toLat: number; toLon: number; lastMiles?: number; lastCameras?: number }[]
     // A box with no trips answers an EMPTY string, not '[]': parsing it raw
     // threw 'Unexpected end of JSON input' on the first run of this spec.
-    > => JSON.parse((await ipc<string>(request, 'az511_trips_get')) || '[]');
+    > => JSON.parse(tripsStore());
 
-    try {
-      await openCameras(page);
-      await centreOn(page, '33.4484', '-112.074');
-      await page.locator('#az511-route-lat').fill('32.2226');
-      await page.locator('#az511-route-lon').fill('-110.9747');
-      await page.locator('#az511-route-width').selectOption('10');
-      // The form saves only once the page has read the BOX's list — a save
-      // replaces that document, so saving before the read would drop the trips
-      // already on the box (which is what this spec caught on 0.2.826).
-      await expect(page.locator('#az511-route-save')).toBeEnabled({ timeout: 30_000 });
-      await expect(page.locator('#az511-trip-list .world-trip')).toHaveCount(beforeCount);
-      await page.locator('#az511-route-name').fill(name);
-      await page.locator('#az511-route-save').click();
-      await expect(page.locator('#az511-trip-list .world-trip__btn', { hasText: name })).toBeVisible();
-      // The row paints before the box holds the document (the write is an
-      // IPC round trip), so the store is polled, never read once.
-      await expect.poll(async () => (await stored()).length).toBe(beforeCount + 1);
+    await openCameras(page);
+    await centreOn(page, '33.4484', '-112.074');
+    await page.locator('#az511-route-lat').fill('32.2226');
+    await page.locator('#az511-route-lon').fill('-110.9747');
+    await page.locator('#az511-route-width').selectOption('10');
+    // The form saves only once the page has read the BOX's list — a save
+    // replaces that document, so saving before the read would drop the trips
+    // already on the box (which is what this spec caught on 0.2.826).
+    await expect(page.locator('#az511-route-save')).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator('#az511-trip-list .world-trip')).toHaveCount(beforeCount);
+    await page.locator('#az511-route-name').fill(name);
+    await page.locator('#az511-route-save').click();
+    await expect(page.locator('#az511-trip-list .world-trip__btn', { hasText: name })).toBeVisible();
+    // The row paints before the box holds the document (the write is an
+    // IPC round trip), so the store is polled, never read once.
+    await expect.poll(async () => (await stored()).length).toBe(beforeCount + 1);
 
-      // Edit loads the SAVED row: a rename needs no retyped coordinates.
-      const rowOf = (label: string) =>
-        page.locator('#az511-trip-list .world-trip').filter({ hasText: label });
-      await rowOf(name).locator('.world-trip__edit').click();
-      await expect(page.locator('#az511-trip-edit-note')).toContainText('Editing');
-      await expect(page.locator('#az511-route-save')).toHaveText('Update trip');
-      await expect(page.locator('#az511-route-name')).toHaveValue(name);
-      await expect(page.locator('#az511-route-lat')).toHaveValue('32.2226');
+    // Edit loads the SAVED row: a rename needs no retyped coordinates.
+    const rowOf = (label: string) =>
+      page.locator('#az511-trip-list .world-trip').filter({ hasText: label });
+    await rowOf(name).locator('.world-trip__edit').click();
+    await expect(page.locator('#az511-trip-edit-note')).toContainText('Editing');
+    await expect(page.locator('#az511-route-save')).toHaveText('Update trip');
+    await expect(page.locator('#az511-route-name')).toHaveValue(name);
+    await expect(page.locator('#az511-route-lat')).toHaveValue('32.2226');
 
-      // Renaming only: ONE row, under the new name, and the same destination.
-      await page.locator('#az511-route-name').fill(renamed);
-      await page.locator('#az511-route-save').click();
-      await expect(page.locator('#az511-trip-edit-note')).toHaveCount(0);
-      await expect(page.locator('#az511-trip-list .world-trip__btn', { hasText: name })).toHaveCount(0);
-      await expect(rowOf(renamed)).toBeVisible();
-      // The row is painted before the BOX holds the document (`writeTrips` is an
-      // IPC round trip), so the store is polled rather than read once — a read
-      // taken at paint time sees the previous document and looks like a rename
-      // that never saved.
-      await expect
-        .poll(async () => (await stored()).some((row) => row.name === renamed))
-        .toBe(true);
-      const renamedRows = await stored();
-      expect(renamedRows.filter((row) => row.name === name)).toHaveLength(0);
-      expect(renamedRows.filter((row) => row.name === renamed)).toHaveLength(1);
-      expect(renamedRows.length).toBe(beforeCount + 1);
+    // Renaming only: ONE row, under the new name, and the same destination.
+    await page.locator('#az511-route-name').fill(renamed);
+    await page.locator('#az511-route-save').click();
+    await expect(page.locator('#az511-trip-edit-note')).toHaveCount(0);
+    await expect(page.locator('#az511-trip-list .world-trip__btn', { hasText: name })).toHaveCount(0);
+    await expect(rowOf(renamed)).toBeVisible();
+    // The row is painted before the BOX holds the document (`writeTrips` is an
+    // IPC round trip), so the store is polled rather than read once — a read
+    // taken at paint time sees the previous document and looks like a rename
+    // that never saved.
+    await expect
+      .poll(async () => (await stored()).some((row) => row.name === renamed))
+      .toBe(true);
+    const renamedRows = await stored();
+    expect(renamedRows.filter((row) => row.name === name)).toHaveLength(0);
+    expect(renamedRows.filter((row) => row.name === renamed)).toHaveLength(1);
+    expect(renamedRows.length).toBe(beforeCount + 1);
 
-      // A check gives the row numbers an edit has to be careful with.
-      await rowOf(renamed).locator('.world-trip__btn').click();
-      await expect(rowOf(renamed).locator('.world-trip__result')).toContainText('cameras', {
-        timeout: 60_000,
-      });
-      await expect
-        .poll(
-          async () => (await stored()).find((row) => row.name === renamed)?.lastCameras ?? 0,
-          { timeout: 30_000 },
-        )
-        .toBeGreaterThan(0);
+    // A check gives the row numbers an edit has to be careful with.
+    await rowOf(renamed).locator('.world-trip__btn').click();
+    await expect(rowOf(renamed).locator('.world-trip__result')).toContainText('cameras', {
+      timeout: 60_000,
+    });
+    await expect
+      .poll(
+        async () => (await stored()).find((row) => row.name === renamed)?.lastCameras ?? 0,
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(0);
 
-      // Edit again, move the map and re-point the END from its centre — no
-      // typed coordinates, which is what the ✎ mode exists for.
-      await rowOf(renamed).locator('.world-trip__edit').click();
-      await centreOn(page, '34.5', '-112.5');
-      // Go flies for 1800 ms, and 📍 End at the map's centre reads where the
-      // map is NOW: pressing mid-flight would store a point on the way.
-      await page.waitForTimeout(2500);
-      await page.locator('#az511-trip-map-end').click();
-      await expect(page.locator('#az511-route-lat')).toHaveValue('34.5');
-      await page.locator('#az511-route-save').click();
+    // Edit again, move the map and re-point the END from its centre — no
+    // typed coordinates, which is what the ✎ mode exists for.
+    await rowOf(renamed).locator('.world-trip__edit').click();
+    await centreOn(page, '34.5', '-112.5');
+    // Go flies for 1800 ms, and 📍 End at the map's centre reads where the
+    // map is NOW: pressing mid-flight would store a point on the way.
+    await page.waitForTimeout(2500);
+    await page.locator('#az511-trip-map-end').click();
+    await expect(page.locator('#az511-route-lat')).toHaveValue('34.5');
+    await page.locator('#az511-route-save').click();
 
-      await expect
-        .poll(async () => (await stored()).find((row) => row.name === renamed)?.toLat ?? 0, {
-          timeout: 30_000,
-        })
-        .toBeCloseTo(34.5, 3);
-      const moved = (await stored()).find((row) => row.name === renamed);
-      expect(moved?.toLon).toBeCloseTo(-112.5, 3);
-      // The numbers were a fact about the drive to Tucson, and this is not that
-      // drive any more: a re-pointed trip has not been checked at all.
-      expect(moved?.lastCameras).toBeUndefined();
-      expect(moved?.lastMiles).toBeUndefined();
-      await expect(rowOf(renamed).locator('.world-trip__result')).toHaveCount(0);
-    } finally {
-      await request.post('/__lan/ipc/az511_trips_set', { data: { trips: before } });
-    }
+    await expect
+      .poll(async () => (await stored()).find((row) => row.name === renamed)?.toLat ?? 0, {
+        timeout: 30_000,
+      })
+      .toBeCloseTo(34.5, 3);
+    const moved = (await stored()).find((row) => row.name === renamed);
+    expect(moved?.toLon).toBeCloseTo(-112.5, 3);
+    // The numbers were a fact about the drive to Tucson, and this is not that
+    // drive any more: a re-pointed trip has not been checked at all.
+    expect(moved?.lastCameras).toBeUndefined();
+    expect(moved?.lastMiles).toBeUndefined();
+    await expect(rowOf(renamed).locator('.world-trip__result')).toHaveCount(0);
   });
 
   /** The trip chips are the dashboard's only header links into the map, and the
    *  cap is a claim about the LIST: a row of three that silently dropped the
    *  rest would read as "these are your trips". Five are planted through the
-   *  shell and the stored document is put back in `finally`. */
-  test('draws three trip chips and says how many the cap left behind', async ({ page, request }) => {
-    const before = await ipc<string>(request, 'az511_trips_get');
+   *  shell with a page-local trip list. */
+  test('draws three trip chips and says how many the cap left behind', async ({ page }) => {
     const stamp = Date.now();
     const trips = Array.from({ length: 5 }, (_, index) => ({
       name: `Chip sweep ${stamp} ${index + 1}`,
@@ -390,33 +387,27 @@ test.describe('AZ 511 on the world map', () => {
       fromLat: 33.4484,
       fromLon: -112.074,
     }));
-    try {
-      await request.post('/__lan/ipc/az511_trips_set', {
-        data: { trips: JSON.stringify(trips) },
-      });
-      await page.goto('/');
-      // The dashboard has painted once its age chip names a read.
-      await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
-      await expect(page.locator('.dash-age')).toContainText('Updated', { timeout: 60_000 });
+    await mockTrips(page, JSON.stringify(trips));
+    await page.goto('/');
+    // The dashboard has painted once its age chip names a read.
+    await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+    await expect(page.locator('.dash-age')).toContainText('Updated', { timeout: 60_000 });
 
-      const chips = page.locator('.dash-route:not(.dash-route--more)');
-      await expect(chips).toHaveCount(3);
-      for (let index = 0; index < 3; index += 1) {
-        const chip = chips.nth(index);
-        await expect(chip).toContainText(`Chip sweep ${stamp} ${index + 1}`);
-        // Each press names ITS OWN trip, so the map checks that drive rather
-        // than whatever the map happened to be centred on.
-        const href = (await chip.getAttribute('href')) ?? '';
-        expect(decodeURIComponent(href)).toContain(`trip=Chip sweep ${stamp} ${index + 1}`);
-        expect(decodeURIComponent(href)).toContain('az511=1');
-      }
-      const more = page.locator('.dash-route--more');
-      await expect(more).toContainText('+2 more');
-      await expect(more).toHaveAttribute('href', '/world?az511=1');
-      await expect(more).toHaveAttribute('title', /2 more saved trip/);
-    } finally {
-      await request.post('/__lan/ipc/az511_trips_set', { data: { trips: before } });
+    const chips = page.locator('.dash-route:not(.dash-route--more)');
+    await expect(chips).toHaveCount(3);
+    for (let index = 0; index < 3; index += 1) {
+      const chip = chips.nth(index);
+      await expect(chip).toContainText(`Chip sweep ${stamp} ${index + 1}`);
+      // Each press names ITS OWN trip, so the map checks that drive rather
+      // than whatever the map happened to be centred on.
+      const href = (await chip.getAttribute('href')) ?? '';
+      expect(decodeURIComponent(href)).toContain(`trip=Chip sweep ${stamp} ${index + 1}`);
+      expect(decodeURIComponent(href)).toContain('az511=1');
     }
+    const more = page.locator('.dash-route--more');
+    await expect(more).toContainText('+2 more');
+    await expect(more).toHaveAttribute('href', '/world?az511=1');
+    await expect(more).toHaveAttribute('title', /2 more saved trip/);
   });
 
 

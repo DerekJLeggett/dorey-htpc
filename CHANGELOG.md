@@ -11,6 +11,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Drive: a solo street's physics sandbox. Detailed 3D cones, barrels, crates and
+  road barriers are laid along the route in clusters (slalom, barrels, a crate
+  stack, a barrier), each a Rapier rigid body the car pushes and topples. A
+  knocked prop can hit its neighbours, and the course resets on "Drive again".
+  Glancing blows spin props, drums roll into one another and a stacked crate
+  wall breaks apart. Each material has its own impact sound.
+- Multiplayer free driving shares the sandbox. Drivers can knock drums,
+  cones, crates and barriers into one another and hear nearby impacts.
+  Rejoining restores the props where the room left them.
+- Multiplayer races now have alternating banks of props on straights.
+  Debris stays in play between laps. Bots watch for rolling objects,
+  check for cars alongside and slow down if the road is blocked.
+- USS Arizona now fires a rolling broadside with fading echoes. A direct shell
+  hit has its own metallic crash and identifies the ship in the driver's HUD.
+- Drive: the USS Arizona is drawn in more detail — hull number 39 on both
+  bows, both anchor chains out to the lake, a boot-topping band, scuttles,
+  forecastle fittings, turret rangefinder hoods and blast bags, bridge
+  windows, a fire-control director, funnel bands and searchlights, mast
+  rigging, davits and a jackstaff.
+- Drive: city streets carry more urban detail — working traffic signals that
+  cycle green, amber and red at signalised junctions, street-name blades at
+  crossings, overhead freeway guide and exit signs on two-leg gantries,
+  OpenStreetMap planters as 3D stone boxes with shrubs, tree trunks under
+  street canopies, and 3D fire hydrants. Medians and verges tagged as green
+  areas are painted on the ground under them.
+- Drive: single-shot sounds have more layers — roof turret, Gatling and police
+  paintball shots, wall, traffic and street-prop collisions, hydrant water,
+  jump launch and wreck. `window.__driveSounds` logs the new events.
 - Diagnostics page: a "Save report to file" button downloads the report as a
   `.txt` file, an auto-refresh switch repeats the checks every 30 seconds, and
   each red (Check) row now shows a short hint on what to do next. The hint is

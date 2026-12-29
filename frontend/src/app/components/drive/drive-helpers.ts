@@ -18,6 +18,7 @@ import { DriveMeshOptimizer } from './drive-meshopt';
 import { type buildingLighting, buildingLightingSteps, shadowBuilder, SHADOW_RADIUS_M } from './building-shadows';
 import type { FeatureCollection, LineString, MultiLineString, Point, Polygon } from 'geojson';
 import type { InstancingApi } from './drive-instancing';
+import type { SandboxKind } from './sandbox-model';
 
 import type { StreetImage } from '../../models/mapillary.model';
 import { BattleVoiceService } from '../../services/battle-voice.service';
@@ -763,6 +764,11 @@ export interface Vehicle3dState {
   hydrantColours: WebGLBuffer | null;
   hydrantIndices: WebGLBuffer;
   hydrantCount: number;
+  /**
+   * The sandbox props of a solo street: one mesh per kind (see `sandbox-model`),
+   * drawn once per instance at the pose its body reports.
+   */
+  sandbox: Record<SandboxKind, MeshBuffers>;
   /**
    * The lake's landmark: the USS Arizona, moored mid-lake (see `battleship`).
    *

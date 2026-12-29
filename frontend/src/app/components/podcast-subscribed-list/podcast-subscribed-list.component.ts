@@ -1,3 +1,5 @@
+import { noteListen } from '../../services/recent-listens.util';
+import { ActivatedRoute } from '@angular/router';
 import { Component, ChangeDetectionStrategy, ElementRef, ViewChild, inject } from '@angular/core';
 import { signal, computed } from '@angular/core';
 import { finalize } from 'rxjs';
@@ -9,6 +11,7 @@ import { NativeBridgeService } from '../../services/native-bridge.service';
 import { isLanClient } from '../../services/platform-info';
 import { Podcast } from '../../models/podcast.model';
 import { EqualizerComponent } from '../equalizer/equalizer.component';
+import { SectionHeroComponent } from '../section-hero/section-hero.component';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import { PodcastChapterRailComponent } from '../podcast-chapter-rail/podcast-chapter-rail.component';
 import type { PodcastAiChapter } from '../../models/podcast-ai.model';
@@ -30,7 +33,7 @@ export interface Episode {
 @Component({
   selector: 'app-podcast-subscribed-list',
   standalone: true,
-  imports: [CommonModule, DatePipe, EqualizerComponent, ProxiedArtworkDirective, PodcastChapterRailComponent, SourceSynopsisComponent, VideoControlsComponent],
+  imports: [CommonModule, SectionHeroComponent, DatePipe, EqualizerComponent, ProxiedArtworkDirective, PodcastChapterRailComponent, SourceSynopsisComponent, VideoControlsComponent],
   templateUrl: './podcast-subscribed-list.component.html',
   styleUrl: './podcast-subscribed-list.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -422,6 +425,8 @@ export class PodcastSubscribedListComponent {
   });
 
   constructor() {
+    const q = inject(ActivatedRoute, { optional: true })?.snapshot.queryParamMap.get('q');
+    if (q) this.searchQuery.set(q);
     this.loadSubscriptions();
     // Transcripts arrive minutes after a download; poll while the page is open
     // so summaries appear under their episodes without a reload.
@@ -574,7 +579,11 @@ export class PodcastSubscribedListComponent {
 
     audio.volume = this.selectedVolume();
     audio.load();
-    audio.play().then(() => this.selectedAudioPlaying.set(true)).catch(() => this.selectedAudioPlaying.set(false));
+    audio.play().then(() => {
+      this.selectedAudioPlaying.set(true);
+      const show = this.podcasts().find(p => p.id === current.podcastId);
+      noteListen('podcast', this.episodeKey(current.episode), current.episode.title || '', show?.title || '');
+    }).catch(() => this.selectedAudioPlaying.set(false));
   }
 
   toggleSelectedPlayback(): void {

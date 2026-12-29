@@ -88,6 +88,7 @@ async function createComponent(
       },
       { provide: NativeMediaService, useValue: {
         available: true,
+        favoritesList: async () => [],
         recordingSdMetaLoad: async () => null,
         // No batch answer means the per-row read: the path every older shell takes.
         recordingSdMetaLoadMany: async () => null,
@@ -451,6 +452,11 @@ describe('RecordingsListComponent — SD enrichment', () => {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
+    expect(component.filtersActive()).toBe(true);
+    component.clearFilters();
+    expect(component.onlyResumed()).toBe(false);
+    expect(component.filtersActive()).toBe(false);
+    expect(navCalls.at(-1)?.[1]).toMatchObject({ queryParams: { resumed: null } });
   });
 
   /**

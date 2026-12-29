@@ -17,6 +17,7 @@
  * Rapier is loaded lazily, like `PropPhysics`, so the drive page does not pay
  * for WebAssembly until a solo car actually drives.
  */
+import { loadRapier } from './rapier';
 import type { Collider, RigidBody, World } from '@dimforge/rapier3d-compat';
 
 import { DRIVE, VEHICLE, holdAmount, steerToward, yawShare } from '../../services/drive.util';
@@ -104,8 +105,7 @@ export class RaycastVehicle {
   }
 
   private async createWorld(): Promise<void> {
-    const rapier = await import('@dimforge/rapier3d-compat');
-    await rapier.init();
+    const rapier = await loadRapier();
     if (this.disposed) {
       return;
     }

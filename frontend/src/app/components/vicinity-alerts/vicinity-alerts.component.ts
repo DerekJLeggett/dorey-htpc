@@ -170,7 +170,7 @@ import {
       .vicinity-alerts {
         position: fixed;
         right: 14px;
-        bottom: 64px;
+        bottom: var(--alerts-bottom, 64px);
         z-index: 9500;
         display: flex;
         flex-direction: column;

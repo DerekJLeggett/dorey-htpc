@@ -1041,3 +1041,22 @@ a.output-chip:hover {
   font-weight: 600;
   margin-left: 0.3rem;
 }
+
+.stream-head h2 { margin:0 0 6px; font-size:1.2rem }
+.stream-head { flex-wrap:wrap; gap:4px 12px }
+.stream-list { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.stream-grid { margin:0 }
+.stream-tile { min-height:54px; box-sizing:border-box; border-radius:var(--media-radius) }
+.stream-tile__name { white-space:normal; overflow-wrap:anywhere }
+.dash-head { border-top:1px solid var(--border-color); padding-top:22px }
+.home-container a:focus-visible { outline:3px solid var(--link-color); outline-offset:3px }
+@media(min-width:1400px) { .stream-list { grid-template-columns:repeat(8,minmax(0,1fr)) } }
+@media(max-width:720px) {
+  .home-container { margin-top:14px; gap:20px }
+  .stream-list { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .stream-head span { display:none }
+  .stream-tile { padding:6px; gap:6px; font-size:.82rem }
+}
+@media(max-width:359px) { .stream-tile__mark { display:none } .stream-tile { justify-content:center } }
+
+@media(min-width:1400px) { .stream-tile { font-size:.78rem; gap:6px; padding-inline:8px } }

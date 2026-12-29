@@ -1191,3 +1191,50 @@ fn a_capture_that_stops_writing_is_treated_as_wedged() {
     ));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn dvr_atomic_move_and_stale_claim() {
+    let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let mut rec = crate::store::DvrSchedule {
+        id: "st:1:1000".into(),
+        station_id: "st".into(),
+        program_id: 1,
+        show_title: "Supermotocross".into(),
+        episode_title: None,
+        description: None,
+        channel_name: "Fuse".into(),
+        stream_url: "http://example.invalid/x.m3u8".into(),
+        start_time_ms: 1000,
+        end_time_ms: 2000,
+        created_at_ms: 500,
+        status: "scheduled".into(),
+        series_key: None,
+        file_path: None,
+        size_bytes: None,
+        error: None,
+    };
+    rec.start_time_ms = crate::store::now_ms() + 600_000;
+    rec.end_time_ms = rec.start_time_ms + 120_000;
+    store.dvr_schedule(&rec).unwrap();
+    let mut next = rec.clone();
+    next.start_time_ms += 600_000;
+    next.end_time_ms += 600_000;
+    next.id = format!("st:0:{}", next.start_time_ms);
+    store.dvr_schedule(&next).unwrap();
+    assert!(store.dvr_move_airing(&rec.id, &next).is_err());
+    assert_eq!(store.dvr_get(&rec.id).unwrap().unwrap().status, "scheduled");
+    store.dvr_set_status(&next.id, "cancelled", None).unwrap();
+    store.dvr_move_airing(&rec.id, &next).unwrap();
+    assert!(!store.dvr_transition(&rec.id, "scheduled", "recording", None).unwrap());
+    assert!(store.dvr_transition(&next.id, "scheduled", "recording", None).unwrap());
+    assert!(store.dvr_move_airing(&next.id, &rec).is_err());
+    assert_eq!(store.dvr_get(&next.id).unwrap().unwrap().status, "recording");
+}
+
+#[test]
+fn dvr_tuner_fallback_skips_busy_and_duplicate_adapters() {
+    let free = free_tuner_candidates(vec![1, 0, 1, 2, 3, 0, 2], &[0], |a| a != 3);
+    assert_eq!(free, vec![1, 2]);
+    assert!(transient_start_failure(&no_service_error("15", &free)));
+    assert!(!transient_start_failure("rf 15 carries no program 1"));
+}

@@ -1,4 +1,8 @@
 ﻿<div class="rb-container">
+  <app-section-hero title="Radio" label="On the dial"
+    [art]="nowPlayingStation()?.favicon || internetFavorites()[0]?.favicon">
+    {{ nowPlayingStation()?.name || 'Local broadcasts and internet stations' }}
+  </app-section-hero>
 
   <!-- ── Top bar: search + controls ── -->
   <div class="rb-topbar">
@@ -115,13 +119,12 @@
         <article class="rb-card" [class.rb-card--playing]="nowPlayingStation()?.stationUuid === st.stationUuid">
           <div class="rb-card-art" [style.background]="stationGradient(st)" (click)="playStation(st)"
             role="button" tabindex="0" [attr.aria-label]="'Play ' + st.name"
-            (keydown.enter)="playStation(st)"
+            (keydown.enter)="playStation(st); $event.preventDefault()"
             (keydown.space)="playStation(st); $event.preventDefault()">
             @if (st.favicon) {
               <img class="rb-card-img" [proxiedArtwork]="st.favicon" [alt]="st.name + ' logo'" loading="lazy" (error)="hideFavicon($event)" />
-            } @else {
-              <span class="rb-card-initial">{{ st.name.charAt(0).toUpperCase() }}</span>
             }
+              <span class="rb-card-initial">{{ st.name.charAt(0).toUpperCase() }}</span>
             <span class="rb-fav-badge">★</span>
           </div>
           <div class="rb-card-body">
@@ -168,7 +171,7 @@
   <!-- ── Filters drawer ── -->
   @if (uiState.showFiltersPanel()) {
     <div class="rb-filters-backdrop" (click)="uiState.closeFiltersPanel()"></div>
-    <div class="rb-filters-drawer" role="dialog" aria-label="Filters">
+    <div class="rb-filters-drawer" appRemoteDialog role="dialog" aria-label="Filters">
       <div class="rb-drawer-header">
         <h2>Filters</h2>
         <button class="rb-drawer-close" (click)="uiState.closeFiltersPanel()" aria-label="Close">✕</button>
@@ -267,13 +270,13 @@
         <article class="rb-card"
           [class.rb-card--playing]="nowPlayingStation()?.stationUuid === station.stationUuid">
           <div class="rb-card-art" [style.background]="stationGradient(station)"
-            (click)="playStation(station)">
+            role="button" tabindex="0" [attr.aria-label]="'Play ' + station.name"
+            (click)="playStation(station)" (keydown.space)="playStation(station); $event.preventDefault()">
             @if (station.favicon) {
               <img class="rb-card-img" [proxiedArtwork]="station.favicon" [alt]="station.name + ' logo'"
                 loading="lazy" (error)="hideFavicon($event)" />
-            } @else {
-              <span class="rb-card-initial">{{ station.name.charAt(0).toUpperCase() }}</span>
             }
+              <span class="rb-card-initial">{{ station.name.charAt(0).toUpperCase() }}</span>
             @if (nowPlayingStation()?.stationUuid === station.stationUuid) {
               <div class="rb-playing-badge">▶ Playing</div>
             }

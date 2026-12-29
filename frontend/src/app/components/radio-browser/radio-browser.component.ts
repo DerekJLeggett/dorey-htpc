@@ -1,3 +1,6 @@
+import { MediaDockService } from '../../services/media-dock.service';
+import { noteListen } from '../../services/recent-listens.util';
+import { ActivatedRoute } from '@angular/router';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -13,6 +16,8 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import { SectionHeroComponent } from '../section-hero/section-hero.component';
+import { RemoteDialogDirective } from '../../directives/remote-dialog.directive';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import { firstValueFrom } from 'rxjs';
 
@@ -45,7 +50,7 @@ import { OtaRadioComponent } from './ota-radio.component';
   styleUrls: ['./radio-browser.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
-  imports: [CommonModule, RouterLink, OtaRadioComponent, ProxiedArtworkDirective, RadioNowPlayingComponent],
+  imports: [CommonModule, RemoteDialogDirective, SectionHeroComponent, RouterLink, OtaRadioComponent, ProxiedArtworkDirective, RadioNowPlayingComponent],
 })
 export class RadioBrowserComponent implements OnInit, OnDestroy {
   /** Every visit opens My Lineup (the subscribed stations). Browsing the
@@ -343,6 +348,7 @@ export class RadioBrowserComponent implements OnInit, OnDestroy {
     private resume: PlaybackResumeService,
   ) {}
 
+  private readonly landing = inject(ActivatedRoute, { optional: true });
   ngOnInit(): void {
     if (typeof window !== 'undefined') {
       window.addEventListener('voice-radio-command', this.voiceCommandHandler as EventListener);
@@ -353,9 +359,14 @@ export class RadioBrowserComponent implements OnInit, OnDestroy {
     // both stores (legacy stars).
     this.restoreLocalSubscriptions();
     void this.restoreFavorites().then(() => this.loadInternetFavorites());
-    this.resumeLastListen();
-
-    this.loadTopStations();
+    const q = this.landing?.snapshot.queryParamMap.get('q');
+    if (q) {
+      this.searchQuery.set(q);
+      void this.runDirectorySearch();
+    } else {
+      this.resumeLastListen();
+      this.loadTopStations();
+    }
     this.radioService.getAllTags().subscribe({
       next: (response) => {
         this.allTags.set(response.tags.map(tag => tag.name).filter(Boolean).sort());
@@ -366,9 +377,13 @@ export class RadioBrowserComponent implements OnInit, OnDestroy {
     });
   }
 
+  readonly dock = inject(MediaDockService);
+
   ngOnDestroy(): void {
     this.userInitiatedStop = true;
     this.disarmWatchdog();
+    const station = this.nowPlayingStation();
+    if (station) this.dock.carry(this.currentAudioEl(), 'Radio', station.name || 'Radio');
     // Leaving the page: the projected <audio> dies with the DOM, so the
     // shared bar must not show a dead internet session on the next route.
     if (this.nowPlayingStation()) {
@@ -950,6 +965,7 @@ export class RadioBrowserComponent implements OnInit, OnDestroy {
   private startLocalPlayback(station: RadioStation): void {
     this.userInitiatedStop = false;
     // What a restart should pick back up (cleared wherever listening stops).
+    noteListen('radio', station.stationUuid, station.name, 'Radio');
     this.resume.noteRadio(station as unknown as ResumableStation);
     this.nowPlayingStation.set(station);
     this.error.set(null);
@@ -1277,7 +1293,7 @@ export class RadioBrowserComponent implements OnInit, OnDestroy {
   // Removed attemptReconnect
 
   hideFavicon(event: Event): void {
-    (event.target as HTMLImageElement).style.display = 'none';
+    (event.target as HTMLImageElement).hidden = true;
   }
 
   toggleFavorite(station: RadioStation, event?: Event): void {

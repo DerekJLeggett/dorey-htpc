@@ -27,7 +27,7 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding-top: 4.75rem;
+  padding-top: 1rem;
   padding-bottom: 240px;
   font-family: 'Trebuchet MS', 'Segoe UI', sans-serif;
 }
@@ -35,7 +35,7 @@
 /* ── Top bar ──────────────────────────────────────────── */
 .rb-topbar {
   position: sticky;
-  top: 4.75rem;
+  top: 0;
   z-index: 50;
   background: rgba(13, 19, 32, 0.88);
   border-bottom: 1px solid var(--rb-border);
@@ -505,13 +505,14 @@
 
 .rb-card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: auto;
   padding-top: 0.4rem;
 }
 
 .rb-btn-play {
-  flex: 1;
+  flex: 1 0 5.5rem;
   background: var(--rb-accent);
   color: #fff;
   border: none;
@@ -842,3 +843,30 @@
   margin: 0 0 1.5rem;
 }
 
+
+
+.rb-container { background:#0b1527; font-family:inherit }
+app-section-hero,.rb-lineup { margin:0 clamp(12px,2vw,32px) 1rem }
+.rb-topbar { background:#0b1527f5; margin-bottom:1rem }
+.rb-mode-btn.active { background:#ffd08b; color:#081326; border-color:transparent }
+.rb-lineup__grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr)) }
+.rb-card { border-radius:16px; box-shadow:0 8px 24px #02081740 }
+.rb-card:focus-within { outline:2px solid #ffcb80 }
+@media(max-width:760px) {
+  .rb-topbar { position:static; padding:0 12px 12px }
+  .rb-controls { gap:6px }
+  .rb-mode-btn { padding-inline:10px; min-height:44px }
+  .rb-lineup__grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+}
+
+
+
+.rb-topbar:has(.rb-search-wrap) { flex-wrap:wrap }
+.rb-search-wrap { flex:1 1 18rem; min-width:0 }
+@media(max-width:760px) {
+  .rb-topbar { flex-direction:column; align-items:stretch }
+  .rb-search-wrap { flex:none; width:100% }
+  .rb-controls { justify-content:flex-start }
+}
+
+.rb-card-img:not([hidden]) + .rb-card-initial { display:none }

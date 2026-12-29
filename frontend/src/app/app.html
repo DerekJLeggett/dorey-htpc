@@ -1,10 +1,3 @@
-<!--One compact row on every screen: filters, brand, the seven sections, then the live status chips and a single More menu. Nothing here uses hover or
-     a roving tabindex, so a TV remote reaches every control with the arrows
-     alone: Left/Right along the row, Down into the page, Up back to the bar.
-     Recordings has its own tab because the library is a daily destination;
-     burying it in the More menu made "my recordings" two clicks and a guess.
-     Music is its own tab for the same reason: it is a different library
-     (songs off the radio), not a filter on the TV recordings. -->
 <header class="global-header tv-chrome-autohide"
     [class.tv-chrome-hidden]="headerHidden() && tvKioskMode()"
     [class.gh-has-subnav]="tvSection() || audioSection()"
@@ -15,35 +8,42 @@
         [attr.aria-expanded]="uiState.showFiltersPanel()">☰</button>
     <h1 class="gh-brand"><a routerLink="/" aria-label="TheDorey.com home">TheDorey.com</a></h1>
     <nav class="gh-nav" aria-label="Sections">
+        <a class="gh-tab phone-home" routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}" ariaCurrentWhenActive="page">
+            <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 10 9-8 9 8v11h-6v-7H9v7H3Z"/></svg>Home
+        </a>
         <a class="gh-tab" routerLink="/iptv" routerLinkActive="active"
-            [routerLinkActiveOptions]="{ exact: true }"
+            [class.active]="tvSection()"
             data-main-menu-index="0" aria-label="IP/OTA TV">
-            <span class="gh-tab__icon" aria-hidden="true">📺</span><span class="gh-tab__label">IP/OTA TV</span>
+            <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v13H3zM8 21h8"/></svg><span class="gh-tab__label">IP/OTA TV</span>
         </a>
         <a class="gh-tab" routerLink="/radio" routerLinkActive="active"
-            data-main-menu-index="1" aria-label="Radio">
-            <span class="gh-tab__icon" aria-hidden="true">📻</span><span class="gh-tab__label">Radio</span>
+            [class.active]="audioSection()" data-main-menu-index="1" aria-label="Radio">
+            <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l16-6M3 9h18v12H3zM8 13a2 2 0 1 0 .01 4A2 2 0 0 0 8 13M14 14h4m-4 3h4"/></svg><span class="gh-tab__label">Radio</span>
         </a>
         <a class="gh-tab" routerLink="/podcasts" routerLinkActive="active"
             data-main-menu-index="2" aria-label="Podcasts">
-            <span class="gh-tab__icon" aria-hidden="true">🎙️</span><span class="gh-tab__label">Podcasts</span>
+            <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10a7 7 0 0 0 14 0M12 17v5M9 22h6"/></svg><span class="gh-tab__label">Podcasts</span>
         </a>
         <a class="gh-tab" routerLink="/feeds" routerLinkActive="active"
             data-main-menu-index="3" aria-label="RSS feeds">
-            <span class="gh-tab__icon" aria-hidden="true">📰</span><span class="gh-tab__label">RSS</span>
+            <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10M5 18h1v1H5z"/></svg><span class="gh-tab__label">RSS</span>
         </a>
         <a class="gh-tab" routerLink="/youtube" routerLinkActive="active"
             data-main-menu-index="4" aria-label="YouTube">
-            <span class="gh-tab__icon" aria-hidden="true">▶️</span><span class="gh-tab__label">YouTube</span>
+            <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5h12q4 0 4 4v6q0 4-4 4H6q-4 0-4-4V9q0-4 4-4zM10 9l5 3-5 3z"/></svg><span class="gh-tab__label">YouTube</span>
         </a>
         <a class="gh-tab" routerLink="/gaming" routerLinkActive="active"
             data-main-menu-index="5" aria-label="Gaming">
-            <span class="gh-tab__icon" aria-hidden="true">🎮</span><span class="gh-tab__label">Gaming</span>
+            <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6h10q3 0 4 6l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-6 4-6zM6 11h4M8 9v4M16 12h.1M18 10h.1"/></svg><span class="gh-tab__label">Gaming</span>
         </a>
         <a class="gh-tab" routerLink="/about" routerLinkActive="active"
             data-main-menu-index="6" aria-label="About">
-            <span class="gh-tab__icon" aria-hidden="true">ℹ️</span><span class="gh-tab__label">About</span>
+            <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a10 10 0 1 0 .01 20A10 10 0 0 0 12 2M12 11v6M12 7v.5"/></svg><span class="gh-tab__label">About</span>
         </a>
+        <button type="button" class="gh-tab phone-more" (click)="toggleHeaderMenu($event)"
+          [class.active]="headerMenuOpen() || moreSection()" aria-haspopup="menu" [attr.aria-expanded]="headerMenuOpen()">
+          <svg class="gh-tab__icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg>More
+        </button>
     </nav>
     <!-- One SECTION, one row. Recordings and Coming up belong to the guide they
          extend, and Music to the radio it is cut from, so they are sub-links of
@@ -56,6 +56,7 @@
             [routerLinkActiveOptions]="{ exact: true }">Guide</a>
         <a class="gh-subnav__link" routerLink="/iptv/recordings" routerLinkActive="active">Recordings</a>
         <a class="gh-subnav__link" routerLink="/upcoming" routerLinkActive="active">Coming up</a>
+        <a class="gh-subnav__link" routerLink="/dvr" routerLinkActive="active">DVR</a>
     </nav>
     }
     @if (audioSection()) {
@@ -83,7 +84,7 @@
              case a slot count cannot express: an SD subchannel still starts. -->
         @if (recordingScheduler.otaSlotStatus(); as slot) {
         <span class="gh-ota-slot" role="status" [class.gh-ota-slot--sd]="slot.sdOnly"
-            [title]="otaSlotTitle(slot)">
+            [attr.aria-label]="otaSlotTitle(slot)" [title]="otaSlotTitle(slot)">
             <span aria-hidden="true">📡</span>
             {{ slot.sdOnly ? 'OTA SD only' : 'OTA busy' }}: {{ slot.holders[0].title
             }}{{ slot.holders.length > 1 ? ' +' + (slot.holders.length - 1) : '' }}
@@ -270,7 +271,16 @@
 @if (headerMenuOpen()) {
 <div class="gh-menu-backdrop" (click)="closeHeaderMenu()" aria-hidden="true"></div>
 <div class="gh-menu" role="menu" aria-label="More">
+    <div class="phone-sections">
+      @for (item of phoneSections; track item.path) {
+        <a class="gh-menu__item" role="menuitem" [routerLink]="item.path" routerLinkActive="active"
+          ariaCurrentWhenActive="page" (click)="closeHeaderMenu()">{{ item.title }}</a>
+      }
+    </div>
     <div class="gh-menu__title">Library</div>
+    <a class="gh-menu__item" role="menuitem" routerLink="/library" (click)="closeHeaderMenu()">My Library</a>
+    <a class="gh-menu__item" role="menuitem" routerLink="/dvr" (click)="closeHeaderMenu()">DVR planner</a>
+    <button class="gh-menu__item" role="menuitem" type="button" (click)="openMediaSearch()" aria-keyshortcuts="Control+k Meta+k">Search all media</button>
     <a class="gh-menu__item" role="menuitem" routerLink="/podcasts/subscribed" (click)="closeHeaderMenu()">🎧 Subscribed podcasts</a>
     <a class="gh-menu__item" role="menuitem" routerLink="/subscriptions" (click)="closeHeaderMenu()">📰 RSS subscriptions</a>
     <a class="gh-menu__item" role="menuitem" routerLink="/entities" (click)="closeHeaderMenu()">🧭 Entities</a>
@@ -321,6 +331,8 @@
         @if (themeService.theme() === 'dark') { ☀️ Light theme } @else { 🌙 Dark theme }
     </button>
     <button type="button" class="gh-menu__item" role="menuitem"
+        (click)="closeHeaderMenu(true); screen.showModal()">TV display settings</button>
+    <button type="button" class="gh-menu__item" role="menuitem"
         (click)="toggleTvKioskMode(); closeHeaderMenu(true)">
         {{ tvKioskMode() ? '📺 TV mode: on' : '📺 TV mode: off' }}
     </button>
@@ -359,6 +371,20 @@
     }
     <router-outlet></router-outlet>
 </main>
+<dialog #screen class="screen-settings" aria-labelledby="screen-title">
+  <small>THIS DEVICE</small>
+  <h2 id="screen-title">TV display</h2>
+  <p>Use the arrow keys to move, OK to select and Back to return.</p>
+  <button [attr.aria-pressed]="tvKioskMode() && couch()" (click)="setDisplay(!couch() || !tvKioskMode(), inset()); !tvKioskMode() && toggleTvKioskMode()">
+    Living room layout {{ tvKioskMode() && couch() ? '✓' : '' }}</button>
+  <p>Screen margins</p>
+  @for (size of [0,2,4]; track size) {
+    <button [attr.aria-pressed]="inset() === size" (click)="setDisplay(true,size); !tvKioskMode() && toggleTvKioskMode()">{{ size }}%</button>
+  }
+  <p>Living room layout enlarges text and cards and keeps controls away from the screen edges.</p>
+  <button aria-label="Close TV display settings" (click)="screen.close()">Done</button>
+</dialog>
+<app-media-dock [route]="routeUrl()" />
 
 <!-- Keyboard users can jump straight past the persistent nav chrome. Kept out
      of spatial navigation (data-spatial-skip): it parks above the viewport
@@ -410,8 +436,7 @@
 @if (voiceToastMessage(); as toastMessage) {
     <div class="voice-toast"
         role="status"
-        aria-live="polite"
-        style="position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:10001;max-width:min(420px,92vw);background:rgba(8,12,16,0.9);color:#e6edf3;border:1px solid #2f3d4d;border-radius:999px;padding:0.4rem 0.9rem;font-size:0.84rem;box-shadow:0 8px 24px rgba(0,0,0,0.35);text-align:center;">
+        aria-live="polite">
         🎤 {{ toastMessage }}
     </div>
 }

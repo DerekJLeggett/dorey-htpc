@@ -441,6 +441,8 @@ export interface OverheadSign {
   /** The sign's words, top to bottom. */
   lines: string[];
   exitRef: string | null;
+  /** Distance along the drive where the sign stands, when it came from one. */
+  alongM?: number;
 }
 
 /**
@@ -478,6 +480,7 @@ export function overheadSigns(
           lat: place.lat,
           lon: place.lon,
           kind: 'guide',
+          alongM: advanceM,
           exitRef: exit.ref,
           lines: ahead.map((row) => {
             const name = row.name ? ` ${row.name}` : '';
@@ -495,6 +498,7 @@ export function overheadSigns(
           lat: place.lat,
           lon: place.lon,
           kind: 'exit',
+          alongM: rampM,
           exitRef: exit.ref,
           lines: [exitNumber(exit.ref), ...(exit.name ? [exit.name] : [])],
         });

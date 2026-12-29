@@ -171,6 +171,13 @@ import {
   shoreWashOpacity,
   sidewalkCollection,
   treeCanopyCollection,
+  streetGreenCollection,
+  SIGNAL_AMBER_MS,
+  SIGNAL_CYCLE_MS,
+  SIGNAL_GREEN_MS,
+  type SignalLamp,
+  signalLamp,
+  signalOffsetMs,
   STREET_SIGN_IMAGE_ID,
   busShelters,
   greenAreaCollection,
@@ -462,6 +469,15 @@ import {
   hydrantModelMatrix,
   hydrantsFor,
 } from './scenery-model';
+import {
+  SANDBOX_KINDS,
+  sandboxMesh,
+  sandboxModelMatrix,
+  sandboxPlacements,
+  type SandboxPose,
+} from './sandbox-model';
+import { RoomSandbox } from './room-sandbox';
+import { SandboxPhysics } from './sandbox-physics';
 import {
   USS_ARIZONA_BERTH,
   USS_ARIZONA_PLAQUE_KM,
@@ -2653,6 +2669,16 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   private readonly propPhysics = new PropPhysics();
   /** The solo car's wheels, simulated with Rapier raycasts (see vehicle-physics). */
   private readonly raycastVehicle = new RaycastVehicle();
+  /** The solo street's own physics sandbox: cones, barrels, crates and barriers. */
+  private readonly roomSandbox = new RoomSandbox();
+  private readonly sandboxPhysics = new SandboxPhysics();
+  /** The route origin the sandbox's local metres are measured from. */
+  private sandboxOrigin: { lat: number; lon: number } | null = null;
+  /** Every sandbox prop's pose this frame, in the order the course was laid out. */
+  private sandboxPoses: SandboxPose[] = [];
+  /** What the sandbox course was last laid out for, so a tick does not rebuild it. */
+  private sandboxKey = '';
+  private nextSandboxSound = 0;
   /** Where those bodies came to rest, by prop id — what the sprite layer draws. */
   private readonly propPoses = new Map<string, PropPose>();
   /** Each player's health as it was last tick, so a wreck is a TRANSITION. */
@@ -2804,6 +2830,17 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         this.clearPaintMarks();
         this.refreshCityRoute();
       }
+      if (this.multiplayer.online() && route.length) {
+        this.refreshSandbox();
+        this.roomSandbox.push(route[0], this.multiplayer.snapshotTick(), at, this.multiplayer.sandbox());
+      } else {
+        this.roomSandbox.reset();
+        if (this.sandboxKey === 'room') {
+          this.sandboxKey = '';
+          this.sandboxOrigin = null;
+          this.sandboxPoses = [];
+        }
+      }
       this.noteWrecks();
       this.refreshArenaScenery();
       this.trackPaintShots(this.multiplayer.shots(), this.multiplayer.splats());
@@ -2933,6 +2970,14 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       // one worth saying first.
       const hit = fresh.filter((splat) => splat.shooter === self).pop();
       const tagged = fresh.filter((splat) => splat.victim === self).pop();
+      if (tagged?.shooter === ARIZONA_SHOOTER) {
+        this.sayPaint('Hit by USS Arizona — 1 point lost', 'tagged');
+        if (this.soundOn()) {
+          this.engineSound.enable();
+          this.engineSound.shipImpact();
+        }
+        return;
+      }
       if (hit) {
         const victim = players.find((player) => player.id === hit.victim);
         this.sayPaint(`Paint on ${victim?.name ?? 'another car'} — 1 point`, 'hit');
@@ -3184,6 +3229,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     }
     this.clickFire = false;
     this.propPhysics.dispose();
+    this.sandboxPhysics.dispose();
     this.raycastVehicle.dispose();
     this.propPoses.clear();
     this.cancelRoamRetry();
@@ -3836,7 +3882,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
    * traffic moves on.
    */
   private roomTrafficAhead(now: number): boolean {
-    if (this.roomFlying()) {
+    if (this.roomFlying() || this.raceLive()) {
       return false;
     }
     const latest = this.selfTrack.latest();
@@ -4047,6 +4093,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.soloFlightShots = [];
     this.lastPoliceShotAt = 0;
     this.resetVehiclePose();
+    this.restartSandbox();
     this.steering.set(0);
     this.speed.set(0);
     if (this.soloFlying()) {
@@ -4105,6 +4152,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.ensureCity();
     this.observeStage();
     this.refreshCityRoute();
+    this.refreshSandbox();
     this.layoutWorld();
     // A drive that starts at nine in the evening follows the clock if it was
     // left on auto, so the first frame is at the right hour.
@@ -5196,7 +5244,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
           (this.pilotActive() && now - this.lastGatlingSoundAt >= GATLING_INTERVAL_MS)
         ) {
           this.engineSound.enable();
-          this.engineSound.shot();
+          this.engineSound.shot(this.pilotActive() ? 'gatling' : 'turret');
           this.lastGatlingSoundAt = now;
         }
       }
@@ -5233,6 +5281,14 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       // The pose this frame belongs to: 120 ms behind the newest snapshot, so
       // the camera moves at the display's rate instead of the room's.
       const drawn = this.selfTrack.sample(now);
+      if (drawn) {
+        this.sandboxPoses = this.roomSandbox.sample(now, drawn, (kind, mph) => {
+          if (this.soundOn() && now >= this.nextSandboxSound) {
+            this.nextSandboxSound = now + 120;
+            this.engineSound.sandboxHit(kind, mph);
+          }
+        });
+      }
       if (drawn) {
         this.speed.set(drawn.speedMph);
         this.driveLat.set(drawn.lat);
@@ -5277,6 +5333,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         if (this.collision() !== 'building') {
           this.battle.reportCollision('building', this.reverseControl());
           this.impactMph.set(0);
+          if (this.soundOn()) {
+            this.engineSound.enable();
+            this.engineSound.crash('building', this.speed());
+          }
         }
         this.collision.set('building');
       } else if (this.collision() === 'building' ||
@@ -5347,6 +5407,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       if (Math.abs(frame.speedMph) >= JUMP.minMph) {
         this.hopMps = JUMP.launchMps;
         this.showActionNote('Hop!');
+        if (this.soundOn()) {
+          this.engineSound.enable();
+          this.engineSound.hop();
+        }
       } else {
         this.showActionNote(`Hop needs ${JUMP.minMph} mph`);
       }
@@ -5532,6 +5596,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       }
       if (mph > 1) {
         this.knockAt(moved, mph);
+        this.knockSandbox(moved, mph);
       }
     }
     // The stop sign is checked on the pose EVERY branch leaves the car at, with
@@ -5548,6 +5613,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.stepStunt(dt, now);
     this.stepTimeAttack(now);
     this.stepPropPhysics(dt);
+    this.stepSandbox(dt);
     this.updateEngineSound(this.speed(), throttle, brakePedal);
     this.updateMirror(now);
     this.layoutWorld();
@@ -6221,7 +6287,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       this.soloPoliceShots.shift();
     }
     if (this.soundOn()) {
-      this.engineSound.shot();
+      this.engineSound.enable();
+      this.engineSound.shot('police');
     }
   }
 
@@ -6258,7 +6325,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     }
     if (this.soundOn()) {
       this.engineSound.enable();
-      this.engineSound.shot();
+      this.engineSound.shot('gatling');
     }
   }
 
@@ -6461,6 +6528,9 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
   }
 
   private trafficPlacements(): TrafficPlacement[] {
+    // These cars run on each page's clock. Only room-owned vehicles belong
+    // on a closed race course, where every driver needs the same obstacles.
+    if (this.raceLive()) return [];
     const route = this.cumulative();
     const length = route.length ? route[route.length - 1] : 0;
     const reading = this.traffic();
@@ -6687,7 +6757,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         if (row.signal) {
           const pole = roadsideAt(points, row.alongM, SIGNAL_ACROSS_M);
           if (pole) {
-            wanted.set(`signal:${row.id}`, { ...pole, element: overheadSignalElement() });
+            wanted.set(`signal:${row.id}`, { ...pole, element: overheadSignalElement(row) });
           }
         }
       }
@@ -8927,7 +8997,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     // `natural=tree` nodes as octagonal canopies, no new query. The flat sprite
     // is filtered out from zoom 16 so the two never draw one tree twice.
     if (!map.getSource(STREET_TREE_SOURCE)) {
-      this.addRoadMesh(map, STREET_TREE_SOURCE, treeCanopyCollection(this.streetFurniture));
+      this.addRoadMesh(map, STREET_TREE_SOURCE, streetGreenCollection(this.streetFurniture));
     }
     if (!map.getLayer(STREET_TREE_LAYER)) {
       map.addLayer({
@@ -8980,22 +9050,29 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         type: 'symbol',
         source: STREET_FURNITURE_SOURCE,
         minzoom: 15.5,
-        // A tree sprite gives way to its own 3D canopy from zoom 16: the same
-        // node drawn twice is a tree with a tree inside it.
+        // A tree or planter sprite gives way to its own 3D body from zoom 16:
+        // the same node drawn twice is a tree with a tree inside it.
         // A sprite gives way to the body that replaced it: a tree's canopy
-        // from zoom 16, and a STANDING hydrant whenever the 3D layer draws it.
-        // A knocked hydrant keeps its sprite — the physics threw that body
-        // somewhere the mesh has no instance for — and so does every standing
-        // one on a box whose renderer cannot draw the models.
+        // from zoom 16, a planter's box from zoom 16, and a STANDING hydrant
+        // whenever the 3D layer draws it. A knocked prop keeps its sprite —
+        // the physics threw that body somewhere the mesh has no instance for -
+        // and so does every standing hydrant on a box whose renderer cannot
+        // draw the models.
         filter: [
           'any',
-          ['all', ['==', ['get', 'kind'], 'tree'], ['<', ['zoom'], 16]],
+          ['all', ['in', ['get', 'kind'], ['literal', ['tree', 'planter']]], ['<', ['zoom'], 16]],
+          ['all', ['in', ['get', 'kind'], ['literal', ['tree', 'planter']]], ['get', 'knocked']],
           [
             'all',
             ['==', ['get', 'kind'], 'fire_hydrant'],
             ['any', ['get', 'knocked'], ['!', ['get', 'meshed']]],
           ],
-          ['all', ['!=', ['get', 'kind'], 'tree'], ['!=', ['get', 'kind'], 'fire_hydrant']],
+          [
+            'all',
+            ['!=', ['get', 'kind'], 'tree'],
+            ['!=', ['get', 'kind'], 'planter'],
+            ['!=', ['get', 'kind'], 'fire_hydrant'],
+          ],
         ],
         layout: {
           'icon-image': ['concat', PROP_IMAGE_PREFIX, ['get', 'kind']],
@@ -9200,6 +9277,10 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       return;
     }
     this.knocked.add(hit.id);
+    if (this.soundOn()) {
+      this.engineSound.enable();
+      this.engineSound.propHit(hit.kind, mph);
+    }
     // The prop gets a body of its own, thrown by the car's own speed and
     // heading: what the page may simulate is exactly what nobody else sees, and
     // a prop is that (see prop-physics for why a paintball is not).
@@ -9252,6 +9333,77 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     this.propPoses.clear();
     this.lastHealth.clear();
     this.wrecks.clear();
+  }
+
+  /** Only solo streets own local rigid bodies. Room poses come from the server. */
+  private refreshSandbox(): void {
+    if (this.multiplayer.online()) {
+      if (this.sandboxKey !== 'room') {
+        this.sandboxPhysics.reset();
+        this.sandboxPoses = [];
+        this.sandboxKey = 'room';
+      }
+      this.sandboxOrigin = this.multiplayer.route()[0] ?? null;
+      return;
+    }
+    const route = this.sequence();
+    const first = route[0];
+    const last = route[route.length - 1];
+    const key = first && last
+      ? `${route.length}:${first.lat.toFixed(5)}:${first.lon.toFixed(5)}:${last.lat.toFixed(5)}:${last.lon.toFixed(5)}`
+      : 'off';
+    if (key === this.sandboxKey) {
+      return;
+    }
+    this.sandboxKey = key;
+    const placements = sandboxPlacements(route);
+    if (!first || !placements.length) {
+      this.sandboxOrigin = null;
+      this.sandboxPoses = [];
+      this.sandboxPhysics.reset();
+      this.cityMap?.triggerRepaint();
+      return;
+    }
+    this.sandboxOrigin = { lat: first.lat, lon: first.lon };
+    this.sandboxPhysics.place(this.sandboxOrigin, placements);
+    this.sandboxPoses = [...this.sandboxPhysics.posesNow()];
+    this.cityMap?.triggerRepaint();
+  }
+
+  /** The car's nose reaching the sandbox props: each one it touches is pushed. */
+  private knockSandbox(point: { lat: number; lon: number }, mph: number): void {
+    if (!this.sandboxOrigin || !this.sandboxPoses.length) {
+      return;
+    }
+    if (this.sandboxPhysics.knock(point, mph, this.driveBearing(), kind => {
+      const now = performance.now();
+      if (this.soundOn() && now >= this.nextSandboxSound) {
+        this.nextSandboxSound = now + 120;
+        this.engineSound.sandboxHit(kind, mph);
+      }
+    })) {
+      this.cityMap?.triggerRepaint();
+    }
+  }
+
+  /** One frame of the sandbox world, while anything in it is still moving. */
+  private stepSandbox(dtSec: number): void {
+    if (!this.sandboxPhysics.active()) {
+      return;
+    }
+    const poses = this.sandboxPhysics.step(dtSec);
+    if (!poses) {
+      return;
+    }
+    this.sandboxPoses = [...poses];
+    this.cityMap?.triggerRepaint();
+  }
+
+  /** Put every sandbox prop back on its mark, for a drive that starts again. */
+  private restartSandbox(): void {
+    this.sandboxPhysics.restart();
+    this.sandboxPoses = [...this.sandboxPhysics.posesNow()];
+    this.cityMap?.triggerRepaint();
   }
 
   /**
@@ -9516,7 +9668,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
     const streetTrees = this.cityMap?.getSource(STREET_TREE_SOURCE) as
       | maplibregl.GeoJSONSource
       | undefined;
-    const canopy = treeCanopyCollection(this.streetFurniture);
+    const canopy = streetGreenCollection(this.streetFurniture);
     streetTrees?.setData(canopy);
     const green = this.cityMap?.getSource(GREEN_SOURCE) as maplibregl.GeoJSONSource | undefined;
     const parks = greenAreaCollection(this.green());
@@ -9550,6 +9702,7 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       }
     }
     this.refreshArenaScenery();
+    this.refreshSandbox();
   }
 
   /**
@@ -11736,6 +11889,12 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         hydrantColours: hydrant.colours ? upload(gl.ARRAY_BUFFER, hydrant.colours) : null,
         hydrantIndices: upload(gl.ELEMENT_ARRAY_BUFFER, hydrant.indices),
         hydrantCount: hydrant.indices.length,
+        sandbox: {
+          cone: buffersOf(sandboxMesh('cone')),
+          barrel: buffersOf(sandboxMesh('barrel')),
+          crate: buffersOf(sandboxMesh('crate')),
+          barrier: buffersOf(sandboxMesh('barrier')),
+        },
         shipPositions: upload(gl.ARRAY_BUFFER, ship.positions),
         shipNormals: upload(gl.ARRAY_BUFFER, ship.normals),
         shipShade: ship.shade ? upload(gl.ARRAY_BUFFER, ship.shade) : null,
@@ -12544,7 +12703,8 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         !state.traffic.length &&
         !state.shots.length &&
         !state.splats.length &&
-        !this.hydrantInstances.length)
+        !this.hydrantInstances.length &&
+        !this.sandboxPoses.length)
     ) {
       return;
     }
@@ -13142,6 +13302,50 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
         }
       }
     }
+    // Sandbox props at their local or authoritative room pose. A
+    // tumbling body's rotation is the whole attitude, so the matrix is built
+    // from its quaternion rather than the heading a car uses (see
+    // `sandboxModelMatrix`). One instanced draw per kind, like the hydrants.
+    if (this.sandboxPoses.length && this.sandboxOrigin) {
+      const origin = this.sandboxOrigin;
+      for (const kind of SANDBOX_KINDS) {
+        const mesh = state.sandbox[kind];
+        const poses = this.sandboxPoses.filter((pose) => pose.kind === kind);
+        if (!mesh.count || !poses.length) {
+          continue;
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positions);
+        gl.vertexAttribPointer(state.aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normals);
+        gl.vertexAttribPointer(state.aNormal, 3, gl.FLOAT, false, 0, 0);
+        this.setVehicleShade(gl, state, mesh.shade);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
+        // Each kind carries its own palette, so the uniform is white.
+        this.bindVehiclePalette(gl, state, mesh.colours);
+        if (instancing) {
+          this.instanceBatch.reset();
+          for (const pose of poses) {
+            this.instanceBatch.push(
+              sandboxModelMatrix(origin, this.groundHeight(pose.lat, pose.lon), pose),
+              frame.view,
+              PALETTE_WHITE,
+              ZERO_SHADE,
+            );
+          }
+          this.drawInstances(gl, state, this.instanceBatch, mesh.count, instancing);
+        } else {
+          gl.uniform3f(state.uColor, PALETTE_WHITE[0], PALETTE_WHITE[1], PALETTE_WHITE[2]);
+          for (const pose of poses) {
+            this.setVehicleModel(
+              gl,
+              state,
+              sandboxModelMatrix(origin, this.groundHeight(pose.lat, pose.lon), pose),
+            );
+            gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+          }
+        }
+      }
+    }
     // The lake's own landmark. One body, one draw call, drawn before the paint
     // so a splat over her stern still lands on top of her: a 185 m ship is the
     // only thing here that sits on water, and her waterline is the mesh's z = 0.
@@ -13444,6 +13648,14 @@ export class DriveComponent implements AfterViewInit, OnDestroy {
       gl.deleteBuffer(state.hydrantPositions);
       gl.deleteBuffer(state.hydrantNormals);
       gl.deleteBuffer(state.hydrantIndices);
+      for (const kind of SANDBOX_KINDS) {
+        const mesh = state.sandbox[kind];
+        gl.deleteBuffer(mesh.positions);
+        gl.deleteBuffer(mesh.normals);
+        if (mesh.shade) gl.deleteBuffer(mesh.shade);
+        if (mesh.colours) gl.deleteBuffer(mesh.colours);
+        gl.deleteBuffer(mesh.indices);
+      }
       gl.deleteBuffer(state.planePositions);
       gl.deleteBuffer(state.planeNormals);
       gl.deleteBuffer(state.planeIndices);
@@ -13862,8 +14074,16 @@ function streetBladeElement(row: RoadIntersection): HTMLDivElement {
   return element;
 }
 
-/** An overhead signal: a pole at the kerb and a head hanging over the lane. */
-function overheadSignalElement(): HTMLDivElement {
+/**
+ * An overhead signal: a pole at the kerb and a head hanging over the lane.
+ *
+ * The head WORKS: its three lenses cycle green, amber and red on the shared
+ * `SIGNAL_CYCLE_MS` clock (`signalLamp`), staggered by the junction's own id
+ * so a street of signals does not blink in unison. The animation is a Web
+ * Animation with a negative delay, so it runs on the compositor with no timer
+ * per head and a marker the map recreates starts at the right phase.
+ */
+function overheadSignalElement(row: RoadIntersection): HTMLDivElement {
   const element = document.createElement('div');
   element.className = 'drive-overhead-signal';
   element.style.cssText = 'position:relative;width:46px;height:52px;pointer-events:none;';
@@ -13878,27 +14098,78 @@ function overheadSignalElement(): HTMLDivElement {
     'position:absolute;left:0;bottom:28px;width:15px;height:32px;border-radius:3px;' +
     'background:#111827;border:1px solid #4b5563;display:flex;flex-direction:column;' +
     'align-items:center;justify-content:space-evenly;';
-  const lamps: readonly (readonly [string, boolean])[] = [
-    ['#ef4444', true],
-    ['#f59e0b', false],
-    ['#22c55e', false],
-  ];
-  for (const [color, lit] of lamps) {
+  const now = Date.now();
+  const offset = signalOffsetMs(row.id);
+  const litNow = signalLamp(now, offset);
+  const COLORS: Record<SignalLamp, { on: string; off: string; glow: string }> = {
+    red: { on: '#ef4444', off: '#4a1d1d', glow: '0 0 7px #ef4444' },
+    amber: { on: '#f59e0b', off: '#4a2f16', glow: '0 0 7px #f59e0b' },
+    green: { on: '#22c55e', off: '#173b28', glow: '0 0 7px #22c55e' },
+  };
+  const greenEnd = SIGNAL_GREEN_MS / SIGNAL_CYCLE_MS;
+  const amberEnd = (SIGNAL_GREEN_MS + SIGNAL_AMBER_MS) / SIGNAL_CYCLE_MS;
+  const eps = 0.0005;
+  const frames = (name: SignalLamp, color: { on: string; off: string; glow: string }): Keyframe[] => {
+    const on = { backgroundColor: color.on, boxShadow: color.glow };
+    const off = { backgroundColor: color.off, boxShadow: 'none' };
+    if (name === 'green') {
+      return [
+        { offset: 0, ...on },
+        { offset: greenEnd, ...on },
+        { offset: greenEnd + eps, ...off },
+        { offset: 1, ...off },
+      ];
+    }
+    if (name === 'amber') {
+      return [
+        { offset: 0, ...off },
+        { offset: greenEnd, ...off },
+        { offset: greenEnd + eps, ...on },
+        { offset: amberEnd, ...on },
+        { offset: amberEnd + eps, ...off },
+        { offset: 1, ...off },
+      ];
+    }
+    return [
+      { offset: 0, ...off },
+      { offset: amberEnd, ...off },
+      { offset: amberEnd + eps, ...on },
+      { offset: 1, ...on },
+    ];
+  };
+  for (const name of ['red', 'amber', 'green'] as const) {
     const lamp = document.createElement('div');
+    const color = COLORS[name];
+    const lit = litNow === name;
     lamp.style.cssText =
-      'width:8px;height:8px;border-radius:50%;background:' + (lit ? color : '#374151') + ';';
+      'width:8px;height:8px;border-radius:50%;background:' +
+      (lit ? color.on : color.off) +
+      ';' +
+      (lit ? 'box-shadow:' + color.glow + ';' : '');
+    if (typeof lamp.animate === 'function') {
+      lamp.animate(frames(name, color), {
+        duration: SIGNAL_CYCLE_MS,
+        iterations: Infinity,
+        delay: -((now + offset) % SIGNAL_CYCLE_MS),
+      });
+    }
     head.appendChild(lamp);
   }
   element.append(pole, arm, head);
   return element;
 }
 
-/** A freeway guide or exit sign: a board on a pole, over the carriageway. */
+/**
+ * A freeway guide or exit sign: a board hung over the carriageway between two
+ * legs, so an exit sign reads as an overhead gantry rather than a roadside
+ * plate. The sign's own coordinates sit on the road's centre line, which puts
+ * the board over the lanes it names.
+ */
 function guideSignElement(sign: OverheadSign): HTMLDivElement {
   const element = document.createElement('div');
   element.className = sign.kind === 'guide' ? 'drive-gantry' : 'drive-exit-sign';
   element.style.cssText =
-    'display:flex;flex-direction:column;align-items:center;pointer-events:none;';
+    'display:inline-flex;flex-direction:column;align-items:stretch;pointer-events:none;';
   const board = document.createElement('div');
   board.style.cssText =
     'background:#14532d;border:2px solid #e2e8f0;border-radius:3px;padding:3px 8px;' +
@@ -13912,8 +14183,14 @@ function guideSignElement(sign: OverheadSign): HTMLDivElement {
     }
     board.appendChild(row);
   }
-  const post = document.createElement('div');
-  post.style.cssText = 'width:5px;height:36px;background:#94a3b8;';
-  element.append(board, post);
+  const legs = document.createElement('div');
+  legs.style.cssText = 'display:flex;justify-content:space-between;height:44px;';
+  for (const side of [0, 1]) {
+    const leg = document.createElement('div');
+    leg.style.cssText = 'width:4px;height:44px;background:#94a3b8;';
+    leg.dataset['side'] = side === 0 ? 'left' : 'right';
+    legs.appendChild(leg);
+  }
+  element.append(board, legs);
   return element;
 }

@@ -1,3 +1,5 @@
+import { MediaDockService } from '../../services/media-dock.service';
+import { noteListen } from '../../services/recent-listens.util';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -12,6 +14,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { EqualizerComponent } from '../equalizer/equalizer.component';
 import { VideoControlsComponent } from '../video-controls/video-controls.component';
+import { SectionHeroComponent } from '../section-hero/section-hero.component';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import { ArtistInfo, ArtistInfoService } from '../../services/artist-info.service';
 import {
@@ -49,7 +52,7 @@ import {
 @Component({
   selector: 'app-music-library',
   standalone: true,
-  imports: [CommonModule, EqualizerComponent, ProxiedArtworkDirective, VideoControlsComponent],
+  imports: [CommonModule, SectionHeroComponent, EqualizerComponent, ProxiedArtworkDirective, VideoControlsComponent],
   templateUrl: './music-library.component.html',
   styleUrls: ['./music-library.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -221,7 +224,10 @@ export class MusicLibraryComponent implements OnInit, OnDestroy {
     });
   }
 
+  readonly dock = inject(MediaDockService);
+
   ngOnDestroy(): void {
+    this.dock.carry(this.audioEl(), 'Music', this.nowPlaying()?.title || 'Music');
     this.warmSeq++;
     this.unlisten?.();
     this.unlisten = null;
@@ -570,6 +576,8 @@ export class MusicLibraryComponent implements OnInit, OnDestroy {
 
   onPlaybackState(audio: HTMLAudioElement): void {
     this.audioEl.set(audio);
+    const track = this.nowPlaying();
+    if (track && !audio.paused && !this.playing()) noteListen('music', track.id, track.title, track.artist);
     this.playing.set(!audio.paused);
   }
 

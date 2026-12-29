@@ -1,0 +1,39 @@
+:host { display:block; flex:1 0 auto; box-sizing:border-box; min-width:0; background:radial-gradient(ellipse 80vw 460px at 0 0,#184155,transparent),#081321; color:#eef7ff; padding:clamp(14px,3vw,46px) }
+header,nav,.tools,article,.stats { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+header,.tools { justify-content:space-between }
+h1,h2 { letter-spacing:-.035em; margin:6px 0 16px }
+h1 { font-size:clamp(2rem,4vw,3.5rem) }
+h2 { margin-top:25px }
+small { letter-spacing:.12em; font-weight:700; color:#9bf1de }
+.live { color:#ffaca1 }
+button,a,select,input[type=search] { box-sizing:border-box; min-height:46px; border:1px solid #ffffff30; background:#172b40; color:inherit; font:inherit; padding:9px 14px; border-radius:13px; cursor:pointer; max-width:100% }
+a { display:inline-flex; text-decoration:none; align-items:center }
+input[type=search] { flex:1; min-width:185px; cursor:text }
+input::placeholder { color:#cbdae8 }
+input[type=checkbox] { width:20px; height:20px; vertical-align:middle }
+button:hover,a:hover { border-color:#9bf1de }
+button:disabled { opacity:.55; cursor:default }
+button[aria-pressed=true],.primary { background:#a8f2df; color:#0a1d2f; font-weight:700 }
+nav,.stats { margin:16px 0 22px }
+.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) }
+.stats button { display:flex !important; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; padding:16px; height:100%; background:#13283dd9 }
+b { display:block; font-size:clamp(1.15rem,2vw,1.9rem); margin-top:5px }
+article { border-top:1px solid #304056; padding:15px 0 }
+.time { width:14rem; font-weight:600 }
+.copy { flex:1; min-width:0; overflow-wrap:anywhere }
+span,p { display:block; color:#bfd1e3; font-weight:400; line-height:1.5 }
+span { font-size:.9rem }
+.warning { color:#ffdb9b; background:#3d3025; padding:10px; border-radius:10px }
+progress { width:100%; accent-color:#90ecdc }
+dialog { width:min(92vw,680px); max-height:82dvh; box-sizing:border-box; padding:22px; border-radius:18px; border:1px solid #496680; background:#102035; color:inherit; overflow-wrap:anywhere }
+dialog::backdrop { background:#010814cb }
+dialog .close { float:right; position:sticky !important; top:0; font-size:1.2rem }
+@media(max-width:760px) {
+  .stats { grid-template-columns:1fr 1fr; gap:8px }
+  .stats button { padding:12px }
+  .time { width:100%; display:flex; gap:10px; align-items:center }
+  nav { gap:6px }
+  nav button { padding:8px 10px; flex:1; font-size:.9rem }
+  article { gap:8px }
+  article button { padding:8px 10px; font-size:.9rem }
+}

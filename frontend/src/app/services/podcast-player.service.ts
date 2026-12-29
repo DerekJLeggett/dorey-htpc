@@ -1,3 +1,4 @@
+import { noteListen } from './recent-listens.util';
 import { Injectable, signal, computed, inject } from '@angular/core';
 
 import { PodcastCacheService } from './podcast-cache.service';
@@ -46,6 +47,8 @@ export class PodcastPlayerService {
   private currentId: string | null = null;
   private objectUrl: string | null = null;
   private videoHost: HTMLElement | null = null;
+
+  get element(): HTMLVideoElement | null { return this.media; }
 
   private get player(): HTMLVideoElement {
     if (!this.media) {
@@ -149,6 +152,7 @@ export class PodcastPlayerService {
         this.player.currentTime = saved.positionSeconds;
       }
       await this.player.play();
+      noteListen('podcast', episode.id, episode.title, episode.podcastTitle);
     } catch (err) {
       console.error('podcast playback failed', err);
       this.loading.set(false);

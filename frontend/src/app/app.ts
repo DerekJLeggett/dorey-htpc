@@ -1,4 +1,7 @@
 import { DatePipe } from '@angular/common';
+import { MediaDock } from './components/media-dock';
+import { MediaDockService } from './services/media-dock.service';
+import { PodcastPlayerService } from './services/podcast-player.service';
 import { Component, inject, computed, signal, effect, HostListener, AfterViewInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Router, RouterOutlet, RouterLink, RouterLinkActive, NavigationEnd } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -67,6 +70,7 @@ type RemoteKey =
   selector: 'app-root',
   standalone: true,
   imports: [
+    MediaDock,
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
@@ -89,12 +93,14 @@ type RemoteKey =
 })
 export class App implements AfterViewInit, OnDestroy {
   /** App-wide capture activity — drives the header recording dot. */
+  private readonly dock = inject(MediaDockService);
+  private readonly podcastMedia = inject(PodcastPlayerService);
   readonly captureActivity = inject(CaptureActivityService);
   /** Desktop auto-update state (idle/unsupported in plain browsers). */
   readonly appUpdates = inject(AppUpdateService);
   /** 1s ticker that refreshes the REC chip's elapsed-time labels. */
   private recTickTimer: ReturnType<typeof setInterval> | null = null;
-  private recTick = signal(0);
+  private recTick = signal(Date.now());
   /**
    * The header's system chip: the clock always, and the box's own numbers
    * (free disk, load, CPU temperature) when a shell answers. Null is a real
@@ -160,7 +166,7 @@ export class App implements AfterViewInit, OnDestroy {
    */
   protected tvSection(): boolean {
     const url = this.routeUrl();
-    return url.startsWith('/iptv') || url.startsWith('/upcoming');
+    return url.startsWith('/iptv') || url.startsWith('/upcoming') || url.startsWith('/dvr');
   }
 
   /** The audio section's row: internet radio, and the songs cut out of it. */
@@ -176,6 +182,14 @@ export class App implements AfterViewInit, OnDestroy {
    * opened with OK, walked with Up/Down and dismissed with Back. Fixed-
    * positioned, so it is never clipped by the bar and never shifts a page.
    */
+  protected readonly phoneSections = [
+    { path: '/music', title: 'Music' }, { path: '/youtube', title: 'YouTube' },
+    { path: '/gaming', title: 'Gaming' }, { path: '/feeds', title: 'RSS feeds' },
+    { path: '/about', title: 'About' },
+  ];
+  protected readonly moreSection = computed(() =>
+    this.routeUrl().startsWith('/library') || this.phoneSections.some(item => item.path !== '/music' && this.routeUrl().startsWith(item.path)));
+
   readonly headerMenuOpen = signal(false);
 
   toggleHeaderMenu(event?: Event): void {
@@ -190,7 +204,7 @@ export class App implements AfterViewInit, OnDestroy {
     this.wakeChrome();
     // The panel only exists after this render pass.
     setTimeout(() => {
-      document.querySelector<HTMLElement>('.gh-menu .gh-menu__item')?.focus({ preventScroll: true });
+      this.getFocusableElements().find(el => el.matches('.gh-menu .gh-menu__item'))?.focus({ preventScroll: true });
     }, 0);
   }
 
@@ -203,8 +217,10 @@ export class App implements AfterViewInit, OnDestroy {
     if (!this.headerMenuOpen()) { return; }
     this.headerMenuOpen.set(false);
     if (restoreFocus) {
-      document.querySelector<HTMLElement>('[data-header-menu-toggle="true"]')
-        ?.focus({ preventScroll: true });
+      const focusables = this.getFocusableElements();
+      const trigger = focusables.find(el => el.matches('[data-header-menu-toggle="true"]'))
+        ?? focusables.find(el => el.matches('.phone-more'));
+      trigger?.focus({ preventScroll: true });
     }
   }
 
@@ -305,8 +321,7 @@ export class App implements AfterViewInit, OnDestroy {
 
   /** Elapsed mm:ss / h:mm:ss since an epoch ms, refreshed by the REC tick. */
   captureElapsed(startedAtMs: number): string {
-    this.recTick(); // re-evaluate on the 1s tick while capturing
-    const total = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+    const total = Math.max(0, Math.floor((this.recTick() - startedAtMs) / 1000));
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
     const s = total % 60;
@@ -486,6 +501,18 @@ export class App implements AfterViewInit, OnDestroy {
   private gamepadSub: Subscription | null = null;
   private routerSub: Subscription | null = null;
   tvKioskMode = signal(true);
+  readonly couch = signal(false);
+  readonly inset = signal(0);
+
+  setDisplay(couch: boolean, inset: number): void {
+    this.couch.set(couch);
+    this.inset.set([0, 2, 4].includes(inset) ? inset : 0);
+    try {
+      localStorage.setItem('livingRoom', couch ? '1' : '0');
+      localStorage.setItem('screenInset', String(this.inset()));
+    } catch { /* Session only on restricted devices. */ }
+    this.wakeChrome();
+  }
 
   // --- TV-mode chrome autohide -------------------------------------------
   // In kiosk mode the fixed global header and the kiosk bar slide away after
@@ -754,7 +781,8 @@ export class App implements AfterViewInit, OnDestroy {
     effect(() => {
       const active = this.captureActivity.isCapturing();
       if (active && this.recTickTimer === null) {
-        this.recTickTimer = setInterval(() => this.recTick.update((n) => n + 1), 1000);
+        this.recTick.set(Date.now());
+        this.recTickTimer = setInterval(() => this.recTick.set(Date.now()), 1000);
       } else if (!active && this.recTickTimer !== null) {
         clearInterval(this.recTickTimer);
         this.recTickTimer = null;
@@ -767,6 +795,9 @@ export class App implements AfterViewInit, OnDestroy {
     };
 
     if (typeof window !== 'undefined') {
+      this.couch.set(localStorage.getItem('livingRoom') === '1');
+      const inset = Number(localStorage.getItem('screenInset'));
+      if ([2,4].includes(inset)) this.inset.set(inset);
       const savedTvMode = window.localStorage.getItem('tvKioskMode');
       if (savedTvMode === '0') {
         this.tvKioskMode.set(false);
@@ -783,6 +814,9 @@ export class App implements AfterViewInit, OnDestroy {
         return;
       }
       document.documentElement.classList.toggle('tv-mode', this.tvKioskMode());
+      const active = this.tvKioskMode() && this.couch();
+      document.documentElement.classList.toggle('living-room', active);
+      document.documentElement.style.setProperty('--tv-inset', active ? this.inset() + 'vw' : '0px');
     });
 
     // Re-evaluate chrome pinning whenever the bell opens/closes.
@@ -845,6 +879,8 @@ export class App implements AfterViewInit, OnDestroy {
     const markPlaying = (event: Event) => {
       const target = event.target;
       if (target instanceof HTMLMediaElement) {
+        if (target !== this.dock.session()?.media && !target.muted) this.dock.stop();
+        if (target !== this.podcastMedia.element && !target.muted && this.podcastMedia.nowPlaying()) this.podcastMedia.stop();
         this.activeMediaElements.add(target);
         recompute();
       }
@@ -894,10 +930,21 @@ export class App implements AfterViewInit, OnDestroy {
         if (this.navigationEndsMenu(ended)) {
           this.closeHeaderMenu();
         }
+        // The shell keeps its own scroller across route changes. Preserve
+        // position for filters and anchors, but start a new page at the top.
+        if (!ended.includes('#') && ended.split('?')[0] !== this.routeUrl().split(/[?#]/)[0]) {
+          const main = document.getElementById('main-content');
+          if (main) main.scrollTop = 0;
+        }
         this.routeUrl.set(ended);
         this.rememberRoute(ended);
-        // Slight defer so the incoming route's content is in the DOM
-        setTimeout(() => this.focusFirstRemoteTarget(), 50);
+        // The page may already have focus by the time lazy content paints.
+        // Never redirect a pending OK press onto the first action.
+        setTimeout(() => {
+          const active = document.activeElement;
+          if (this.routeUrl() !== ended || active?.closest('#main-content, [role="dialog"], dialog, .gh-menu')) return;
+          this.focusFirstRemoteTarget();
+        }, 50);
       });
     // A kiosk comes back to the screen it was showing (the initial navigation
     // has already landed here, so this is a second navigation, not a start).
@@ -1165,7 +1212,7 @@ export class App implements AfterViewInit, OnDestroy {
     // header (e.g. an open nav dropdown being keyboard-navigated). Re-grabbing
     // focus here on route navigation would close the dropdown mid-interaction.
     const active = document.activeElement as HTMLElement | null;
-    if (!force && active?.closest('.global-header')) {
+    if (!force && (active?.closest('.global-header') || active?.id === 'media-search')) {
       return;
     }
 
@@ -1251,6 +1298,17 @@ export class App implements AfterViewInit, OnDestroy {
     this.processGlobalRemoteKeydown(event);
   }
 
+  async openMediaSearch(): Promise<void> {
+    this.closeHeaderMenu();
+    if (!document.getElementById('media-search')) await this.router.navigate(['/']);
+    requestAnimationFrame(() => {
+      const field = document.getElementById('media-search') as HTMLInputElement | null;
+      field?.focus({ preventScroll: true });
+      field?.select();
+      field?.scrollIntoView({ block: 'center' });
+    });
+  }
+
   private processGlobalRemoteKeydown(event: KeyboardEvent): void {
     if (this.processedRemoteEvents.has(event)) {
       return;
@@ -1258,6 +1316,12 @@ export class App implements AfterViewInit, OnDestroy {
     this.processedRemoteEvents.add(event);
 
     if (event.defaultPrevented) {
+      return;
+    }
+
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (!event.repeat) void this.openMediaSearch();
       return;
     }
 
@@ -1271,10 +1335,7 @@ export class App implements AfterViewInit, OnDestroy {
       // the field) can dismiss an overlay.
       const backKey = event.key === 'Escape' || event.key === 'GoBack' || event.key === 'BrowserBack';
       if (backKey) {
-        if (this.voiceBoxOpen()) {
-          event.preventDefault();
-          this.closeVoiceCommandBox();
-        }
+        if (this.remoteLayer() && this.handleBackAction()) event.preventDefault();
         return;
       }
       // The dictation box is a modal: leaving it would lose the one field the
@@ -1493,6 +1554,8 @@ export class App implements AfterViewInit, OnDestroy {
   });
 
   private findMediaElement(): HTMLMediaElement | null {
+    if (this.dock.session()) return this.dock.session()!.media;
+    if (this.podcastMedia.nowPlaying()) return this.podcastMedia.element;
     // Prefer the actually-playing element; otherwise remember the last one.
     for (const el of this.activeMediaElements) {
       if (!el.paused && !el.ended) {
@@ -1546,6 +1609,15 @@ export class App implements AfterViewInit, OnDestroy {
     keyboardEvent?: KeyboardEvent
   ): void {
     if (keyboardEvent?.defaultPrevented) {
+      return;
+    }
+
+    // A dialog may have opened from a pointer or a delayed network response
+    // without taking focus. OK must never activate a control behind it.
+    const layer = this.remoteLayer();
+    if (layer && normalizedKey === 'enter' && !layer.contains(document.activeElement)) {
+      this.getFocusableElements(layer)[0]?.focus();
+      keyboardEvent?.preventDefault();
       return;
     }
 
@@ -1618,7 +1690,9 @@ export class App implements AfterViewInit, OnDestroy {
       return;
     }
 
-    let focusables = this.getFocusableElements();
+    // A native dialog makes the rest of the document inert without setting
+    // the inert attribute. Keep both keyboard and phone D-pad inside that layer.
+    let focusables = this.getFocusableElements(layer ?? document);
     if (!focusables.length) {
       return;
     }
@@ -1631,7 +1705,7 @@ export class App implements AfterViewInit, OnDestroy {
     // is a silent no-op. Landing on one looked like a dead remote (Up did
     // nothing at all), so drop refused targets and take the next nearest.
     for (let attempt = 0; attempt < 5; attempt++) {
-      const next = this.findNextFocusable(current, focusables, normalizedKey);
+      const next = layer && !current ? focusables[0] : this.findNextFocusable(current, focusables, normalizedKey);
       if (!next) {
         return;
       }
@@ -1816,13 +1890,17 @@ export class App implements AfterViewInit, OnDestroy {
       return true;
     }
 
-    const openModal = document.querySelector<HTMLElement>('.modal.show, [aria-modal="true"]');
+    const openModal = this.remoteLayer();
     if (openModal) {
-      const closeButton = openModal.querySelector<HTMLElement>('[data-bs-dismiss="modal"], .btn-close, [aria-label="Close"]');
+      const closeButton = openModal.querySelector<HTMLElement>('[data-bs-dismiss="modal"], .btn-close, button[aria-label^="Close"]');
       if (closeButton) {
         closeButton.click();
       } else {
-        openModal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        // Component handlers still get Escape. Don't handle the synthetic
+        // event a second time in the global Back handler.
+        this.processedRemoteEvents.add(escape);
+        openModal.dispatchEvent(escape);
       }
       return true;
     }
@@ -1901,7 +1979,17 @@ export class App implements AfterViewInit, OnDestroy {
     return tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT';
   }
 
-  private getFocusableElements(): HTMLElement[] {
+  private remoteLayer(): HTMLElement | null {
+    const modal = document.querySelector<HTMLElement>('dialog:modal');
+    if (modal) return modal;
+    const layers = document.querySelectorAll<HTMLElement>(
+      '.modal.show, [aria-modal="true"]:not(dialog), .gh-menu, .gh-popover, [appRemoteDialog]',
+    );
+    return Array.from(layers).reverse().find(el => el.getClientRects().length > 0
+      && !el.closest('[aria-hidden="true"], [inert]') && getComputedStyle(el).visibility !== 'hidden') ?? null;
+  }
+
+  private getFocusableElements(root: ParentNode = document): HTMLElement[] {
     const selector = [
       'a[href]',
       'button:not([disabled])',
@@ -1915,14 +2003,14 @@ export class App implements AfterViewInit, OnDestroy {
       '[data-remote-focusable="true"]'
     ].join(',');
 
-    return Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+    return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter((el) => {
       // The skip link is keyboard-only and parks above the viewport; letting
       // it into the spatial search makes Up from the first content row land
       // the remote on a control nobody can see.
-      if (el.matches('[data-spatial-skip]')) {
+      if (el.matches('[data-spatial-skip], #main-content, :disabled')) {
         return false;
       }
-      if (el.matches('[aria-hidden="true"], [inert]')) {
+      if (el.closest('details:not([open])') && !el.closest('summary')) {
         return false;
       }
       if (el.closest('[aria-hidden="true"], [inert]')) {
@@ -1932,7 +2020,8 @@ export class App implements AfterViewInit, OnDestroy {
       if (style.display === 'none' || style.visibility === 'hidden') {
         return false;
       }
-      return el.getClientRects().length > 0;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
     });
   }
 
@@ -1947,6 +2036,37 @@ export class App implements AfterViewInit, OnDestroy {
         : focusables[0];
     }
 
+    // Walk a menu in reading order, even when items have very different widths.
+    const vertical = direction === 'up' || direction === 'down';
+    const editor = current.closest('dialog.home-editor');
+    if (editor) {
+      const rows = Array.from(editor.querySelectorAll('header, .layout-row, footer'));
+      const row = rows.findIndex(el => el.contains(current));
+      const column = rows[row] ? focusables.filter(el => rows[row].contains(el)).indexOf(current) : -1;
+      if (column >= 0) {
+        const step = direction === 'up' || direction === 'left' ? -1 : 1;
+        const target = rows[vertical ? row + step : row];
+        const buttons = focusables.filter(el => target?.contains(el));
+        return buttons[vertical ? Math.min(column, buttons.length - 1) : column + step] ?? current;
+      }
+    }
+    if (vertical && current.closest('.gh-menu')) {
+      const index = focusables.indexOf(current);
+      return focusables[index + (direction === 'down' ? 1 : -1)] ?? current;
+    }
+
+    const content = current.closest('#main-content');
+    const tile = current.closest('.tiles article');
+    if (tile && !vertical) {
+      // Keep the same action across a shelf. The save badge is closer to
+      // the previous card's right edge than its main link is.
+      const sibling = direction === 'right' ? tile.nextElementSibling : tile.previousElementSibling;
+      const neighbour = sibling?.querySelector<HTMLElement>(current.matches('.save') ? '.save' : 'a');
+      if (neighbour && focusables.includes(neighbour)
+          && Math.abs(neighbour.getBoundingClientRect().top - current.getBoundingClientRect().top) < 2) {
+        return neighbour;
+      }
+    }
     const currentRect = current.getBoundingClientRect();
     const currentCenterX = currentRect.left + currentRect.width / 2;
     const currentCenterY = currentRect.top + currentRect.height / 2;
@@ -1956,7 +2076,7 @@ export class App implements AfterViewInit, OnDestroy {
     // next button beside it. A remote only works if a row stays a row.
     const coneSlope = 0.9;
 
-    const directionalCandidates = focusables
+    let directionalCandidates = focusables
       .filter((candidate) => candidate !== current)
       .map((candidate) => {
         const rect = candidate.getBoundingClientRect();
@@ -1973,7 +2093,15 @@ export class App implements AfterViewInit, OnDestroy {
           -deltaY;
         const cross = horizontal ? Math.abs(deltaY) : Math.abs(deltaX);
 
-        return { candidate, forward, cross };
+        // A wide control (e.g. Search) spans several tiles. Use the nearest
+        // point on its edge so the selected column can reach it from either end.
+        const overlap = horizontal
+          ? Math.min(rect.bottom, currentRect.bottom) - Math.max(rect.top, currentRect.top)
+          : Math.min(rect.right, currentRect.right) - Math.max(rect.left, currentRect.left);
+        const aligned = overlap > 0 && (horizontal
+          ? rect.right <= currentRect.left || rect.left >= currentRect.right
+          : rect.bottom <= currentRect.top || rect.top >= currentRect.bottom);
+        return { candidate, forward, cross: aligned ? Math.min(cross, forward * 0.2) : cross };
       })
       .filter(({ forward, cross }) => forward > 0 && cross <= forward * coneSlope)
       .sort((a, b) => {
@@ -1984,6 +2112,25 @@ export class App implements AfterViewInit, OnDestroy {
         return aScore - bScore;
       });
 
+    // Fixed chrome can be physically closer than the next offscreen row.
+    // Prefer the page over the fixed header and playback controls.
+    if (content && vertical) {
+      const within = directionalCandidates.filter(({ candidate }) => content.contains(candidate)
+        && (!candidate.matches('.tiles .save') || current.matches('.save')));
+      if (within.length) directionalCandidates = within;
+    }
+    // On a responsive grid, line up with the card in the adjacent row
+    // instead of drifting to a secondary action on the same card.
+    const grid = current.closest('.ml-artists, .steam-lib__grid, .pb-grid, .rb-grid, .rb-lineup__grid, .yt-channels, .tiles, .stream-list');
+    if (grid && current.matches('.ml-artist-card, .steam-lib__press, .pb-card, .rb-card-art, .tiles article > a, .stream-tile')) {
+      const peers = directionalCandidates.filter(({ candidate }) => grid.contains(candidate)
+        && candidate.matches('.ml-artist-card, .steam-lib__press, .pb-card, .rb-card-art, .tiles article > a, .stream-tile'));
+      const aligned = peers.find(({ candidate }) => {
+        const rect = candidate.getBoundingClientRect();
+        return vertical ? Math.abs(rect.left - currentRect.left) < 3 : Math.abs(rect.top - currentRect.top) < 3;
+      });
+      if (aligned && (!vertical || !current.matches('.rb-card-art'))) return aligned.candidate;
+    }
     if (directionalCandidates.length > 0) {
       return directionalCandidates[0].candidate;
     }

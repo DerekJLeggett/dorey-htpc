@@ -2276,11 +2276,7 @@ impl MediaRegistry {
         adapters.push(0);
         adapters.push(1);
         adapters.extend(find_dvb_adapters());
-        adapters.dedup();
-        let adapters: Vec<u32> = adapters
-            .into_iter()
-            .filter(|a| has_demux_node(*a))
-            .collect();
+        let adapters = free_tuner_candidates(adapters, &held, has_demux_node);
         if adapters.is_empty() {
             let _ = std::fs::remove_dir_all(&dir);
             return Err(
@@ -2328,49 +2324,47 @@ impl MediaRegistry {
             let _ = std::fs::write(
                 &scan_init,
                 format!(
-                    "[LIVE-OTA]\nDELIVERY_SYSTEM = ATSC\nFREQUENCY = {frequency_hz}\nMODULATION = VSB/8\nINVERSION = AUTO\n"
+                    "[LIVE-OTA]\nDELIVERY_SYSTEM = ATSC\nFREQUENCY = {frequency_hz}\nMODULATION = VSB/8\n"
                 ),
             );
-            let scan = Command::new("dvbv5-scan")
-                .args([
-                    "-a",
-                    &adapters[0].to_string(),
-                    "-f",
-                    "0",
-                    "-o",
-                    scan_out.to_string_lossy().as_ref(),
-                    scan_init.to_string_lossy().as_ref(),
-                ])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            if let Ok(status) = scan {
-                if status.success() {
-                    if let Some(name) = service_name_for_program(&scan_out, program) {
-                        scanned_adapter = Some(adapters[0]);
-                        zap_config = scan_out.clone();
-                        service_name = Some(name);
-                    } else {
-                        // The mux locked and carries services — just not the
-                        // mapped program. Fail fast with the actual contents
-                        // instead of a 90 s silent wait (a stale mapping is
-                        // the realistic cause: the 2019-20 ATSC repack moved
-                        // Phoenix stations' rf channels AND program ids).
-                        let found = list_services(&scan_out);
-                        let _ = std::fs::remove_dir_all(&dir);
-                        if found.is_empty() {
-                            return Err(format!(
-                                "rf {rf_token} locked but no services were found — check the antenna signal"
-                            ));
-                        }
-                        return Err(format!(
-                            "rf {rf_token} carries no program {program} (stale mapping after a channel repack?). \
-                             Services on this frequency: {}. Re-scan in About → Tuner Admin, or remap the station.",
-                            found.join(", ")
-                        ));
-                    }
+            let mut empty_scan = false;
+            for &adapter in &adapters {
+                let scan_out = scan_out.with_extension(format!("{adapter}.conf"));
+                let scan = Command::new("dvbv5-scan")
+                    .args([
+                        "-a", &adapter.to_string(), "-f", "0", "-o",
+                        scan_out.to_string_lossy().as_ref(),
+                        scan_init.to_string_lossy().as_ref(),
+                    ])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+                if !matches!(scan, Ok(status) if status.success()) {
+                    continue;
                 }
+                if let Some(name) = service_name_for_program(&scan_out, program) {
+                    scanned_adapter = Some(adapter);
+                    zap_config = scan_out;
+                    service_name = Some(name);
+                    break;
+                }
+                // dvbv5-scan can return zero on carrier alone. An empty service
+                // table is inconclusive, so try the next free receiver.
+                let found = list_services(&scan_out);
+                if found.is_empty() {
+                    empty_scan = true;
+                    continue;
+                }
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(format!(
+                    "rf {rf_token} carries no program {program} (stale mapping after a channel repack?). Services on this frequency: {}. Re-scan in About → Tuner Admin, or remap the station.",
+                    found.join(", ")
+                ));
+            }
+            if service_name.is_none() && empty_scan {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(no_service_error(rf_token, &adapters));
             }
         }
 
@@ -2389,6 +2383,7 @@ impl MediaRegistry {
 
         let input_path: PathBuf;
         let mut zap: Option<Child> = None;
+        let mut tuned_adapter = native_input;
         if native_input.is_some() {
             input_path = PathBuf::from("-");
         } else {
@@ -2420,6 +2415,7 @@ impl MediaRegistry {
             // Each candidate is its own process group (supervisor seam): a
             // rejected attempt group-dies cleanly, nothing leaks to hold
             // the adapter and fail the next tune.
+            let mut failures = Vec::new();
             for adapter in zap_order {
                 let mut builder = Command::new("dvbv5-zap");
                 builder
@@ -2459,8 +2455,12 @@ impl MediaRegistry {
                         });
                     }
                 }
-                let Ok(mut candidate) = builder.spawn() else {
-                    continue;
+                let mut candidate = match builder.spawn() {
+                    Ok(child) => child,
+                    Err(e) => {
+                        failures.push(format!("adapter {adapter}: {e}"));
+                        continue;
+                    }
                 };
                 std::thread::sleep(Duration::from_millis(4000));
                 if candidate
@@ -2468,6 +2468,7 @@ impl MediaRegistry {
                     .map(|done| done.is_none())
                     .unwrap_or(false)
                 {
+                    tuned_adapter = Some(adapter);
                     zap = Some(candidate);
                     break;
                 }
@@ -2486,12 +2487,18 @@ impl MediaRegistry {
                     .stderr(Stdio::null())
                     .status();
                 let _ = candidate.wait();
+                // Preserve the last diagnostic before the next probe truncates stderr.
+                let log = std::fs::read_to_string(dir.join("zap.err.log")).unwrap_or_default();
+                let detail: String = log.lines().rev().map(str::trim)
+                    .find(|line| !line.is_empty()).unwrap_or("exited during tuning")
+                    .chars().filter(|c| !c.is_control()).take(180).collect();
+                failures.push(format!("adapter {adapter}: {detail}"));
             }
             if zap.is_none() {
                 let _ = std::fs::remove_dir_all(&dir);
                 return Err(format!(
-                    "dvbv5-zap failed to start on any adapter (tried {adapters:?}) — the channel \
-                     file may not contain this frequency"
+                    "dvbv5-zap failed to start on any adapter (tried {adapters:?}) — {}",
+                    failures.join("; ")
                 ));
             }
             input_path = fifo;
@@ -2740,7 +2747,7 @@ impl MediaRegistry {
                 secondary: zap,
                 pgid: None,
                 native_tuner: native_session,
-                adapter: session_adapter,
+                adapter: tuned_adapter,
                 linked_live: None,
                 muxer,
                 ride_live: None,
@@ -8369,6 +8376,21 @@ fn find_dvb_adapters() -> Vec<u32> {
     found
 }
 
+fn no_service_error(rf: &str, adapters: &[u32]) -> String {
+    format!("rf {rf}: no lock or no decodable services on adapters {adapters:?} — check antenna reception")
+}
+
+// Preserve preference order across non-adjacent duplicates and never retune a busy adapter.
+fn free_tuner_candidates(candidates: Vec<u32>, held: &[u32], usable: impl Fn(u32) -> bool) -> Vec<u32> {
+    let mut free = Vec::new();
+    for adapter in candidates {
+        if !held.contains(&adapter) && !free.contains(&adapter) && usable(adapter) {
+            free.push(adapter);
+        }
+    }
+    free
+}
+
 /// A tuner is usable only when its demux0 character node exists.
 fn has_demux_node(adapter: u32) -> bool {
     Path::new(&format!("/dev/dvb/adapter{adapter}/demux0")).exists()
@@ -10623,7 +10645,7 @@ impl DvrEngine {
                         {
                             let _ = self
                                 .store
-                                .dvr_set_status(&rec.id, "scheduled", Some(&reason));
+                                .dvr_transition(&rec.id, "scheduled", "scheduled", Some(&reason));
                         }
                     }
                     for rec in plan.startable {
@@ -10672,8 +10694,8 @@ impl DvrEngine {
     fn start_due(&self, rec: &crate::store::DvrSchedule) -> bool {
         let now = now_ms();
         if rec.end_time_ms - now < 5_000 {
-            let _ = self.store.dvr_set_status(
-                &rec.id,
+            let _ = self.store.dvr_transition(
+                &rec.id, "scheduled",
                 "missed",
                 Some("wake arrived too late in the recording window"),
             );
@@ -10696,13 +10718,17 @@ impl DvrEngine {
                     needed as f64 / 1e9,
                 );
                 eprintln!("[dvr] “{}” waits for disk space: {msg}", rec.show_title);
-                let _ = self.store.dvr_set_status(&rec.id, "scheduled", Some(&msg));
+                let _ = self.store.dvr_transition(&rec.id, "scheduled", "scheduled", Some(&msg));
                 return false;
             }
         }
-        if let Err(e) = self.store.dvr_set_status(&rec.id, "recording", None) {
-            eprintln!("[dvr] cannot mark {} recording: {e}", rec.id);
-            return false;
+        match self.store.dvr_transition(&rec.id, "scheduled", "recording", None) {
+            Ok(true) => {}
+            Ok(false) => return false, // changed since the planner read it
+            Err(e) => {
+                eprintln!("[dvr] cannot claim {}: {e}", rec.id);
+                return false;
+            }
         }
         let app = match APP_HANDLE.get() {
             Some(a) => a.clone(),
@@ -10710,7 +10736,7 @@ impl DvrEngine {
                 eprintln!("[dvr] no app handle — cannot record {}", rec.show_title);
                 let _ =
                     self.store
-                        .dvr_set_status(&rec.id, "failed", Some("engine has no app handle"));
+                        .dvr_transition(&rec.id, "recording", "failed", Some("engine has no app handle"));
                 return false;
             }
         };
@@ -10746,6 +10772,22 @@ impl DvrEngine {
         // failed in the UI.
         let mut attempts = 0u32;
         loop {
+            if attempts > 0 {
+                // Stop or cancellation during backoff wins over the stale snapshot.
+                match self.store.dvr_get(&rec.id) {
+                    Ok(Some(row)) if row.status == "recording" => {}
+                    Ok(_) => return false,
+                    Err(e) => {
+                        eprintln!("[dvr] cannot verify retry for {}: {e}", rec.id);
+                        let _ = self.store.dvr_transition(&rec.id, "recording", "scheduled", Some("Retry verification failed"));
+                        return false;
+                    }
+                }
+                if rec.end_time_ms - now_ms() < DVR_RETRY_MIN_WINDOW_MS {
+                    let _ = self.store.dvr_transition(&rec.id, "recording", "missed", Some("Too little time left to retry"));
+                    return false;
+                }
+            }
             attempts += 1;
             match sessions().start_timeshift(
                 &self.store,
@@ -10776,7 +10818,7 @@ impl DvrEngine {
                     eprintln!("[dvr] “{}” waits for a free slot: {e}", rec.show_title);
                     let _ = self
                         .store
-                        .dvr_set_status(&rec.id, "scheduled", Some(&e));
+                        .dvr_transition(&rec.id, "recording", "scheduled", Some(&e));
                     return false;
                 }
                 Err(e) => {
@@ -10796,7 +10838,7 @@ impl DvrEngine {
                             "[dvr] start failed for “{}” after {attempts} attempt(s): {e}",
                             rec.show_title
                         );
-                        let _ = self.store.dvr_set_status(&rec.id, status, Some(&note));
+                        let _ = self.store.dvr_transition(&rec.id, "recording", status, Some(&note));
                         return false;
                     };
                     eprintln!(

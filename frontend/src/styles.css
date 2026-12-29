@@ -4,6 +4,7 @@
    attribution and canvas rules. Bundled here so the page needs no
    component-scoped copy of a third-party stylesheet. */
 @import 'maplibre-gl/dist/maplibre-gl.css';
+:root { --media-highlight: #ffce8c; --media-radius: 14px; }
 /* ====== THEME VARIABLES ====== */
 :root[data-theme="light"] {
 	--bg-primary: #ffffff;
@@ -22,8 +23,8 @@
 }
 
 :root[data-theme="dark"] {
-	--bg-primary: #1a1a1a;
-	--bg-secondary: #2d2d2d;
+	--bg-primary: #0d1627;
+	--bg-secondary: #182438;
 	--text-primary: #e0e0e0;
 	--text-secondary: #b0b0b0;
 	--border-color: #404040;
@@ -31,7 +32,7 @@
 	--navbar-border: #404040;
 	--link-color: #66b3ff;
 	--link-hover: #99ccff;
-	--card-bg: #252525;
+	--card-bg: #172237;
 	--card-border: #404040;
 	--shadow: rgba(0, 0, 0, 0.3);
 	--epg-bg-channel: #181a1b;

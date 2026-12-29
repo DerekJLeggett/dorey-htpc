@@ -89,6 +89,38 @@ describe('IptvRecordingSchedulerService store-backed mode', () => {
     useShell(false);
   });
 
+  it('retains the host queue and rejects changes during an outage', async () => {
+    const svc = TestBed.inject(IptvRecordingSchedulerService);
+    await vi.waitFor(() => expect(svc.schedules()).toHaveLength(1));
+    invoke.mockRejectedValue(new Error('offline'));
+    await svc.refreshQueue();
+    expect(svc.queueUnavailable()).toBe(true);
+    await expect(svc.cancel(row().id)).rejects.toThrow();
+    expect(svc.schedules()[0].status).toBe('scheduled');
+  });
+
+  it('accepts slow polls but never rolls back to an older response', async () => {
+    const svc = TestBed.inject(IptvRecordingSchedulerService);
+    await vi.waitFor(() => expect(svc.schedules()).toHaveLength(1));
+    const release: Array<(rows: DvrScheduleRow[]) => void> = [];
+    invoke.mockImplementation((cmd: string) => cmd === 'dvr_schedules_list'
+      ? new Promise<DvrScheduleRow[]>(resolve => release.push(resolve))
+      : Promise.resolve(cmd === 'dvr_series_list' ? [] : null));
+    const first = svc.refreshQueue();
+    const second = svc.refreshQueue();
+    await vi.waitFor(() => expect(release).toHaveLength(2));
+    release[0]([row({ status: 'recording' })]);
+    await first;
+    expect(svc.schedules()[0].status).toBe('recording');
+    const third = svc.refreshQueue();
+    await vi.waitFor(() => expect(release).toHaveLength(3));
+    release[2]([row({ status: 'completed' })]);
+    await third;
+    release[1]([row({ status: 'recording' })]);
+    await second;
+    expect(svc.schedules()[0].status).toBe('completed');
+  });
+
   it('loads schedules from the Tauri store on initialize', async () => {
     const svc = TestBed.inject(IptvRecordingSchedulerService);
     // The constructor's initialize() is async — wait for its reload to land.

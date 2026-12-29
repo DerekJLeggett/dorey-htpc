@@ -208,6 +208,18 @@ export class IptvRecordingSchedulerService {
   readonly schedules = signal<IptvScheduledRecording[]>([]);
   readonly seriesRules = signal<IptvSeriesRule[]>([]);
   readonly loaded = signal(false);
+  readonly queueUnavailable = signal(false);
+  private reloadSequence = 0;
+  private appliedReload = 0;
+
+  async refreshQueue(): Promise<void> {
+    await Promise.all([this.reload(), this.refreshTunerCount(true)]);
+  }
+
+  async moveAiring(id: string, next: IptvScheduledRecording): Promise<void> {
+    await this.nativeMedia.dvrMoveAiring(id, toStoreSchedule(next));
+    await this.reload();
+  }
   /** Recent lifecycle events — in-app feed even when OS notifications are denied. */
   readonly notifications = signal<IptvRecordingNotification[]>([]);
   /** Events not yet seen in the bell dropdown (reset by markNotificationsRead). */
@@ -457,13 +469,13 @@ export class IptvRecordingSchedulerService {
         for (const s of this.schedules()) {
           if (tracked.has(s.id)) { continue; }
           const was = prev.get(s.id);
-          if (was && was !== s.status) {
+          if (was && was !== s.status && s.status !== 'cancelled') {
             this.pushNotification(
               s.status === 'recording' ? 'started'
                 : s.status === 'completed' ? 'completed'
                 : s.status === 'failed' ? 'failed'
                 : s.status === 'missed' ? 'missed'
-                : 'started',
+                : 'deferred',
               s,
               s.error ?? undefined,
               s.status === 'completed' ? (s.fileName ?? undefined) : undefined,
@@ -504,7 +516,6 @@ export class IptvRecordingSchedulerService {
   }): Promise<IptvScheduledRecording> {
     const existing = this.schedules().find(
       (s) => s.stationId === input.stationId
-        && s.programId === input.programId
         && s.startTimeMs === input.startTimeMs
         && s.status !== 'cancelled'
     );
@@ -619,8 +630,9 @@ export class IptvRecordingSchedulerService {
    * and its partial output is kept.
    */
   async cancel(id: string): Promise<void> {
-    const rec = this.schedules().find((s) => s.id === id);
-    if (!rec) { return; }
+    const current = this.schedules().find((s) => s.id === id);
+    if (!current) { return; }
+    const rec = { ...current };
     // Mutate the row FIRST and persist the mutated object — patching the
     // signal while `put(rec)` writes the stale original lets reload()
     // restore the old status (the row would flip back to 'recording').
@@ -1440,21 +1452,28 @@ export class IptvRecordingSchedulerService {
   }
 
   private async reload(): Promise<void> {
+    const sequence = ++this.reloadSequence;
     if (this.storeBacked) {
       const [scheduleRows, ruleRows] = await Promise.all([
         this.nativeMedia.dvrSchedulesList(),
         this.nativeMedia.dvrSeriesList(),
       ]);
-      if (scheduleRows !== null && ruleRows !== null) {
+      // A slow poll can finish after the next one starts. Only discard it
+      // if a newer response has already arrived, or a slow host never updates.
+      if (sequence <= this.appliedReload) return;
+      this.appliedReload = sequence;
+      this.queueUnavailable.set(scheduleRows === null);
+      if (scheduleRows !== null) {
         this.schedules.set(
           scheduleRows.map(fromStoreSchedule).sort((a, b) => b.startTimeMs - a.startTimeMs),
         );
-        this.seriesRules.set(ruleRows.map(fromStoreRule).sort((a, b) => a.createdAtMs - b.createdAtMs));
+        if (ruleRows !== null) this.seriesRules.set(ruleRows.map(fromStoreRule).sort((a, b) => a.createdAtMs - b.createdAtMs));
         this.loaded.set(true);
         await this.importIndexedDbOnce();
         return;
       }
-      // Store unreachable despite the shell (null) — fall back to IndexedDB.
+      // A temporary outage must not replace the host queue with stale browser rows.
+      return;
     }
     const [schedules, rules] = await Promise.all([
       this.getAll<IptvScheduledRecording>(SCHEDULE_STORE),
@@ -1536,10 +1555,9 @@ export class IptvRecordingSchedulerService {
     }
     if (this.storeBacked) {
       const ok = await this.nativeMedia.dvrScheduleCreate(toStoreSchedule(value));
-      if (ok !== false) { return; } // created, or an identical row already exists
-      // false = the store rejected the write (e.g. a cancelled row was
-      // re-scheduled): fall through and update the local fallback so the
-      // UI still reflects the intended state.
+      if (ok) return;
+      await this.reload();
+      throw new Error('The recording server did not confirm the change. Check the queue before retrying.');
     }
     await this.putInto(SCHEDULE_STORE, value);
   }

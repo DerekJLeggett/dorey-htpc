@@ -10,11 +10,6 @@
   width: 100%;
 }
 
-.yt__head h2 {
-  margin: 0 0 0.25rem;
-}
-
-.yt__sub,
 .yt__hint {
   margin: 0 0 0.75rem;
   opacity: 0.75;
@@ -801,3 +796,11 @@
     max-width: none;
   }
 }
+
+
+app-section-hero { margin-bottom:1rem }
+.yt-tabs { background:#15233b; padding:5px; border-radius:14px; max-width:100% }
+.yt-tab { color:#e5efff; border-radius:10px }
+.yt-tab--on,.yt-tab:hover { background:#ffd08b; color:#081326; border-color:transparent; box-shadow:none }
+.yt__video,.yt__follow,.yt-ep__row { border-radius:16px; box-shadow:0 6px 18px #07132822; overflow:hidden }
+.yt__video:focus-within,.yt__follow:focus-within,.yt-ep__row:focus-within { outline:3px solid #ffcb80; outline-offset:2px }

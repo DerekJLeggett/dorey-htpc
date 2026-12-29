@@ -6,7 +6,7 @@
 <!-- Slide-in filter panel -->
 @if (uiState.showFiltersPanel()) {
 <div class="podcast-filters-backdrop" (click)="uiState.closeFiltersPanel()"></div>
-<div class="podcast-filters-panel" role="dialog" aria-label="Podcast filters">
+<div class="podcast-filters-panel" appRemoteDialog role="dialog" aria-label="Podcast filters">
   <div class="filters-panel-header">
     <h2>Filters</h2>
     <button type="button" class="filters-close" (click)="uiState.closeFiltersPanel()" aria-label="Close filters">✕</button>
@@ -42,7 +42,9 @@
 }
 
 @if (pageView() === 'browse') {
-<!-- Hero: search + mode pills -->
+<app-section-hero title="Podcasts" label="Discover" [art]="filteredPodcasts()[0]?.imageUrl">
+  Explore shows by topic and language
+</app-section-hero>
 <div class="pb-hero">
   <div class="pb-search-wrap">
     <span class="pb-search-icon">🔍</span>
@@ -141,11 +143,10 @@
     <div class="pb-card__art">
       @if (podcast.imageUrl) {
       <img [proxiedArtwork]="podcast.imageUrl" [alt]="getPodcastTitle(podcast)" loading="lazy" (error)="onImgError($event, podcast)" />
-      } @else {
+      }
       <div class="pb-card__art-fallback" aria-hidden="true" [style.background]="podcastGradient(podcast.id)">
         <span>{{ getPodcastInitial(podcast) }}</span>
       </div>
-      }
       @if (isSubscribed(podcast.id)) {
       <span class="pb-card__check" aria-hidden="true">✓</span>
       }
@@ -217,7 +218,7 @@
 <!-- In-app episodes + player (OPFS offline cache, platform capability) -->
 @if (podcastCache.enabled() && selectedPodcast(); as sp) {
 <div class="pb-episodes-backdrop" (click)="closeEpisodes()"></div>
-<div class="pb-episodes-panel" role="dialog" aria-label="Podcast episodes">
+<div class="pb-episodes-panel" appRemoteDialog role="dialog" aria-label="Podcast episodes">
   <div class="filters-panel-header">
     <h2>{{ getPodcastTitle(sp) }}</h2>
     <button type="button" class="filters-close" (click)="closeEpisodes()" aria-label="Close episodes">✕</button>

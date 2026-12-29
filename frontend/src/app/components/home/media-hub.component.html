@@ -1,0 +1,191 @@
+@if (!term() && shown('feature')) {
+  @let feature = featured();
+  <section class="cinema" aria-label="Featured recordings">
+    @if (feature) {
+      <img class="feature-art" [proxiedArtwork]="artwork().get(feature.id)" alt="" fetchpriority="high"/>
+    }
+    <div class="feature-copy">
+      <small>{{ feature ? 'FROM YOUR DVR' : 'THE DOREY  /  TELEVISION' }}</small>
+      <h2 aria-live="polite">{{ feature?.title || 'Watch tonight' }}</h2>
+      @if (feature) {
+        <div class="feature-meta">
+          @if (feature.genre) { <span>{{ feature.genre }}</span> }
+          @if (feature.duration) { <span>{{ feature.duration }}</span> }
+          <span>{{ feature.subtitle }}</span>
+        </div>
+        @if (feature.summary) { <p>{{ feature.summary }}</p> }
+      }
+      <div class="feature-links">
+        @if (feature) {
+          <a [routerLink]="feature.route" [queryParams]="feature.params">
+            <span aria-hidden="true">▶</span> {{ feature.resume ? 'Resume' : 'Play' }}
+          </a>
+        }
+        @if (feature) { <button class="feature-info" (click)="selection.set(feature); details.showModal()">Details</button> }
+        <a routerLink="/library">My Library</a>
+        <a routerLink="/iptv">Live TV</a>
+        <a routerLink="/iptv/recordings">Recordings</a>
+        <a routerLink="/upcoming">Coming up</a>
+      </div>
+    </div>
+    @if (features().length > 1) {
+      <div class="switcher">
+        <button type="button" aria-label="Previous feature" (click)="stepFeature(-1)">‹</button>
+        <button type="button" aria-label="Next feature" (click)="stepFeature(1)">›</button>
+      </div>
+    }
+  </section>
+}
+<div class="finder" role="search">
+  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+  </svg>
+  <input id="media-search" #box type="search" aria-label="Search all media" placeholder="Search all media"
+    [value]="query()" maxlength="120" autocomplete="off" (focus)="hintsOpen.set(true)" (input)="changeQuery(box.value)"
+    (keydown.enter)="remember()" (keydown.escape)="changeQuery('')" />
+  @if (query()) { <button type="button" (click)="changeQuery(''); box.focus()">Clear</button> }
+  <button type="button" class="customize" aria-haspopup="dialog" aria-label="Customize home" (click)="editLayout(editor)">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
+    </svg><span>Customize</span>
+  </button>
+</div>
+@if (hintsOpen() && hints().length) {
+  <div class="discover" [attr.aria-label]="term() ? 'Suggestions' : 'Recent searches'" role="group">
+    <strong>{{ term() ? 'Suggestions' : 'Recent searches' }}</strong>
+    @for (hint of hints(); track hint) {
+      <button (click)="box.focus(); changeQuery(hint); remember(hint)">{{ hint }}</button>
+    }
+    @if (!term()) { <button (click)="saveQueries([])">Clear history</button> }
+  </div>
+}
+@if (term() && results().length) {
+  <div class="discover" role="group" aria-label="Search sources">
+    <button [attr.aria-pressed]="activeScope()==='All'" (click)="scope.set('All')">All</button>
+    @for (result of results(); track result.label) {
+      <button [attr.aria-pressed]="scope()===result.label" (click)="scope.set(result.label)">{{ result.label }}</button>
+    }
+  </div>
+}
+<dialog #editor class="home-editor" aria-labelledby="layout-title">
+  <header>
+    <div><small>{{ preferences.connected ? 'THIS PROFILE · ALL DEVICES' : 'THIS PROFILE · THIS DEVICE' }}</small><h2 id="layout-title">Customize home</h2></div>
+    <button type="button" aria-label="Close" (click)="editor.close()">×</button>
+  </header>
+  <p>Choose what appears and move rows up or down. Empty rows appear when they have content.</p>
+  @if (profileChanged()) {
+    <p role="alert">Profile changed. Close and reopen Customize to edit the current profile.</p>
+  } @else if (changedElsewhere()) {
+    <p role="status">The layout changed on another device. Cancel to use that layout or save to replace it.</p>
+  }
+  <div class="layout-rows">
+    @for (id of sections(); track id; let i = $index) {
+      <div class="layout-row">
+        <button type="button" class="visibility" [attr.aria-pressed]="!draft().hidden.includes(id)" (click)="toggleSection(id)">
+          <span aria-hidden="true">{{ draft().hidden.includes(id) ? '' : '✓' }}</span>{{ labels[id] }}
+        </button>
+        @if (i > 0 && i <= draft().order.length) {
+          <button type="button" [attr.aria-disabled]="i === 1" [attr.aria-label]="'Move ' + labels[id] + ' up'" #up (click)="moveRow(i - 1, -1, up)">↑</button>
+          <button type="button" [attr.aria-disabled]="i === draft().order.length" [attr.aria-label]="'Move ' + labels[id] + ' down'" #down (click)="moveRow(i - 1, 1, down)">↓</button>
+        }
+      </div>
+    }
+  </div>
+  <footer>
+    <button type="button" (click)="resetLayout()">Reset</button>
+    <button type="button" (click)="editor.close()">Cancel</button>
+    <button type="button" class="apply" [disabled]="profileChanged()" (click)="saveLayout(editor)">Save</button>
+  </footer>
+</dialog>
+@if (preferences.message(); as message) {
+  <p role="status">{{ message }}
+    @if (preferences.canRetry()) { <button type="button" (click)="preferences.save(preferences.layout())">Retry sync</button> }
+  </p>
+}
+@if (!term() && !shown('feature') && !shown('streaming') && !shown('overview') && !visible().length) {
+  <p>Search your library or use Customize to show more sections.</p>
+}
+@if (viewing.warning()) { <p role="status">{{ viewing.warning() }}</p> }
+@if (term()) {
+  <p role="status">{{ searching() ? 'Searching the guide…' : searchFailed() ? 'Guide unavailable. Showing library matches.' :
+    results().length ? 'Results for “' + query() + '”' : 'No matches. Try a title, artist or channel.' }}</p>
+}
+@for (shelf of visible(); track shelf.label) {
+  <section [attr.aria-label]="shelf.label">
+    <h2>{{ shelf.label }}</h2>
+    <div class="tiles" [class.recent-shows]="shelf.recent">
+      @for (tile of shelf.items; track tile.id) {
+        <article>
+          <a (click)="remember()" [routerLink]="tile.route" [queryParams]="tile.params">
+            @if (tile.row || tile.art || artwork().has(tile.id)) {
+              <div class="frame">
+                @if (tile.art || artwork().get(tile.id); as src) {
+                  <img [proxiedArtwork]="src" alt="" loading="lazy" (load)="$any($event.target).hidden = false" (error)="$any($event.target).hidden = true"/>
+                }
+                @if (tile.row?.duration_seconds && tile.progress == null) {
+                  <span class="runtime">{{ runtime(tile.row!.duration_seconds) }}</span>
+                }
+                @if (tile.progress != null) {
+                  <progress max="100" [value]="tile.progress" [attr.aria-label]="tile.title + ' progress'"></progress>
+                }
+              </div>
+            }
+            <div class="caption">
+              <small>{{ tile.subtitle }}</small>
+              <b>{{ tile.title }}</b>
+              @if (tile.reason) { <span class="reason">{{ tile.reason }}</span> }
+              @if (tile.row && tile.progress == null) {
+                <time>{{ tile.row.started_at | date:'mediumDate' }}</time>
+              }
+            </div>
+          </a>
+          <button class="info" aria-haspopup="dialog" [attr.aria-label]="'Details for ' + tile.title"
+            (click)="selection.set(tile); details.showModal()">ⓘ</button>
+          @if (tile.save) {
+            @let saved = viewing.saved().has(key(tile.title));
+            <button type="button" class="save" [disabled]="viewing.changing()"
+              [attr.aria-label]="(saved ? 'Remove from watchlist: ' : 'Add to watchlist: ') + tile.title"
+              [attr.aria-pressed]="saved" [title]="saved ? 'Remove from watchlist' : 'Add to watchlist'"
+              (click)="viewing.toggle(tile.title)">{{ saved ? '✓' : '+' }}</button>
+          }
+        </article>
+      }
+    </div>
+  </section>
+}
+
+<dialog #details class="detail" aria-labelledby="detail-title" (close)="selection.set(null)">
+  <button class="dismiss" aria-label="Close details" (click)="details.close()">×</button>
+  @if (detail(); as item) {
+    @if (item.art || artwork().get(item.id); as src) {
+      <img class="backdrop" [proxiedArtwork]="src" alt="" (error)="$any($event.target).hidden=true"/>
+    }
+    <div class="story">
+      <small>{{ item.subtitle }}</small>
+      <h2 id="detail-title">{{ item.title }}</h2>
+      @if (metadata().get(item.id); as entry) {
+        @if (entry.episode && entry.episode !== item.subtitle) { <p>{{ entry.episode }}</p> }
+        @if (entry.cast?.length) { <p>With {{ entry.cast?.slice(0,5)?.join(', ') }}</p> }
+      }
+      @if (item.row; as row) {
+        <div>{{ row.started_at | date:'medium' }} · {{ runtime(row.duration_seconds) }} {{ item.genres }}</div>
+      }
+      @if (metadata().get(item.id)?.description || synopsis().get(item.id); as summary) { <p>{{ summary }}</p> }
+      @if (item.progress) { <progress max="100" [value]="item.progress" aria-label="Watched"></progress> }
+      <div class="actions">
+        <a [routerLink]="item.route" [queryParams]="item.params" (click)="remember(); details.close()">{{ item.action }}</a>
+        @if (item.save) {
+          <button [disabled]="viewing.changing()" (click)="viewing.toggle(item.title)">
+            {{ viewing.saved().has(key(item.title)) ? '✓ On watchlist' : '+ Watchlist' }}
+          </button>
+        }
+      </div>
+      @if (item.episodes.length) {
+        <h3>More recordings</h3>
+        @for (other of item.episodes; track other.id) {
+          <button class="episode" (click)="selection.set(other); details.scrollTop=0">{{ metadata().get(other.id)?.episode || '' }} {{ other.row?.started_at | date:'medium' }} · {{ other.subtitle }}</button>
+        }
+      }
+    </div>
+  }
+</dialog>

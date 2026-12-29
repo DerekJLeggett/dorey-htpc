@@ -560,6 +560,14 @@ export function propSpriteImage(kind: StreetFurnitureKind, night = false): RgbaI
     box(12, 28, 32, 52, night ? [34, 48, 36, 255] : [56, 74, 58, 255]);
     box(10, 24, 34, 29, [40, 56, 44, 255]);
     box(16, 33, 19, 50, [88, 108, 90, 255]);
+  } else if (kind === 'planter') {
+    // A low stone box with clipped greenery standing out of the top.
+    circle(16, 30, 8, night ? [28, 62, 40, 255] : [54, 106, 62, 255]);
+    circle(28, 31, 7, night ? [26, 56, 38, 255] : [62, 116, 68, 255]);
+    circle(22, 23, 7, night ? [34, 68, 44, 255] : [74, 128, 74, 255]);
+    box(8, 34, 36, 38, [122, 118, 110, 255]);
+    box(9, 38, 35, 55, night ? [66, 64, 60, 255] : [144, 140, 132, 255]);
+    box(12, 42, 32, 45, night ? [54, 52, 48, 255] : [122, 118, 110, 255]);
   } else {
     // A post box: a pillar of red with the collection slot under its cap.
     box(13, 24, 31, 52, night ? [128, 26, 26, 255] : [176, 34, 34, 255]);
@@ -567,5 +575,51 @@ export function propSpriteImage(kind: StreetFurnitureKind, night = false): RgbaI
     box(16, 30, 28, 34, [40, 30, 30, 255]);
   }
   return { width, height, data };
+}
+
+// ---------------------------------------------------------------------------
+// Working traffic signals: one cycle, shared by every head on the street
+// ---------------------------------------------------------------------------
+
+/** One full red-amber-green cycle, in milliseconds. */
+export const SIGNAL_CYCLE_MS = 16_000;
+/** Green runs longest; amber is the short warning between the two. */
+export const SIGNAL_GREEN_MS = 7_000;
+export const SIGNAL_AMBER_MS = 2_000;
+
+export type SignalLamp = 'red' | 'amber' | 'green';
+
+/**
+ * The lamp a signal head shows `offsetMs` into its cycle at `nowMs`.
+ *
+ * Pure and shared, so a DOM head and a test read the same clock: green for the
+ * first seven seconds, amber for two, red for the rest of the sixteen. A clock
+ * that moves backwards wraps rather than going negative.
+ */
+export function signalLamp(nowMs: number, offsetMs = 0): SignalLamp {
+  const cycle = SIGNAL_CYCLE_MS;
+  const phase = ((nowMs + offsetMs) % cycle + cycle) % cycle;
+  if (phase < SIGNAL_GREEN_MS) {
+    return 'green';
+  }
+  if (phase < SIGNAL_GREEN_MS + SIGNAL_AMBER_MS) {
+    return 'amber';
+  }
+  return 'red';
+}
+
+/**
+ * Where in its cycle one head starts, from its own junction id.
+ *
+ * Staggered so a street of signals does not blink in unison like a clock; the
+ * id is the OSM crossing's, so a junction keeps its phase across reloads.
+ */
+export function signalOffsetMs(id: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < id.length; index += 1) {
+    hash ^= id.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash) % SIGNAL_CYCLE_MS;
 }
 

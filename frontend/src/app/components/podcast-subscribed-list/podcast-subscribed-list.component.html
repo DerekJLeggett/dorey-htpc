@@ -1,10 +1,8 @@
 <section class="podcast-manager">
+  <app-section-hero title="Podcasts" label="Subscriptions" [art]="podcasts()[0]?.logoUrl || podcasts()[0]?.imageUrl">
+    {{ podcasts().length ? 'Your subscribed shows and episodes' : 'Browse shows to start your collection' }}
+  </app-section-hero>
   <header class="manager-header">
-    <div>
-      <p class="eyebrow">Podcast Hub</p>
-      <h2>Your Subscribed Shows</h2>
-      <p class="subtitle">Browse, play, and download episodes from one focused dashboard.</p>
-    </div>
     <div class="stats" aria-label="Subscription statistics">
       <div class="stat-card">
         <span class="stat-label">On disk</span>

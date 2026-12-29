@@ -61,6 +61,10 @@ import {
   carriagewayCollection,
   laneMarkingCollection,
   treeCanopyCollection,
+  streetGreenCollection,
+  SIGNAL_CYCLE_MS,
+  signalLamp,
+  signalOffsetMs,
   treeCanopyHeight,
   TIME_OF_DAY,
   bearingBetween,
@@ -3042,6 +3046,41 @@ describe('a street tree stands up, and a shopfront says its name', () => {
     // the latitude span by about 1/cos(lat) — and in METRES they are equal.
     expect(spanLat * 111_320).toBeCloseTo(spanLon * 111_320 * Math.cos((tree.lat * Math.PI) / 180), 3);
     expect(ring.reduce((sum, [, lat]) => sum + lat, 0) / ring.length).toBeCloseTo(tree.lat, 6);
+  });
+
+  it('cycles a signal head green, amber then red, and staggers it by junction', () => {
+    expect(SIGNAL_CYCLE_MS).toBe(16000);
+    expect(signalLamp(0)).toBe('green');
+    expect(signalLamp(6999)).toBe('green');
+    expect(signalLamp(7000)).toBe('amber');
+    expect(signalLamp(8999)).toBe('amber');
+    expect(signalLamp(9000)).toBe('red');
+    expect(signalLamp(15999)).toBe('red');
+    expect(signalLamp(16000)).toBe('green');
+    expect(signalLamp(-1000)).toBe('red');
+    const offset = signalOffsetMs('junction-1');
+    expect(offset).toBeGreaterThanOrEqual(0);
+    expect(offset).toBeLessThan(SIGNAL_CYCLE_MS);
+    expect(signalOffsetMs('junction-1')).toBe(offset);
+  });
+
+  it('stands up a trunk under each tree and a box and shrubs for each planter', () => {
+    const planter: StreetFurniture = { id: 'planter-7', lat: 33.4486, lon: -112.0742, kind: 'planter' };
+    const collection = streetGreenCollection([tree, lamp, planter]);
+    expect(collection.features).toHaveLength(4);
+    expect(collection.features.map((feature) => feature.properties?.['kind'])).toEqual([
+      'tree',
+      'trunk',
+      'planter',
+      'planter',
+    ]);
+    const trunk = collection.features[1];
+    expect(Number(trunk.properties?.['base'])).toBe(0);
+    expect(Number(trunk.properties?.['height'])).toBeCloseTo(2.2, 6);
+    const shrub = collection.features[3];
+    expect(Number(shrub.properties?.['height'])).toBeGreaterThan(
+      Number(collection.features[2].properties?.['height']),
+    );
   });
 
   it('draws a sign plate with a body, an edge and transparent corners', () => {

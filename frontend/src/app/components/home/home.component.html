@@ -1,12 +1,37 @@
 <div class="home-container">
+  <app-media-hub #hub [videos]="youtubeMemory()" [follows]="follows()" [captures]="captures()" [tracks]="tracks()" [episodes]="episodes()" />
+  <!-- The services a person already pays for, one press from the sofa. The
+       browser kiosk opens them in their own window on the TV (the app page,
+       and with it voice and the phone remote, stays loaded behind it); the
+       desktop shell opens its in-app browser, and a LAN tab a tab of its own. -->
+  @if (!hub.term() && hub.shown('streaming')) {
+  <section class="stream-grid" aria-labelledby="streaming-heading">
+    <header class="stream-head">
+      <h2 id="streaming-heading">Streaming services</h2>
+      <span>opens in its own window</span>
+    </header>
+    <ul class="stream-list">
+      @for (service of streamingServices; track service.name) {
+        <li>
+          <a class="stream-tile" [href]="service.url" target="_self"
+             (click)="openStreaming($event, service)"
+             [style.background]="service.colour" [style.color]="service.ink"
+             [attr.aria-label]="'Open ' + service.name"
+             [title]="'Open ' + service.name">
+            <span class="stream-tile__mark" aria-hidden="true">{{ service.mark }}</span>
+            <span class="stream-tile__name">{{ service.name }}</span>
+          </a>
+        </li>
+      }
+    </ul>
+  </section>
+
+  }
+  @if (!hub.term() && hub.shown('overview')) {
   <header class="dash-head">
     <div class="dash-title">
       <h1>Overview</h1>
-      <p class="dash-lede">
-        Charts over what this library actually holds — captures, songs, subscribed episodes and the
-        sources the local AI has read. Every number comes from the app's own index; none of it calls a
-        model.
-      </p>
+      <p class="dash-lede">Library activity and system health</p>
     </div>
     <div class="dash-actions">
       <!-- Which profile's podcasts and knowledge index these numbers are: the
@@ -154,31 +179,6 @@
       </button>
     </div>
   </header>
-
-  <!-- The services a person already pays for, one press from the sofa. The
-       browser kiosk opens them in their own window on the TV (the app page,
-       and with it voice and the phone remote, stays loaded behind it); the
-       desktop shell opens its in-app browser, and a LAN tab a tab of its own. -->
-  <section class="stream-grid" aria-labelledby="streaming-heading">
-    <header class="stream-head">
-      <h2 id="streaming-heading">Streaming services</h2>
-      <span>opens in its own window</span>
-    </header>
-    <ul class="stream-list">
-      @for (service of streamingServices; track service.name) {
-        <li>
-          <a class="stream-tile" [href]="service.url" target="_self"
-             (click)="openStreaming($event, service)"
-             [style.background]="service.colour" [style.color]="service.ink"
-             [attr.aria-label]="'Open ' + service.name"
-             [title]="'Open ' + service.name">
-            <span class="stream-tile__mark" aria-hidden="true">{{ service.mark }}</span>
-            <span class="stream-tile__name">{{ service.name }}</span>
-          </a>
-        </li>
-      }
-    </ul>
-  </section>
 
   @if (!nativeMedia.available) {
     <p class="dash-note">
@@ -743,5 +743,6 @@
       and follow it, re-read when it changes. Refreshed on open, on a profile change, whenever the
       analysis worker files a source and whenever the fact-check worker files a verdict.
     </p>
+  }
   }
 </div>

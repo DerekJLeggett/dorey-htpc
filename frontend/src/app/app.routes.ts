@@ -7,6 +7,14 @@ import { Routes } from '@angular/router';
 // in on first navigation, then comes from the service-worker cache.
 export const routes: Routes = [
   {
+    path: 'dvr',
+    loadComponent: () => import('./components/dvr-planner').then(m => m.DvrPlanner),
+  },
+  {
+    path: 'library',
+    loadComponent: () => import('./components/library').then(m => m.Library),
+  },
+  {
     path: 'about',
     loadComponent: () => import('./components/about/about.component').then(m => m.AboutComponent),
   },

@@ -20,6 +20,7 @@
  * no WebGL and this needs none: the bodies, the throw and the settle are data a
  * unit test can check, while the component owns the source that draws them.
  */
+import { loadRapier } from './rapier';
 import type { RigidBody, World } from '@dimforge/rapier3d-compat';
 
 import type { StreetFurniture, StreetFurnitureKind } from '../../services/city-drive.util';
@@ -52,6 +53,8 @@ const PROP_BODY: Record<
   fire_hydrant: { half: [0.16, 0.4, 0.16], mass: 24 },
   waste_basket: { half: [0.26, 0.5, 0.26], mass: 8 },
   post_box: { half: [0.28, 0.62, 0.28], mass: 46 },
+  // A planted stone box sits low and heavy: a car can shove it, not punt it.
+  planter: { half: [0.95, 0.78, 0.95], mass: 260 },
 };
 
 /** One prop in the air (or just settled), as the map draws it. */
@@ -152,8 +155,7 @@ export class PropPhysics {
   }
 
   private async createWorld(): Promise<void> {
-    const rapier = await import('@dimforge/rapier3d-compat');
-    await rapier.init();
+    const rapier = await loadRapier();
     if (this.disposed) {
       return;
     }

@@ -828,6 +828,7 @@ fn configure(builder: Builder) -> Builder {
             commands::streaming_window_close,
             commands::dvr_schedules_list,
             commands::dvr_schedule_create,
+            commands::dvr_move_airing,
             commands::dvr_schedule_set_status,
             commands::dvr_schedule_delete,
             commands::dvr_schedule_stop_capture,

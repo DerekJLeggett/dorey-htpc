@@ -1,5 +1,6 @@
 import { DRIVE, ENGINE } from './drive.util';
 import type { EngineTone } from './drive.util';
+import type { StreetFurnitureKind } from './city-drive.util';
 
 /**
  * The siren a pursuit brings with it.
@@ -94,7 +95,9 @@ function noteSound(name: string): void {
 
 export class EngineSound {
   private ctx: AudioContext | null = null;
-  /** The one node every sound reaches the destination through. */
+  /** Disconnect on mute so pending echoes cannot leak into the next drive. */
+  private effects: GainNode | null = null;
+  private shotNoise: AudioBuffer | null = null;
   private master: GainNode | null = null;
   private engineGain: GainNode | null = null;
   private brakeGain: GainNode | null = null;
@@ -413,9 +416,13 @@ export class EngineSound {
     noteSound(`splat:${kind}`);
     if (kind === 'tagged') {
       this.burst(920, 260, 0.26, 0.3);
+      this.burst(2100, 380, 0.14, 0.16, 0.012);
+      this.tone(118, 0, 0.22, 0.16, 62);
       return;
     }
     this.burst(2100, 620, 0.16, 0.24);
+    this.burst(640, 220, 0.2, 0.14, 0.018);
+    this.tone(190, 0, 0.12, 0.08, 95);
   }
 
   /**
@@ -426,10 +433,83 @@ export class EngineSound {
    * to know the shot went out. A bright pop over a low thump, both short enough
    * that a held trigger's cooldown reads as a rhythm rather than a drone.
    */
-  shot(): void {
-    noteSound('shot');
-    this.burst(2400, 900, 0.07, 0.16);
-    this.burst(520, 190, 0.09, 0.12);
+  shot(kind: 'turret' | 'gatling' | 'police' = 'turret'): void {
+    noteSound(kind === 'turret' ? 'shot' : `shot:${kind}`);
+    if (kind === 'gatling') {
+      // The nose gun's faster beat: a tighter pop with a mechanical snap.
+      this.burst(2900, 1050, 0.055, 0.19);
+      this.burst(610, 220, 0.08, 0.14);
+      this.burst(5200, 2800, 0.022, 0.08);
+      this.burst(1500, 600, 0.1, 0.07, 0.03);
+      return;
+    }
+    if (kind === 'police') {
+      // A police marker is heard from further off: deeper and with a tail.
+      this.burst(2100, 720, 0.1, 0.24);
+      this.burst(430, 140, 0.13, 0.2);
+      this.burst(3600, 1800, 0.03, 0.12);
+      this.burst(900, 280, 0.28, 0.1, 0.06);
+      return;
+    }
+    // The roof turret: compressed-air pop, brass clack, low thump and an echo.
+    this.burst(2800, 980, 0.065, 0.2);
+    this.burst(520, 180, 0.1, 0.15);
+    this.burst(4600, 2400, 0.024, 0.1);
+    this.burst(1400, 460, 0.22, 0.095, 0.05);
+    this.tone(240, 0, 0.08, 0.06, 170);
+  }
+
+  /** The kicker lifting: a cushioned thump and a short upward hiss. */
+  hop(): void {
+    noteSound('hop');
+    this.burst(190, 70, 0.2, 0.26);
+    this.tone(96, 0, 0.22, 0.18, 58);
+    this.burst(520, 1600, 0.18, 0.1, 0.02);
+  }
+
+  /**
+   * A piece of street furniture going over: hollow metal, wood, glass or water,
+   * chosen by what the car actually hit. The speed prices it the same way a
+   * crash is priced — a lamp nudged at a crawl is not a hydrant torn out at 60.
+   */
+  propHit(kind: StreetFurnitureKind, mph = 20): void {
+    const power = clampGain(0.2 + Math.abs(mph) / 80);
+    noteSound(`prop:${kind}`);
+    switch (kind) {
+      case 'fire_hydrant':
+        this.burst(2600, 900, 0.12, power * 0.4);
+        this.tone(720, 0, 0.42, power * 0.24, 430);
+        this.tone(1180, 0.04, 0.32, power * 0.14, 760);
+        this.burst(1400, 420, 0.85, power * 0.34, 0.05);
+        this.burst(3200, 1800, 0.4, power * 0.16, 0.12);
+        break;
+      case 'street_lamp':
+        this.tone(430, 0, 0.72, power * 0.24, 260);
+        this.burst(2200, 600, 0.18, power * 0.42);
+        this.burst(5600, 3400, 0.09, power * 0.2, 0.03);
+        this.burst(3800, 2200, 0.1, power * 0.14, 0.12);
+        break;
+      case 'bench':
+        this.burst(680, 190, 0.18, power * 0.42);
+        this.tone(176, 0, 0.24, power * 0.2, 96);
+        this.burst(1500, 520, 0.13, power * 0.2, 0.04);
+        break;
+      case 'tree':
+        this.burst(300, 110, 0.3, power * 0.36);
+        this.burst(2400, 900, 0.28, power * 0.24, 0.03);
+        this.tone(84, 0, 0.34, power * 0.16, 52);
+        break;
+      case 'waste_basket':
+      case 'post_box':
+        this.tone(520, 0, 0.42, power * 0.22, 310);
+        this.burst(1700, 480, 0.2, power * 0.38);
+        this.burst(900, 280, 0.24, power * 0.18, 0.05);
+        break;
+      default:
+        this.burst(1200, 320, 0.2, power * 0.34);
+        this.tone(310, 0, 0.3, power * 0.18, 170);
+        this.burst(3200, 1200, 0.16, power * 0.2, 0.045);
+    }
   }
 
   /**
@@ -455,19 +535,64 @@ export class EngineSound {
     this.tone(150, 0, 0.28, 0.16);
   }
 
-  /** A battleship's main gun: a sharp crack over a long, deep boom. */
+  /** USS Arizona. Stagger the reports within one broadside, then let
+   * the low pressure wave and progressively darker reflections decay. */
   shipShot(): void {
     noteSound('shipShot');
-    this.burst(2400, 240, 0.24, 0.3);
-    this.burst(150, 36, 1.2, 0.5);
-    this.tone(72, 0, 0.85, 0.34);
-    this.tone(52, 0.04, 1.1, 0.28);
+    for (const delay of [0, 0.086, 0.205]) {
+      this.burst(3300, 380, 0.28, 0.42, delay);
+      this.burst(480, 65, 1.15, 0.62, delay + 0.012);
+      this.tone(105, delay + 0.018, 0.85, 0.28, 48);
+    }
+    this.tone(61, 0.07, 2.4, 0.32, 40);
+    this.burst(260, 48, 2.65, 0.55, 0.16);
+    this.burst(820, 150, 1.05, 0.26, 0.46);
+    this.burst(490, 92, 1.35, 0.19, 0.81);
   }
 
-  /** A car wrecked: the thud first, then the glass over it. */
+  /** A direct shell strike, distinct from the distant muzzle report. */
+  shipImpact(): void {
+    noteSound('shipImpact');
+    this.burst(3900, 730, 0.33, 0.52);
+    this.tone(152, 0, 0.68, 0.36, 46);
+    this.burst(640, 90, 1.35, 0.53, 0.035);
+    this.tone(725, 0.08, 0.72, 0.08, 530);
+    this.burst(2900, 1100, 0.54, 0.15, 0.22);
+  }
+
+  sandboxHit(kind: 'cone' | 'crate' | 'barrel' | 'barrier', mph: number): void {
+    const power = Math.min(1, 0.2 + Math.abs(mph) / 55);
+    noteSound('sandbox-' + kind);
+    switch (kind) {
+      case 'barrel':
+        this.burst(1800, 250, 0.35, power * 0.4);
+        this.tone(193, 0, 0.72, power * 0.21);
+        this.tone(347, 0.09, 0.48, power * 0.11);
+        break;
+      case 'crate':
+        this.burst(680, 140, 0.28, power * 0.5);
+        this.burst(2400, 480, 0.21, power * 0.33, 0.052);
+        this.tone(138, 0, 0.24, power * 0.23);
+        break;
+      case 'barrier':
+        this.tone(108, 0, 0.55, power * 0.3, 52);
+        this.burst(1250, 200, 0.88, power * 0.5);
+        break;
+      case 'cone':
+        this.tone(345, 0, 0.19, power * 0.13, 142);
+        this.burst(1600, 600, 0.24, power * 0.22);
+    }
+  }
+
+  /** A car wrecked: the thud first, then the crumple, glass and settling debris. */
   wreck(): void {
+    noteSound('wreck');
     this.burst(180, 52, 0.55, 0.34);
     this.burst(2600, 900, 0.3, 0.16);
+    this.burst(900, 200, 0.7, 0.22, 0.04);
+    this.burst(5200, 3200, 0.1, 0.12, 0.09);
+    this.burst(4200, 2400, 0.12, 0.1, 0.18);
+    this.tone(128, 0, 0.62, 0.16, 54);
   }
 
   /**
@@ -481,14 +606,26 @@ export class EngineSound {
   crash(kind: 'building' | 'traffic', speedMph = 30): void {
     const speed = Number.isFinite(speedMph) ? Math.min(DRIVE.maxMph, Math.abs(speedMph)) : 0;
     const hit = clampGain(0.18 + (speed / DRIVE.maxMph) * 0.34);
+    const hard = clampGain(hit * (0.35 + speed / DRIVE.maxMph));
+    noteSound(`crash:${kind}`);
+    // Bumper crack, deep body thud, crumple, glass and a debris rattle.
+    this.burst(3600, 1100, 0.07, hit * 0.55);
     this.burst(150, 46, 0.46, hit);
     this.burst(2400, 500, 0.2, hit * 0.55);
+    this.burst(860, 190, 0.42, hit * 0.46, 0.03);
+    this.burst(5200, 3000, 0.09, hard * 0.3, 0.055);
+    this.burst(3100, 1700, 0.12, hard * 0.22, 0.16);
     if (kind === 'traffic') {
       this.burst(3600, 1400, 0.14, hit * 0.4);
+      this.tone(286, 0.01, 0.32, hit * 0.2, 150);
+      this.burst(1700, 700, 0.26, hit * 0.25, 0.11);
       return;
     }
     // Sheet metal against stone grinds a little longer than paint against paint.
     this.burst(900, 260, 0.26, hit * 0.4);
+    this.tone(122, 0, 0.5, hit * 0.26, 58);
+    this.burst(4000, 900, 0.6, hit * 0.32, 0.08);
+    this.burst(2600, 1200, 0.18, hit * 0.2, 0.24);
   }
 
   /**
@@ -500,6 +637,7 @@ export class EngineSound {
    * should reward the ear without covering the engine it was earned beside.
    */
   whoosh(): void {
+    noteSound('whoosh');
     this.burst(380, 2100, 0.3, 0.17);
     this.burst(160, 420, 0.26, 0.1);
   }
@@ -516,6 +654,7 @@ export class EngineSound {
   chain(level = 2): void {
     const step = Number.isFinite(level) ? Math.max(2, Math.min(8, Math.round(level))) : 2;
     const base = 560 * 1.09 ** (step - 2);
+    noteSound(`chain:${step}`);
     this.tone(base, 0, 0.16, 0.15);
     this.tone(base * 1.5, 0.07, 0.24, 0.11);
   }
@@ -523,6 +662,7 @@ export class EngineSound {
   /** Wheels back on the road: a thud priced by how far the car fell. */
   landing(metres = 1): void {
     const height = Number.isFinite(metres) ? Math.max(0, Math.min(6, metres)) : 0;
+    noteSound('landing');
     this.burst(130, 44, 0.3, clampGain(0.13 + height * 0.025));
   }
 
@@ -533,7 +673,15 @@ export class EngineSound {
    * milliseconds and decays exponentially; the node is stopped when its tail is
    * done rather than left running silent.
    */
-  private tone(freqHz: number, delaySec: number, seconds: number, peak: number): void {
+  private effectsBus(ctx: AudioContext): GainNode {
+    if (!this.effects) {
+      this.effects = ctx.createGain();
+      this.effects.connect(this.master ?? ctx.destination);
+    }
+    return this.effects;
+  }
+
+  private tone(freqHz: number, delaySec: number, seconds: number, peak: number, endHz?: number): void {
     const ctx = this.ctx;
     if (!ctx || this.disposed) {
       return;
@@ -543,12 +691,13 @@ export class EngineSound {
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(Math.max(40, freqHz), start);
+      if (endHz) osc.frequency.exponentialRampToValueAtTime(endHz, start + seconds * 0.32);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, start);
       gain.gain.linearRampToValueAtTime(clampGain(peak), start + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
       osc.connect(gain);
-      gain.connect(this.master ?? ctx.destination);
+      gain.connect(this.effectsBus(ctx));
       osc.start(start);
       osc.stop(start + seconds + 0.02);
     } catch {
@@ -563,15 +712,16 @@ export class EngineSound {
    * few times a second at most, and a permanent node per possible sound would
    * be a graph doing nothing for the rest of the drive.
    */
-  private burst(startHz: number, endHz: number, seconds: number, peak: number): void {
+  private burst(startHz: number, endHz: number, seconds: number, peak: number, delaySec = 0): void {
     const ctx = this.ctx;
     if (!ctx || this.disposed) {
       return;
     }
     try {
-      const at = ctx.currentTime;
+      const at = ctx.currentTime + delaySec;
       const source = ctx.createBufferSource();
-      source.buffer = noiseBuffer(ctx);
+      source.buffer = this.shotNoise ??= noiseBuffer(ctx);
+      source.loop = true;
       const band = ctx.createBiquadFilter();
       band.type = 'bandpass';
       band.Q.value = 1.3;
@@ -583,7 +733,7 @@ export class EngineSound {
       gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
       source.connect(band);
       band.connect(gain);
-      gain.connect(this.master ?? ctx.destination);
+      gain.connect(this.effectsBus(ctx));
       source.start(at);
       source.stop(at + seconds + 0.02);
     } catch {
@@ -598,6 +748,8 @@ export class EngineSound {
       return;
     }
     const at = ctx.currentTime;
+    this.effects?.disconnect();
+    this.effects = null;
     this.engineGain?.gain.setTargetAtTime(0, at, 0.04);
     this.brakeGain?.gain.setTargetAtTime(0, at, 0.04);
     this.windGain?.gain.setTargetAtTime(0, at, 0.04);
@@ -626,6 +778,8 @@ export class EngineSound {
       // Already stopped by the context closing.
     }
     const ctx = this.ctx;
+    this.shotNoise = null;
+    this.effects = null;
     this.ctx = null;
     this.master = null;
     this.engineGain = null;

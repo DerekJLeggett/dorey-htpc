@@ -54,10 +54,21 @@ export function pilot({seat,duel}) {
     const car=drive.multiplayer.self();
     if (!car) return;
     const {x,y,segment,t,progress}=project(car);
-    // Round the wider left-hand entry with a longer steering preview.
-    const preview=wide && direction<0 && segment<=turn ? 8 : 6;
+    // Start steering early enough for the wider radius on either approach.
+    const preview=wide && segment<=turn ? 9 : 6;
     let look=Math.max(preview,car.speedMph*.35);
     const opening=wide && segment < turn;
+    // Set up a close, rolling duel even when launch timing varies between
+    // windows. The outside driver eases off for a distant challenger.
+    let pursuit=Infinity;
+    if (opening) {
+      for (const opponent of drive.multiplayer.players()) {
+        if (!opponent.bot || !opponent.connected || opponent.lap!==car.lap) continue;
+        const behind=progress-project(opponent).progress;
+        if (behind>0) pursuit=Math.min(pursuit,behind);
+      }
+    }
+    const lift=Number.isFinite(pursuit) ? Math.min(1,Math.max(0,(pursuit-10)/20)) : 0;
     let target=opening ? 112 : seat ? 63 : 48;
     let [tx,ty]=points.at(-1);
     let distance=0;
@@ -73,9 +84,9 @@ export function pilot({seat,duel}) {
       const next=lines[i+1];
       if(next && u*next.u+v*next.v<.99){
         const outside=opening && i+1===turn;
-        // Use a later braking point on the opposite approach to Madison.
-        const buffer = outside ? (direction<0 ? 9 : 11) : 12;
-        target=Math.min(target,Math.sqrt((outside?10:25)+20*Math.max(0,distance-buffer))/.44704);
+        // Carry momentum on the wide line instead of stopping before turn-in.
+        const buffer = outside ? 5 + 5*lift : 12;
+        target=Math.min(target,Math.sqrt((outside?(5.5-3*lift)**2:25)+20*Math.max(0,distance-buffer))/.44704);
         // Keep looking for the steering target beyond the apex. On a
         // switchback the finish can be in the opposite direction.
         if (look <= 0) break;
@@ -93,7 +104,7 @@ export function pilot({seat,duel}) {
       const safe=Math.sqrt(pace*pace+20*Math.max(0,gap-margin));
       target=Math.min(target,Math.max(0,Math.min(safe,pace+(gap-margin)*.8))/.44704);
     }
-    if(wide && Math.hypot(x-apex[0],y-apex[1])<9) target=Math.min(target,5.5);
+    if(wide && Math.hypot(x-apex[0],y-apex[1])<9) target=Math.min(target,8);
     const off=(Math.atan2(tx-x,ty-y)*180/Math.PI-car.bearing+540)%360-180;
     if(Math.abs(off)>12) target=Math.min(target,14);
     drive.touchSteer.set(Math.max(-1,Math.min(1,off/19)));

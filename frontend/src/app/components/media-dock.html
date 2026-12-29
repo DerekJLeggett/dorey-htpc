@@ -1,0 +1,36 @@
+@let item = dock.session();
+@if (item || episode()) {
+  <section class="deck" [class.large]="large()" [attr.role]="large() ? 'dialog' : 'region'"
+    [attr.aria-modal]="large() ? 'true' : null" aria-label="Now playing">
+    <div #stage class="stage" [hidden]="!video()"></div>
+    <button class="title" (click)="large.set(!large())" [attr.aria-expanded]="large()"
+      [attr.aria-label]="large() ? 'Close expanded player' : 'Expand player'">
+      <small>{{ dock.error() || item?.kind || 'Podcast' }} {{ large() ? '↘' : '↗' }}</small>
+      <strong>{{ item?.title || episode()?.title }}</strong>
+    </button>
+    @if (duration() > 0) {
+      <label class="timeline">
+        <span>{{ stamp(position()) }}</span>
+        <input type="range" min="0" [max]="duration()" [value]="position()" aria-label="Playback position" (input)="seek(+$any($event.target).value)">
+        <span>{{ stamp(duration()) }}</span>
+      </label>
+    }
+    @if (large()) {
+      <div class="extras">
+        <label>Volume <input type="range" min="0" max="1" step=".05" [value]="media?.muted ? 0 : media?.volume" (input)="volume(+$any($event.target).value)"></label>
+        @if (duration() > 0) {
+          <select aria-label="Playback speed" [value]="media?.playbackRate" (change)="speed(+$any($event.target).value)">
+            <option value="0.75">0.75×</option><option value="1">1×</option>
+            <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+          </select>
+        }
+      </div>
+    }
+    <div class="buttons">
+      @if (duration() > 0) { <button class="skip" aria-label="Back 10 seconds" (click)="seek(position()-10)">−10</button> }
+      <button class="play" [attr.aria-label]="playing() ? 'Pause' : 'Play'" (click)="item ? dock.toggle() : podcast.toggle()">{{ playing() ? 'Ⅱ' : '▶' }}</button>
+      @if (duration() > 0) { <button class="skip" aria-label="Forward 30 seconds" (click)="seek(position()+30)">+30</button> }
+      <button aria-label="Stop playback" (click)="stop()">×</button>
+    </div>
+  </section>
+}

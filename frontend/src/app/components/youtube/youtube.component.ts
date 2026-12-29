@@ -16,6 +16,8 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { NativeBridgeService } from '../../services/native-bridge.service';
 import { NativeMediaService } from '../../services/native-media.service';
 import { ProfileService } from '../../services/profile.service';
+import { SectionHeroComponent } from '../section-hero/section-hero.component';
+import { RemoteDialogDirective } from '../../directives/remote-dialog.directive';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import {
   PLAYLIST_PRIVACIES,
@@ -62,7 +64,7 @@ import { categoryTone } from '../../models/youtube.model';
 @Component({
   selector: 'app-youtube',
   standalone: true,
-  imports: [CommonModule, FormsModule, ProxiedArtworkDirective],
+  imports: [CommonModule, RemoteDialogDirective, SectionHeroComponent, FormsModule, ProxiedArtworkDirective],
   templateUrl: './youtube.component.html',
   styleUrls: ['./youtube.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -259,6 +261,13 @@ export class YoutubeComponent implements OnInit, OnDestroy {
    */
   private async start(): Promise<void> {
     await this.load();
+    const params = this.route?.snapshot.queryParamMap;
+    const saved = params?.get('saved');
+    const channel = params?.get('channel');
+    const match = saved && this.history()?.saved.find(row=>row.video.videoId === saved);
+    if (match) return this.play(match.video);
+    const sub = channel && this.subs()?.find(row=>row.channelId === channel);
+    if (sub) return this.openEpisodes(sub);
     await this.runAskedQuery();
   }
 

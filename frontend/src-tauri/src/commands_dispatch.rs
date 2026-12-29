@@ -173,6 +173,7 @@ pub const DISPATCHED: &[&str] = &[
     "station_mapping_delete",
     "dvr_schedules_list",
     "dvr_schedule_create",
+    "dvr_move_airing",
     "dvr_schedule_set_status",
     "dvr_schedule_delete",
     "dvr_schedule_stop_capture",
@@ -1858,6 +1859,15 @@ fn shard_6(app: &AppHandle, cmd: &str, body: &Value) -> Result<Value, String> {
             let state: tauri::State<'_, AppState> = app.state();
             let app: AppHandle = app.clone();
             ser(tauri::async_runtime::block_on(crate::commands::iptv_stream_codecs_probe(state, app)))
+
+        }
+        "dvr_move_airing" => {
+            let state: tauri::State<AppState> = app.state();
+            let id: String = take(body, "id", cmd)?;
+
+            let schedule: crate::store::DvrSchedule = take(body, "schedule", cmd)?;
+
+            ser(crate::commands::dvr_move_airing(state, id, schedule))
 
         }
         "music_tracks_list" => {

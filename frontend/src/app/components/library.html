@@ -1,0 +1,85 @@
+<header>
+  <div><small>YOUR COLLECTION</small><h1>My Library</h1></div>
+  <button [disabled]="!!pending()" (click)="refresh.update(increment)" aria-label="Refresh library">↻ Refresh</button>
+</header>
+<div class="tools">
+  <input type="search" aria-label="Search library" placeholder="Search titles, artists, cast and channels" [value]="query()" (input)="query.set($any($event.target).value); limit.set(24)">
+  <select aria-label="Sort library" [value]="order()" (change)="order.set($any($event.target).value)">
+    <option value="Title">Title A–Z</option><option value="Recent">Most recent</option><option value="Type">Media type</option>
+  </select>
+  <button (click)="filters.set(!filters())" [attr.aria-expanded]="filters()">Filters {{ active() || '' }}</button>
+</div>
+@if (filters()) {
+  <div class="filters">
+    @for (field of fields(); track field.name) {
+      <select [attr.aria-label]="field.name" [value]="field.value()" (change)="field.value.set($any($event.target).value); limit.set(24)">
+        <option value="">{{ field.name }}</option>
+        @for (option of field.options; track option) { <option [value]="option">{{ durations[option] || option }}</option> }
+      </select>
+    }
+    <button (click)="reset()">Clear all</button>
+  </div>
+}
+<nav aria-label="Library sections">
+  @for (tab of counts(); track tab[0]) {
+    <button [attr.aria-pressed]="shelf()===tab[0]" (click)="shelf.set(tab[0]); limit.set(24)">{{ tab[0] }} <span>{{ tab[1] }}</span></button>
+  }
+</nav>
+<div class="summary" role="status">{{ results().length }} {{ results().length === 1 ? 'title' : 'titles' }}
+  @if (pending()) { · Loading sources… }
+  @if (failed().length) { · Unavailable — {{ failed().join(', ') }} }
+  @if (active() || query()) { <button (click)="reset()">Clear search and filters</button> }
+</div>
+<section class="grid" aria-label="Library titles">
+  @for (group of visible(); track group.key) {
+    @let first = group.items[0];
+    <button class="tile" aria-haspopup="dialog" (click)="selected.set(group.key); panel.showModal()">
+      <div class="art" [attr.data-kind]="group.shelf">
+        <b aria-hidden="true">{{ initial(group.title) }}</b>
+        @if (group.art || posters().get(first.id); as url) {
+          <img [proxiedArtwork]="url" loading="lazy" alt="" (error)="$any($event.target).hidden=true" (load)="$any($event.target).hidden=false">
+        }
+        <small>{{ group.shelf }}</small>
+        @if (group.items.length > 1) { <span class="count">{{ group.items.length }} {{ first.recording ? 'recordings' : 'copies' }}</span> }
+      </div>
+      <div class="copy">
+        <strong>{{ group.title }}</strong>
+        <span>{{ first.subtitle }}</span>
+        @if (first.recording && first.date) { <span>{{ first.date | date:'mediumDate' }} {{ first.finished ? ' · Watched' : first.progress ? ' · In progress' : '' }}</span> }
+      </div>
+    </button>
+  } @empty {
+    @if (!pending()) { <p>{{ groups().length ? 'No matching titles. Try another section or clear the filters.' : 'No media found. Check your connection or add media to your library.' }}</p> }
+  }
+</section>
+@if (results().length > limit()) { <button class="more" (click)="limit.update(more)">Show more</button> }
+<dialog #panel aria-labelledby="library-title" (close)="selected.set('')">
+  <button class="dismiss" aria-label="Close library details" (click)="panel.close()">×</button>
+  @if (detail(); as group) {
+    @let first = group.items[0];
+    @if (group.art || posters().get(first.id); as url) { <img class="banner" [proxiedArtwork]="url" alt="" (error)="$any($event.target).hidden=true"> }
+    <div class="story">
+      <small>{{ group.shelf }} · {{ first.source }}</small>
+      <h2 id="library-title">{{ group.title }}</h2>
+      @if (group.genres.length) { <p>{{ group.genres.join(' · ') }}</p> }
+      @if (first.recording || first.shelf === 'Watchlist') {
+        <button [disabled]="viewing.changing()" (click)="viewing.toggle(first.title)" [attr.aria-pressed]="first.saved">
+          {{ first.saved ? '✓ On watchlist' : '+ Watchlist' }}</button>
+      }
+      @for (item of group.items; track item.id) {
+        <article>
+          <strong>{{ item.episode || item.subtitle }}</strong>
+          <p>@if (item.episode) { {{ item.subtitle }} · }
+            @if (item.recording && item.date) { {{ item.date | date:'medium' }} }
+            @if (item.seconds) { @if (item.recording) { · } {{ duration(item.seconds) }} }
+            @if (item.rating) { · Rated {{ item.rating }} }
+          </p>
+          @if (item.description) { <p>{{ item.description }}</p> }
+          @if (item.cast?.length) { <p>With {{ item.cast?.slice(0,5)?.join(', ') }}</p> }
+          @if (item.progress && item.seconds) { <progress aria-label="Playback progress" [value]="item.progress" [max]="item.seconds"></progress> }
+          <a [routerLink]="item.route" [queryParams]="item.params" (click)="panel.close()">{{ action(item) }}</a>
+        </article>
+      }
+    </div>
+  }
+</dialog>

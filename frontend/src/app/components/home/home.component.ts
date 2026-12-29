@@ -1,3 +1,4 @@
+import { MediaHubComponent } from './media-hub.component';
 import { Component, OnDestroy, OnInit, computed, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
@@ -120,7 +121,7 @@ interface StreamingService {
   styleUrls: ['./home.component.css'],
   standalone: true,
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [RouterLink, ProxiedArtworkDirective],
+  imports: [RouterLink, ProxiedArtworkDirective, MediaHubComponent],
 })
 export class HomeComponent implements OnInit, OnDestroy {
   readonly nativeMedia = inject(NativeMediaService);
@@ -159,10 +160,10 @@ export class HomeComponent implements OnInit, OnDestroy {
     { name: 'Netflix', url: 'https://www.netflix.com', mark: 'N', colour: '#e50914', ink: '#fff' },
     { name: 'Paramount+', url: 'https://www.paramountplus.com', mark: 'P+', colour: '#0064ff', ink: '#fff' },
     { name: 'Disney+', url: 'https://www.disneyplus.com', mark: 'D+', colour: '#113ccf', ink: '#fff' },
-    { name: 'Hulu', url: 'https://www.hulu.com', mark: 'hulu', colour: '#1ce783', ink: '#05221a' },
-    { name: 'Prime Video', url: 'https://www.primevideo.com', mark: 'prime', colour: '#00a8e1', ink: '#012b36' },
+    { name: 'Hulu', url: 'https://www.hulu.com', mark: 'H', colour: '#1ce783', ink: '#05221a' },
+    { name: 'Prime Video', url: 'https://www.primevideo.com', mark: 'PV', colour: '#00a8e1', ink: '#012b36' },
     { name: 'Max', url: 'https://www.max.com', mark: 'max', colour: '#5c2d91', ink: '#fff' },
-    { name: 'Peacock', url: 'https://www.peacocktv.com', mark: 'peacock', colour: '#f5c518', ink: '#231d00' },
+    { name: 'Peacock', url: 'https://www.peacocktv.com', mark: 'P', colour: '#f5c518', ink: '#231d00' },
     { name: 'Apple TV+', url: 'https://tv.apple.com', mark: 'tv+', colour: '#2b2b2b', ink: '#fff' },
   ];
 

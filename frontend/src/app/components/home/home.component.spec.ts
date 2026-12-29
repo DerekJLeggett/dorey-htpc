@@ -673,12 +673,126 @@ describe('HomeComponent dashboard', () => {
     expect(chip().textContent).toContain('Extreme');
   });
 
-  it('reads the library once and renders the tiles it computes', async () => {
+  it('resumes the exact episode and excludes completed or failed playback', async () => {
     mockShell();
+    localStorage.setItem('recording-resume:/recordings/a.mp4', '120');
+    localStorage.setItem('recording-resume:/recordings/b.mp4', '1799');
+    try {
+      create();
+      await settled();
+      const links = fixture.nativeElement.querySelectorAll('[aria-label="Continue watching"] a');
+      expect(links.length).toBe(1);
+      expect(links[0].getAttribute('href')).toContain('at=' + Date.parse(CAPTURES[0].started_at));
+      expect(links[0].querySelector('progress').value).toBeCloseTo(100 / 30);
+      expect(links[0].textContent).toContain('58 min left');
+    } finally {
+      localStorage.removeItem('recording-resume:/recordings/a.mp4');
+      localStorage.removeItem('recording-resume:/recordings/b.mp4');
+    }
+  });
+
+  it('finds a song and a subscribed podcast together, then clears the results', async () => {
+    mockShell({ podcast_ai_episodes: [
+      { episodeId: 'abc', podcastTitle: 'Studio', title: 'The Cure in concert', transcriptState: 'done' },
+    ] });
+    create();
+    await settled();
+    const root = fixture.nativeElement as HTMLElement;
+    const field = root.querySelector<HTMLInputElement>('#media-search')!;
+    field.value = 'the cure';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const links = Array.from(root.querySelectorAll('app-media-hub a'), a => a.getAttribute('href'));
+    expect(links).toContain('/music?play=1');
+    expect(links).toContain('/podcasts/subscribed?q=Studio');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(root.querySelector('.recent-shows')).toBeTruthy();
+  });
+
+  it('keeps hidden sections profile-specific and searchable, even with an old row order', async () => {
+    const key = 'thedorey.home.v1.1';
+    localStorage.setItem(key, JSON.stringify({
+      order: ['recent', 'obsolete', 'recent'], hidden: ['feature', 'recent', 'streaming', 'overview'],
+    }));
+    try {
+      mockShell({
+        profiles_list: [PROFILE, { ...PROFILE, id: 2, name: 'Second' }],
+        recordings_list: [capture({ title: 'Movie Night' })],
+      });
+      create();
+      await settled();
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelector('.cinema, .stream-grid, .recent-shows, .dash-head')).toBeNull();
+      const field = root.querySelector<HTMLInputElement>('#media-search')!;
+      field.value = 'Movie Night';
+      field.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(root.querySelector('app-media-hub .tiles')?.textContent).toContain('Movie Night');
+      field.value = '';
+      field.dispatchEvent(new Event('input'));
+      TestBed.inject(ProfileService).setActiveProfile(2);
+      await until(() => !!root.querySelector('.cinema'));
+      expect(root.querySelector('.stream-grid')).toBeTruthy();
+      expect(root.querySelector('.dash-head')).toBeTruthy();
+      expect(root.querySelectorAll('.recent-shows')).toHaveLength(1);
+    } finally {
+      localStorage.removeItem(key);
+      TestBed.inject(ProfileService).setActiveProfile(1);
+    }
+  });
+
+  it('cycles featured recordings and skips in-progress files', async () => {
+    mockShell({
+      recordings_list: [
+        capture({ title: 'Still writing', file_path: '/writing', status: null, duration_seconds: 0 }),
+        capture({ title: 'First', file_path: '/first' }),
+        capture({ title: 'Second', file_path: '/second' }),
+      ],
+      recording_sd_meta_load_many: [
+        { images: ['data:image/jpeg;base64,AA=='], description: 'First feature' },
+        { images: ['data:image/jpeg;base64,AQ=='], description: 'Second feature' },
+      ],
+    });
+    create();
+    await settled();
+    const root = fixture.nativeElement as HTMLElement;
+    await until(() => !!root.querySelector('.switcher'));
+    expect(root.querySelector('.cinema h2')?.textContent).toBe('First');
+    expect(root.querySelector('.recent-shows')?.textContent).not.toContain('Still writing');
+    root.querySelector<HTMLButtonElement>('[aria-label="Next feature"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.cinema h2')?.textContent).toBe('Second');
+    expect(root.querySelector('.feature-links a')?.getAttribute('href')).toContain('show=Second&at=');
+    root.querySelector<HTMLButtonElement>('[aria-label="Previous feature"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.cinema h2')?.textContent).toBe('First');
+  });
+
+  it('uses saved artwork before requesting a decoder frame', async () => {
+    mockShell({ recording_sd_meta_load_many: [{ images: ['data:image/jpeg;base64,AA=='] }] });
+    create();
+    await settled();
+    await until(() => !!fixture.nativeElement.querySelector('.recent-shows img'));
+    expect(fixture.nativeElement.querySelector('.recent-shows img')).toBeTruthy();
+    expect(invoke.mock.calls.some(([cmd]) => cmd === 'recording_poster_frame')).toBe(false);
+  });
+
+  it('reads the library once and renders the tiles it computes', async () => {
+    mockShell({ recordings_list: [
+      { ...CAPTURES[0], title: 'Walker__Texas Ranger', channel: 'KFPH-CD3' },
+      { ...CAPTURES[1], title: 'Walker, Texas Ranger__KFPH-CD3', channel: 'KFPH-CD3' },
+      CAPTURES[2],
+    ] });
     create();
     await settled();
 
     expect(invoke).toHaveBeenCalledWith('recordings_list', { limit: 2000 });
+
+    const recent = (fixture.nativeElement as HTMLElement).querySelectorAll('.recent-shows a');
+    expect(recent.length).toBe(1);
+    expect(recent[0].textContent).toContain('Walker Texas Ranger');
+    expect(recent[0].getAttribute('href')).toContain('/iptv/recordings?show=Walker%20Texas%20Ranger');
 
     const tiles = (fixture.nativeElement as HTMLElement).querySelectorAll('.kpi');
     expect(tiles.length).toBe(6);

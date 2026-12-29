@@ -1,14 +1,16 @@
 <div class="tw">
-  <header class="tw__head">
-    <h2>Gaming</h2>
-    <p class="tw__sub">
-      Your Steam library beside Twitch's live channels: pick a game, read what Steam says about it, and watch the
-      biggest channel playing it — Twitch's own player, so the app never fetches a stream.
-    </p>
+  <app-section-hero title="Gaming" label="Steam &amp; Twitch" [art]="library()?.games?.[0]?.headerUrl">
+    @if (library()?.games?.length) {
+      <button type="button" class="library-jump" (click)="steamLibrary.focus({ preventScroll: true }); steamLibrary.scrollIntoView({ block: 'start' })">View library · {{ library()?.games?.length }} games ↓</button>
+    } @else {
+      Explore games and live streams
+    }
+  </app-section-hero>
+  <div class="tw__head">
     @if (status()?.note) {
       <p class="tw__hint">{{ status()!.note }}</p>
     }
-  </header>
+  </div>
 
   <app-ai-ask
     heading="AI gaming picks"
@@ -112,7 +114,7 @@
        are read when a game is opened, because each is a call of its own. -->
   <section class="tw__card steam-lib" aria-label="Steam library">
     <div class="tw__card-head">
-      <h3>Your Steam library</h3>
+      <h3 #steamLibrary tabindex="-1">Your Steam library</h3>
       @if (library()?.games?.length) {
         <span class="tw__count">{{ library()!.games.length }}</span>
       }
@@ -174,7 +176,7 @@
                 [attr.aria-label]="'Steam news and Twitch channels for ' + game.name">
                 <span class="steam-lib__art">
                   @if (game.headerUrl) {
-                    <img [proxiedArtwork]="game.headerUrl" [alt]="game.name" (error)="hideThumb($event)" />
+                    <img loading="lazy" [proxiedArtwork]="game.headerUrl" [alt]="game.name" (error)="hideThumb($event)" />
                   } @else {
                     <span aria-hidden="true">🎮</span>
                   }
@@ -438,7 +440,7 @@
        and below the grid they were a second screen a person had to scroll to.
        The panel is the dialog; the backdrop is the other way out. -->
   @if (libraryGame(); as game) {
-    <div class="steam-detail" role="dialog" aria-modal="true"
+    <div class="steam-detail" appRemoteDialog role="dialog" aria-modal="true"
       [attr.aria-label]="game.name + ' — Steam news and Twitch'"
       (click)="closeLibraryGame()">
       <div class="steam-detail__panel" (click)="$event.stopPropagation()">
@@ -536,7 +538,7 @@
   }
 
   @if (playerUrl()) {
-    <div class="tw-player" role="dialog" aria-modal="true"
+    <div class="tw-player" appRemoteDialog role="dialog" aria-modal="true"
       [attr.aria-label]="'Playing ' + playerTitle()">
       <div class="tw-player__bar">
         <strong class="tw-player__title">{{ playerTitle() }}</strong>

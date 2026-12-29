@@ -37,8 +37,8 @@
 #     the version behind the installed one.
 #   * `apt install --reinstall`: dpkg treats an equal version as already
 #     installed, so a same-version redeploy would silently keep the old binary.
-#   * A recording in flight is CUT — but only after the deploy WAITED for one
-#     that is about to finish. A restart SIGKILLs the unit's whole cgroup,
+#   * A scheduled recording in flight or starting within 90 seconds blocks
+#     installation by default. A restart SIGKILLs the unit's whole cgroup,
 #     capture ffmpeg included, and `recover_interrupted_captures` (media.rs)
 #     puts a still-airing row back in the queue at startup, so the cost is the
 #     partial segment rather than the rest of the airing (bench 2026-10-27:
@@ -48,10 +48,9 @@
 #     waiting stops being cheap and THEDOREY_DEPLOY_WAIT_GRACE_SECS (default 300)
 #     is how far past it a capture may still end to be worth waiting for —
 #     stopping at the budget with it still running pays the wait and still
-#     spends a continuation. Anything longer is cut (a deploy that waits out a
-#     two-hour film is one nobody runs). The check is otherwise a REPORT, run
-#     before the build and again before the install, naming who is recording and
-#     what will be cut — and what it found is written to
+#     spends a continuation. Longer recordings block installation. Unknown DVR
+#     state also blocks installation. Only set THEDOREY_DEPLOY_ALLOW_CUT=1
+#     for an intentional interruption or first install. The result is written to
 #     `<app-data>/deploy-cuts.json` once the deploy is live, so About's Media
 #     health drawer and the MCP tool `deploy_cuts` can answer "did the update
 #     cut anything?" afterwards. EVERY deploy writes an entry, `outcome=none`
@@ -324,6 +323,178 @@ tail -n 40 "$ledger" > "$ledger.tmp" && mv "$ledger.tmp" "$ledger"
 REMOTE
 }
 
+recording_probe() {
+    cat <<'PY'
+import json
+import sys
+import time
+import urllib.request
+
+port = sys.argv[1]
+request = urllib.request.Request(
+    "http://127.0.0.1:%s/__lan/ipc/dvr_schedules_list" % port,
+    data=b"{}",
+    headers={"content-type": "application/json"},
+    method="POST",
+)
+try:
+    with urllib.request.urlopen(request, timeout=10) as response:
+        rows = json.loads(response.read().decode())
+except Exception as err:  # noqa: BLE001
+    print("state=unknown")
+    print("the gateway on :%s did not answer (%s)" % (port, err))
+    sys.exit(0)
+
+if not isinstance(rows, list) or any(not isinstance(r, dict) or not r.get("status") for r in rows):
+    print("state=unknown")
+    print("invalid dvr_schedules_list response of type %s" % type(rows).__name__)
+    sys.exit(0)
+now = time.time() * 1000
+live = [r for r in rows if r["status"] == "recording" or
+        (r["status"] == "scheduled" and r["start_time_ms"] <= now + 90000
+         and (not r.get("end_time_ms") or r["end_time_ms"] > now))]
+if not live:
+    print("state=none")
+    print("%d schedule row(s), none recording" % len(rows))
+    sys.exit(0)
+print("state=busy")
+ends = []
+for row in live:
+    end = row.get("end_time_ms")
+    ends.append(end if isinstance(end, (int, float)) else 0)
+    ends_text = ""
+    if isinstance(end, (int, float)) and end > 0:
+        ends_text = " — ends %s" % time.strftime("%H:%M", time.localtime(end / 1000.0))
+    print(
+        "%s (%s)%s"
+        % (row.get("show_title") or "?", row.get("channel_name") or "?", ends_text)
+    )
+print("%d recording(s) in flight" % len(live))
+if all(end > 0 for end in ends):
+    print("maxttl=%d" % max(1, int(max(ends) / 1000.0 - time.time())))
+else:
+    print("maxttl=unknown")
+PY
+}
+CUT_OUTCOME=none
+CUT_WAITED=0
+CUT_ROWS=""
+
+report_recordings() {
+    local probe="$3"
+    local label="$1" allow_wait="${2:-}" budget="${THEDOREY_DEPLOY_WAIT_SECS:-120}"
+    local grace="${THEDOREY_DEPLOY_WAIT_GRACE_SECS:-300}"
+    local query first rest ttl waited=0 step limit deadline=0
+    limit=$((budget + grace))
+    echo "[$label] checking for a recording in flight"
+    while :; do
+        query="$("$probe")" || query=state=unknown
+        first="${query%%$'\n'*}"
+        # Unquoted pattern on purpose: the state literals hold no glob
+        # characters, and nested quotes in this position silently stopped
+        # matching the prefix.
+        rest="${query#$first}"
+        rest="${rest#$'\n'}"
+        ttl="$(printf '%s\n' "$rest" | sed -n 's/^maxttl=//p' | head -1)"
+        rest="$(printf '%s\n' "$rest" | grep -v '^maxttl=' || true)"
+        case "$first" in
+            state=none)
+                if [ "$waited" -gt 0 ]; then
+                    echo "[$label] the captures finished while waiting — nothing is cut"
+                    echo "         ($rest)"
+                    CUT_OUTCOME=waited
+                    CUT_WAITED=$waited
+                else
+                    echo "[$label] nothing recording ($rest)"
+                    # A quiet deploy is still a deploy that RAN, and the record
+                    # has to be able to say so: without this entry an empty file
+                    # cannot be told apart from a box nobody has deployed. The
+                    # rows from a pre-build check are dropped — they finished
+                    # during the build and this deploy cuts none of them.
+                    CUT_OUTCOME=none
+                    CUT_ROWS=""
+                fi
+                return 0
+                ;;
+            state=busy)
+                if [ "${THEDOREY_DEPLOY_REFUSE_ON_RECORDING:-0}" = 1 ]; then
+                    {
+                        echo "REFUSING to restart $UNIT — a scheduled recording is in flight:"
+                        printf '%s\n' "$rest" | sed 's/^/         /'
+                        echo
+                        echo "  Retry when recording has finished."
+                    } >&2
+                    return 1
+                fi
+                if [ "$allow_wait" != wait ]; then
+                    printf "%s\n" "$rest"
+                    return 0
+                fi
+                [ -n "$CUT_ROWS" ] || CUT_ROWS="$rest"
+                if [ "$allow_wait" = wait ] && [ "$budget" -gt 0 ] \
+                    && [ "$ttl" != unknown ] && [ "$ttl" -gt 0 ] \
+                    && [ "$ttl" -le "$limit" ]; then
+                    # Wait to the advertised end, plus a little slack for a row
+                    # whose stamp is off — never forever (that is what a
+                    # mismatched end time would otherwise turn into).
+                    [ "$deadline" -gt 0 ] || deadline=$((ttl + 20))
+                    if [ "$waited" -lt "$deadline" ]; then
+                        step=15
+                        [ "$ttl" -lt 15 ] && step=$((ttl + 2))
+                        [ "$step" -gt "$ttl" ] && step=$ttl
+                        [ "$step" -lt 1 ] && step=1
+                        if [ "$waited" -eq 0 ]; then
+                            if [ "$ttl" -le "$budget" ]; then
+                                echo "[$label] it ends in ${ttl}s — waiting for it instead of cutting it"
+                            else
+                                echo "[$label] it ends in ${ttl}s — past the ${budget}s budget, waiting anyway:"
+                                echo "         a cut now would spend one of the airing's two continuations"
+                            fi
+                        else
+                            echo "[$label] still recording (${ttl}s left)"
+                        fi
+                        sleep "$step"
+                        waited=$((waited + step))
+                        continue
+                    fi
+                fi
+                if [ "$ttl" != unknown ] && [ "$ttl" -gt "$limit" ]; then
+                    echo "[$label] it ends in ${ttl}s — longer than the ${limit}s wait limit"
+                fi
+                if [ "${THEDOREY_DEPLOY_ALLOW_CUT:-0}" != 1 ]; then
+                    echo "[$label] recording active or imminent. Retry after it finishes." >&2
+                    printf "%s\n" "$rest" >&2
+                    return 1
+                fi
+                echo "[$label] CONTINUING — this deploy will cut:"
+                printf '%s\n' "$rest" | sed 's/^/         /'
+                echo "         (an interrupted capture goes back in the queue at startup)"
+                CUT_OUTCOME=cut
+                CUT_WAITED=$waited
+                CUT_ROWS="$rest"
+                return 0
+                ;;
+            *)
+                {
+                    echo "[$label] cannot ask the app about recordings"
+                    printf '%s\n' "$rest" | sed 's/^/         /'
+                } >&2
+                # Unknown is not a cut, but it IS an entry: "this deploy could
+                # not ask" is a different answer from "nothing was recording",
+                # and the rows from an earlier pass (the one that could ask) are
+                # kept, because that look is the last thing known about them.
+                CUT_OUTCOME=unknown
+                if [ "${THEDOREY_DEPLOY_REFUSE_ON_RECORDING:-0}" = 1 ] ||
+                    { [ "$allow_wait" = wait ] && [ "${THEDOREY_DEPLOY_ALLOW_CUT:-0}" != 1 ]; }; then
+                    echo "Cannot verify DVR state. Installation blocked." >&2
+                    return 1
+                fi
+                return 0
+                ;;
+        esac
+    done
+}
+
 deploy() {
 
 # --- 1. ship the working tree ------------------------------------------------
@@ -429,41 +600,7 @@ printf '%s' "$version" > "$dir/.git/thedorey-deploy-version"
 echo "[ref] ${sha:0:8} — version $version (tag/VERSION base + commits)"
 REMOTE
 
-# --- recording report: say what the restart will cut ------------------------
-# Ask the APP, over the same LAN IPC bridge a browser uses, rather than the
-# process table (ffmpeg runs for live views and transcodes too). A DVR row sits
-# at status 'recording' for exactly as long as its capture runs — `dvr_set_status
-# (id, "recording")` on the way in, dvr_complete/dvr_set_status on the way out.
-# No answer at all (first deploy, gateway down, stale binary) is not a reason to
-# refuse: the deploy may be exactly what is being fixed.
-#
-# Called BEFORE the build and again BEFORE the install, not before the restart:
-# the deb's own maintainer scripts stop and start the unit, so a check placed
-# after `apt install` guards the one step that was never the danger. Measured on
-# media-box 2026-10-27: the unit stopped two seconds into `apt install --reinstall`
-# with three captures in flight, and the check that ran afterwards could only
-# refuse a restart the deploy had already made unnecessary.
-# Default is CONTINUE: an interrupted capture is recoverable (its row goes back
-# in the queue at startup) while a deploy that waits out a two-hour film is one
-# nobody runs. THEDOREY_DEPLOY_REFUSE_ON_RECORDING=1 refuses instead.
-#
-# What was cut (or what the deploy waited out) is RECORDED to the app's own data
-# dir as `deploy-cuts.json` once the deploy is proven live, so "what did the last
-# deploy interrupt?" has an answer on the box — see `record_cuts` below, About's
-# Media health drawer and the MCP tool `deploy_cuts`. A deploy that found
-# nothing in flight writes an entry too (`outcome=none`), because an empty
-# record has to mean "no deploy has run here", not "the last one was quiet".
-#
-# Between those two there was a real cost: a capture cut two minutes before its
-# end still spends one of the airing's two continuations (DVR_RESUME_MAX_PARTS),
-# so a trivial deploy could still truncate a programme. The pre-install check
-# therefore WAITS TO THE END of the airing when the app says it finishes inside
-# THEDOREY_DEPLOY_WAIT_SECS (default 120) plus THEDOREY_DEPLOY_WAIT_GRACE_SECS
-# (default 300) — the budget is where waiting stops being cheap and the grace is
-# how far past it a capture may still end to be worth waiting for. Stopping AT
-# the budget with the capture still running is the worst of both: the deploy pays
-# the wait and still spends a continuation. Longer than that is cut, as before.
-#
+# Check before installation because package scripts can stop the service.
 # One `dvr_schedules_list` read over the LAN IPC bridge. Output:
 #   state=none|busy|unknown
 #   <one line per recording in flight>
@@ -472,183 +609,13 @@ REMOTE
 # is only answered when every live row says when it finishes, because one
 # open-ended row makes any wait unbounded.
 report_query() {
-    $SSH "$HOST" "python3 - '$PORT'" <<'PY' | tr -d '\r' || true
-import json
-import sys
-import time
-import urllib.request
-
-port = sys.argv[1]
-request = urllib.request.Request(
-    "http://127.0.0.1:%s/__lan/ipc/dvr_schedules_list" % port,
-    data=b"{}",
-    headers={"content-type": "application/json"},
-    method="POST",
-)
-try:
-    with urllib.request.urlopen(request, timeout=10) as response:
-        rows = json.loads(response.read().decode())
-except Exception as err:  # noqa: BLE001  # unreachable app: not a reason to refuse
-    print("state=unknown")
-    print("the gateway on :%s did not answer (%s)" % (port, err))
-    sys.exit(0)
-
-if not isinstance(rows, list):
-    print("state=unknown")
-    print("dvr_schedules_list answered %s, not a list" % type(rows).__name__)
-    sys.exit(0)
-live = [r for r in rows if isinstance(r, dict) and r.get("status") == "recording"]
-if not live:
-    print("state=none")
-    print("%d schedule row(s), none recording" % len(rows))
-    sys.exit(0)
-print("state=busy")
-ends = []
-for row in live:
-    end = row.get("end_time_ms")
-    ends.append(end if isinstance(end, (int, float)) else 0)
-    ends_text = ""
-    if isinstance(end, (int, float)) and end > 0:
-        ends_text = " — ends %s" % time.strftime("%H:%M", time.localtime(end / 1000.0))
-    print(
-        "%s (%s)%s"
-        % (row.get("show_title") or "?", row.get("channel_name") or "?", ends_text)
-    )
-print("%d recording(s) in flight" % len(live))
-if all(end > 0 for end in ends):
-    print("maxttl=%d" % max(1, int(max(ends) / 1000.0 - time.time())))
-else:
-    print("maxttl=unknown")
-PY
-}
-
-# Report what a restart will cut. `$2` = `wait` asks it to WAIT OUT a capture
-# that ends soon (the pre-install call does; the pre-build one does not, so a
-# deploy never pays the budget twice).
-#
-# The wait runs TO THE END of the airing, not to the budget: an airing that ends
-# 40 s past the budget is waited for, because stopping there would pay the wait
-# AND still spend one of the capture's two continuations. The budget is where
-# waiting stops being cheap and the grace is how far past it a capture may still
-# end to be worth waiting for. The PRE-INSTALL pass is the one recorded — it is
-# the last look before dpkg stops the unit, so its answer is what really happened.
-CUT_OUTCOME=none
-CUT_WAITED=0
-CUT_ROWS=""
-
-report_recordings() {
-    local label="$1" allow_wait="${2:-}" budget="${THEDOREY_DEPLOY_WAIT_SECS:-120}"
-    local grace="${THEDOREY_DEPLOY_WAIT_GRACE_SECS:-300}"
-    local query first rest ttl waited=0 step limit deadline=0
-    limit=$((budget + grace))
-    echo "[$label] checking for a recording in flight"
-    while :; do
-        query="$(report_query)"
-        first="${query%%$'\n'*}"
-        # Unquoted pattern on purpose: the state literals hold no glob
-        # characters, and nested quotes in this position silently stopped
-        # matching the prefix.
-        rest="${query#$first}"
-        rest="${rest#$'\n'}"
-        ttl="$(printf '%s\n' "$rest" | sed -n 's/^maxttl=//p' | head -1)"
-        rest="$(printf '%s\n' "$rest" | grep -v '^maxttl=' || true)"
-        case "$first" in
-            state=none)
-                if [ "$waited" -gt 0 ]; then
-                    echo "[$label] the captures finished while waiting — nothing is cut"
-                    echo "         ($rest)"
-                    CUT_OUTCOME=waited
-                    CUT_WAITED=$waited
-                else
-                    echo "[$label] nothing recording ($rest)"
-                    # A quiet deploy is still a deploy that RAN, and the record
-                    # has to be able to say so: without this entry an empty file
-                    # cannot be told apart from a box nobody has deployed. The
-                    # rows from a pre-build check are dropped — they finished
-                    # during the build and this deploy cuts none of them.
-                    CUT_OUTCOME=none
-                    CUT_ROWS=""
-                fi
-                return 0
-                ;;
-            state=busy)
-                if [ "${THEDOREY_DEPLOY_REFUSE_ON_RECORDING:-0}" = 1 ]; then
-                    {
-                        echo "REFUSING to restart $UNIT — a scheduled recording is in flight:"
-                        printf '%s\n' "$rest" | sed 's/^/         /'
-                        echo
-                        echo "  A restart SIGKILLs the capture: the row ends 'interrupted' and the"
-                        echo "  rest of the airing is never recorded. Re-run once it finishes, or"
-                        echo "  unset THEDOREY_DEPLOY_REFUSE_ON_RECORDING to restart anyway."
-                    } >&2
-                    exit 1
-                fi
-                # Remembered whatever happens next: it is what the record names,
-                # and after a wait it is what the deploy waited for.
-                [ -n "$CUT_ROWS" ] || CUT_ROWS="$rest"
-                # A capture that finishes in the next few minutes is WAITED FOR
-                # instead of cut — past the budget too, up to the grace — because
-                # stopping at the budget with it still running pays the wait and
-                # still spends a continuation. Anything longer is CONTINUE: a
-                # deploy that waits out a two-hour film is one nobody runs.
-                if [ "$allow_wait" = wait ] && [ "$budget" -gt 0 ] \
-                    && [ "$ttl" != unknown ] && [ "$ttl" -gt 0 ] \
-                    && [ "$ttl" -le "$limit" ]; then
-                    # Wait to the advertised end, plus a little slack for a row
-                    # whose stamp is off — never forever (that is what a
-                    # mismatched end time would otherwise turn into).
-                    [ "$deadline" -gt 0 ] || deadline=$((ttl + 20))
-                    if [ "$waited" -lt "$deadline" ]; then
-                        step=15
-                        [ "$ttl" -lt 15 ] && step=$((ttl + 2))
-                        [ "$step" -gt "$ttl" ] && step=$ttl
-                        [ "$step" -lt 1 ] && step=1
-                        if [ "$waited" -eq 0 ]; then
-                            if [ "$ttl" -le "$budget" ]; then
-                                echo "[$label] it ends in ${ttl}s — waiting for it instead of cutting it"
-                            else
-                                echo "[$label] it ends in ${ttl}s — past the ${budget}s budget, waiting anyway:"
-                                echo "         a cut now would spend one of the airing's two continuations"
-                            fi
-                        else
-                            echo "[$label] still recording (${ttl}s left)"
-                        fi
-                        sleep "$step"
-                        waited=$((waited + step))
-                        continue
-                    fi
-                fi
-                if [ "$ttl" != unknown ] && [ "$ttl" -gt "$limit" ]; then
-                    echo "[$label] it ends in ${ttl}s — longer than the ${limit}s wait limit"
-                fi
-                echo "[$label] CONTINUING — this deploy will cut:"
-                printf '%s\n' "$rest" | sed 's/^/         /'
-                echo "         (an interrupted capture goes back in the queue at startup)"
-                CUT_OUTCOME=cut
-                CUT_WAITED=$waited
-                CUT_ROWS="$rest"
-                return 0
-                ;;
-            *)
-                {
-                    echo "[$label] cannot ask the app about recordings — continuing"
-                    printf '%s\n' "$rest" | sed 's/^/         /'
-                } >&2
-                # Unknown is not a cut, but it IS an entry: "this deploy could
-                # not ask" is a different answer from "nothing was recording",
-                # and the rows from an earlier pass (the one that could ask) are
-                # kept, because that look is the last thing known about them.
-                CUT_OUTCOME=unknown
-                return 0
-                ;;
-        esac
-    done
+    recording_probe | $SSH "$HOST" "python3 - '$PORT'" | tr -d '\r'
 }
 
 # Say it before the multi-minute build, so the operator knows what the install
 # is about to cut — and with REFUSE_ON_RECORDING=1, before anything at all has
 # touched the running service.
-report_recordings "pre-build"
+report_recordings pre-build "" report_query || return 1
 
 # --- 3. build the deb there -------------------------------------------------
 echo "[3/5] building the $PACKAGE package on $HOST (log: $BUILD_LOG)"
@@ -660,13 +627,13 @@ $SSH "$HOST" "cd '$REMOTE_DIR' && THEDOREY_VERSION=\$(cat '$REMOTE_DIR/.git/thed
 # The install stops and starts the unit itself (dpkg prerm/postinst), so this is
 # the last moment a capture can still be protected — a recording that STARTED
 # during the build is caught here, before `apt` cuts it.
-report_recordings "pre-install" wait
 audio_check || return 1
 DEB="$($SSH "$HOST" "ls -t '$REMOTE_DIR'/$DEB_GLOB | head -1")"
 # The version comes from the package, not the filename: the server deb is staged
 # as thedorey-server-amd64.deb (no version in the name), and parsing a name is
 # how a rename quietly turns this line into an empty string.
 VERSION="$($SSH "$HOST" "dpkg-deb -f '$DEB' Version" | tr -d '\r')"
+report_recordings pre-install wait report_query || return 1
 echo "[4/5] installing $(basename "$DEB")"
 $SSH "$HOST" "sudo apt install -y --reinstall '$DEB' > /tmp/thedorey-deploy-install.log 2>&1 || {
     tail -n 30 /tmp/thedorey-deploy-install.log; exit 1; }
@@ -1558,102 +1525,7 @@ REMOTE
 # A recording in flight is handled exactly as on a remote box: REPORTED first,
 # and waited for before the install when it ends soon.
 local_recordings_query() {
-    python3 - "$PORT" <<'PY'
-import json, sys, time, urllib.request
-
-port = sys.argv[1]
-request = urllib.request.Request(
-    "http://127.0.0.1:%s/__lan/ipc/dvr_schedules_list" % port,
-    data=b"{}",
-    headers={"content-type": "application/json"},
-    method="POST",
-)
-try:
-    with urllib.request.urlopen(request, timeout=10) as response:
-        rows = json.loads(response.read().decode())
-except Exception as err:  # noqa: BLE001  # an unreachable app is not a reason to refuse
-    print("state=unknown")
-    print("the gateway on :%s did not answer (%s)" % (port, err))
-    raise SystemExit
-if not isinstance(rows, list):
-    print("state=unknown")
-    print("dvr_schedules_list answered %s, not a list" % type(rows).__name__)
-    raise SystemExit
-live = [r for r in rows if isinstance(r, dict) and r.get("status") == "recording"]
-if not live:
-    print("state=none")
-    print("%d schedule row(s), none recording" % len(rows))
-    raise SystemExit
-print("state=busy")
-ends = []
-for row in live:
-    end = row.get("end_time_ms")
-    ends.append(end if isinstance(end, (int, float)) else 0)
-    when = ""
-    if isinstance(end, (int, float)) and end > 0:
-        when = " - ends %s" % time.strftime("%H:%M", time.localtime(end / 1000.0))
-    print("%s (%s)%s" % (row.get("show_title") or "?", row.get("channel_name") or "?", when))
-if all(end > 0 for end in ends):
-    print("maxttl=%d" % max(1, int(max(ends) / 1000.0 - time.time())))
-else:
-    print("maxttl=unknown")
-PY
-}
-
-# The recording report a local deploy needs, read here rather than through
-# `report_recordings` — that helper lives inside `deploy()`, so a local run
-# cannot call it (found the first time --local ran: "report_recordings: command
-# not found"). Same answers, same meanings: a restart SIGKILLs the unit's whole
-# cgroup and the airing comes back as one joined capture only if the engine was
-# running, so a capture that ends within the budget is WAITED FOR.
-local_recordings() {
-    local label="$1" allow_wait="${2:-}" budget="${THEDOREY_DEPLOY_WAIT_SECS:-120}" out ttl
-    echo "[$label] checking for a recording in flight"
-    out="$(local_recordings_query | tr -d '\r')"
-    case "$out" in
-        state=none*)
-            CUT_OUTCOME=none
-            CUT_WAITED=0
-            CUT_ROWS=""
-            echo "[$label] nothing recording ($(printf '%s\n' "$out" | sed -n '2p'))"
-            return 0 ;;
-        state=unknown*)
-            # Failing to ASK is an outcome of its own: `none` would claim nothing
-            # was in flight, which is the one thing this run could not see.
-            CUT_OUTCOME=unknown
-            CUT_WAITED=0
-            CUT_ROWS=""
-            echo "[$label] WARNING: could not ask what is recording:"
-            printf '%s\n' "$out" | sed 's/^/         /'
-            return 0 ;;
-    esac
-    CUT_OUTCOME=cut
-    CUT_WAITED=0
-    CUT_ROWS="$(printf '%s\n' "$out" | sed '1d;/^maxttl=/d')"
-    printf '%s\n' "$out" | sed '1d;/^maxttl=/d;s/^/         /'
-    if [ "${THEDOREY_DEPLOY_REFUSE_ON_RECORDING:-0}" = 1 ]; then
-        echo "[$label] REFUSING to restart $UNIT — a scheduled recording is in flight" >&2
-        return 1
-    fi
-    ttl="$(printf '%s\n' "$out" | sed -n 's/^maxttl=//p' | head -1)"
-    if [ "$allow_wait" = wait ] && [ -n "$ttl" ] && [ "$ttl" -gt 0 ] && [ "$ttl" -le "$budget" ]; then
-        echo "[$label] it ends in ${ttl}s — waiting for it instead of cutting it"
-        CUT_OUTCOME=waited
-        CUT_WAITED="$ttl"
-        sleep $((ttl + 20))
-        out="$(local_recordings_query | tr -d '\r')"
-        case "$out" in
-            state=none*)
-                # They finished during the wait, so this deploy cuts none of
-                # them and the record says so instead of naming rows it spared.
-                echo "[$label] the capture finished while waiting — nothing is cut"
-                CUT_OUTCOME=none
-                CUT_WAITED=0
-                CUT_ROWS="" ;;
-            *) echo "[$label] WARNING: still recording after the wait — the restart cuts it" ;;
-        esac
-    fi
-    return 0
+    recording_probe | python3 - "$PORT"
 }
 
 # --- the one thing a restart can leave silent -------------------------------
@@ -1682,7 +1554,7 @@ deploy_local() {
         echo "[local] installing a deb here needs sudo without a password" >&2
         return 1
     }
-    local_recordings pre-build
+    report_recordings pre-build "" local_recordings_query || return 1
     log=/tmp/thedorey-local-build.log
     echo "[local] building the $PACKAGE package in $(pwd) (log: $log)"
     # `bash` explicitly: this repo is checked out on Windows too, where a shell
@@ -1698,8 +1570,8 @@ deploy_local() {
     echo "[local] built $(basename "$deb") in $(($(date +%s) - started))s"
     # The pre-INSTALL look is the one the record keeps, exactly as remotely: it is
     # the last look before dpkg stops the unit.
-    local_recordings pre-install wait
     audio_check || return 1
+    report_recordings pre-install wait local_recordings_query || return 1
     sudo -n apt install -y --reinstall "./$deb" >/tmp/thedorey-local-install.log 2>&1 || {
         echo "[local] apt refused the install — read /tmp/thedorey-local-install.log" >&2
         tail -n 8 /tmp/thedorey-local-install.log >&2 || true

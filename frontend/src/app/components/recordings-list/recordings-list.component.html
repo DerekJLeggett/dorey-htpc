@@ -50,6 +50,9 @@
       <!-- One transport overlay for every player in the app: click = pause/play,
            Left/Right 1-3 presses = 2x/6x/16x scan. It owns the timeline, so the
            old seek overlay is gone rather than duplicated. -->
+      @if (!playbackUrl()?.startsWith('blob:')) {
+        <button class="dock-recording" type="button" (click)="minimize()" aria-label="Minimize recording">↘ Mini-player</button>
+      }
       <app-video-controls [video]="videoEl()" label="Recording playback controls"
         (close)="stopPlayback()"></app-video-controls>
     </div>

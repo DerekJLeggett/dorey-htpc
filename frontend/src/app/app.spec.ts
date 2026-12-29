@@ -56,6 +56,19 @@ describe('App', () => {
     }).compileComponents();
   });
 
+  it('resets the shared scroller on page changes but keeps it for filters', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const router = TestBed.inject(Router);
+    const main = fixture.nativeElement.querySelector('#main-content') as HTMLElement;
+    await router.navigateByUrl('/entities');
+    main.scrollTop = 650;
+    await router.navigateByUrl('/entities?q=music');
+    expect(main.scrollTop).toBe(650);
+    await router.navigateByUrl('/about');
+    expect(main.scrollTop).toBe(0);
+  });
+
   it('should create the app', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;

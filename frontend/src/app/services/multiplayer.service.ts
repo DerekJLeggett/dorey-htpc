@@ -275,6 +275,7 @@ interface Snapshot {
   police?: MultiplayerPolice[];
   shots?: MultiplayerShot[];
   splats?: MultiplayerSplat[];
+  sandbox?: unknown;
   /** Absent on a room built before matches existed; read as no round. */
   match?: MultiplayerMatch | null;
   /** The boundary in force; absent on a room built before it existed. */
@@ -310,6 +311,7 @@ export class MultiplayerService {
   // across identical packets so the map doesn't move layers or retile gates.
   readonly route = signal<MultiplayerPoint[]>([], {equal: sameRoute});
   readonly shots = signal<MultiplayerShot[]>([]);
+  readonly sandbox = signal<unknown>(undefined);
   readonly splats = signal<MultiplayerSplat[]>([]);
   /** The round this room is playing: its clock, its state and its last winner. */
   readonly match = signal<MultiplayerMatch | null>(null);
@@ -454,6 +456,7 @@ export class MultiplayerService {
     this.route.set([]);
     this.shots.set([]);
     this.splats.set([]);
+    this.sandbox.set(undefined);
     this.match.set(null);
     this.hostId.set(null);
     this.mapUndoWindow.set(null);
@@ -629,6 +632,7 @@ export class MultiplayerService {
     }
     this.shots.set(validShots(snapshot.shots));
     this.splats.set(validSplats(snapshot.splats));
+    this.sandbox.set(snapshot.sandbox);
     this.match.set(parseMatch(snapshot.match));
     this.map.set(parseMap(snapshot.map));
     // The host rides only when it changes, so an absent field means "same as

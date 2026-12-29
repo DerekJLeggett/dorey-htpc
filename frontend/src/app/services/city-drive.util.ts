@@ -418,7 +418,8 @@ export type StreetFurnitureKind =
   | 'bus_stop'
   | 'fire_hydrant'
   | 'waste_basket'
-  | 'post_box';
+  | 'post_box'
+  | 'planter';
 
 /** The controls a driver reads, and the only ones worth a text label. */
 export const TRAFFIC_KINDS: StreetFurnitureKind[] = [
@@ -438,6 +439,7 @@ export const STREET_FURNITURE_KINDS: StreetFurnitureKind[] = [
   'fire_hydrant',
   'waste_basket',
   'post_box',
+  'planter',
 ];
 
 /** What each prop is called on the map and in a label. */
@@ -453,6 +455,7 @@ export const FURNITURE_LABEL: Record<StreetFurnitureKind, string> = {
   fire_hydrant: 'Fire hydrant',
   waste_basket: 'Waste basket',
   post_box: 'Post box',
+  planter: 'Planter',
 };
 
 export interface StreetFurniture {
@@ -638,6 +641,8 @@ export function overpassQuery(lat: number, lon: number): string {
     `node(around:${FREE_ROAM.radiusM},${lat.toFixed(6)},${lon.toFixed(6)})[natural=tree];` +
     `node(around:${FREE_ROAM.radiusM},${lat.toFixed(6)},${lon.toFixed(6)})` +
     `[amenity~"^(bench|waste_basket|post_box)$"];` +
+    `node(around:${FREE_ROAM.radiusM},${lat.toFixed(6)},${lon.toFixed(6)})` +
+    `[man_made=planter];` +
     `node(around:${FREE_ROAM.radiusM},${lat.toFixed(6)},${lon.toFixed(6)})[emergency=fire_hydrant];` +
     // The freeway's own signage: an exit is a junction node with a number, and
     // it is what an overhead guide sign can honestly be built from.
@@ -691,6 +696,12 @@ export function furnitureKind(
   }
   if ((tags['emergency'] ?? '').trim().toLowerCase() === 'fire_hydrant') {
     return 'fire_hydrant';
+  }
+  if (
+    (tags['man_made'] ?? '').trim().toLowerCase() === 'planter' ||
+    (tags['barrier'] ?? '').trim().toLowerCase() === 'planter'
+  ) {
+    return 'planter';
   }
   return null;
 }
@@ -763,6 +774,120 @@ export function treeCanopyCollection(
         geometry: { type: 'Polygon', coordinates: [ring] },
       };
     });
+  return { type: 'FeatureCollection', features };
+}
+
+/** A planter's stone box and the mass of greenery it holds, in metres. */
+export const PLANTER = {
+  /** Half the width of the stone box. */
+  boxHalfM: 0.95,
+  /** Top of the stone box: low enough to step over, high enough to read. */
+  wallM: 0.55,
+  /** Half the width of the planting inside the box. */
+  shrubHalfM: 0.74,
+  /** Top of the planting above the pavement. */
+  shrubTopM: 1.55,
+} as const;
+
+/** A closed four-corner ring, `halfM` either side of a point, in lon/lat. */
+function squareRing(lat: number, lon: number, halfM: number): [number, number][] {
+  const metresPerDegree = 111_320;
+  const scale = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+  const dLat = halfM / metresPerDegree;
+  const dLon = halfM / metresPerDegree / scale;
+  const ring: [number, number][] = [
+    [lon - dLon, lat - dLat],
+    [lon + dLon, lat - dLat],
+    [lon + dLon, lat + dLat],
+    [lon - dLon, lat + dLat],
+  ];
+  ring.push(ring[0]);
+  return ring;
+}
+
+/** A narrow closed ring for a tree trunk, so no canopy hangs in mid air. */
+function trunkRing(lat: number, lon: number, radiusM: number): [number, number][] {
+  const metresPerDegree = 111_320;
+  const scale = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+  const dLat = radiusM / metresPerDegree;
+  const dLon = radiusM / metresPerDegree / scale;
+  const ring: [number, number][] = [];
+  for (let step = 0; step < 6; step += 1) {
+    const angle = (step / 6) * Math.PI * 2;
+    ring.push([lon + Math.cos(angle) * dLon, lat + Math.sin(angle) * dLat]);
+  }
+  ring.push(ring[0]);
+  return ring;
+}
+
+/**
+ * Every green street body the 3D layer stands up: tree canopies on their own
+ * trunks, and the tagged planters as a stone box with shrubs inside it.
+ *
+ * `treeCanopyCollection` keeps its one-feature-per-tree contract for the tests
+ * and callers that count crowns; this is what the map draws, because a canopy
+ * floating at 2.2 m with no trunk under it is not a tree at street level, and
+ * a planter is a body of the same kind a fill-extrusion carries well.
+ */
+export function streetGreenCollection(
+  furniture: readonly StreetFurniture[],
+): FeatureCollection<Polygon> {
+  const features: Feature<Polygon>[] = [];
+  for (const item of furniture) {
+    if (item.kind === 'tree') {
+      const canopy = treeCanopyCollection([item]).features[0];
+      if (canopy) {
+        features.push(canopy);
+      }
+      features.push({
+        type: 'Feature',
+        properties: {
+          id: `${item.id}:trunk`,
+          kind: 'trunk',
+          height: TREE_TRUNK_M,
+          base: 0,
+          color: '#5b4630',
+        },
+        geometry: { type: 'Polygon', coordinates: [trunkRing(item.lat, item.lon, 0.22)] },
+      });
+    } else if (item.kind === 'planter') {
+      // The planting's tone is hashed from the node's own id, so the same
+      // planter is the same green on every reload.
+      let sum = 0;
+      for (let index = 0; index < item.id.length; index += 1) {
+        sum += item.id.charCodeAt(index);
+      }
+      const greens = ['#3f7a45', '#4a8a4f', '#356b3c'];
+      features.push({
+        type: 'Feature',
+        properties: {
+          id: `${item.id}:box`,
+          kind: 'planter',
+          height: PLANTER.wallM,
+          base: 0,
+          color: '#8f8b82',
+        },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [squareRing(item.lat, item.lon, PLANTER.boxHalfM)],
+        },
+      });
+      features.push({
+        type: 'Feature',
+        properties: {
+          id: `${item.id}:shrub`,
+          kind: 'planter',
+          height: PLANTER.shrubTopM,
+          base: PLANTER.wallM,
+          color: greens[sum % greens.length],
+        },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [squareRing(item.lat, item.lon, PLANTER.shrubHalfM)],
+        },
+      });
+    }
+  }
   return { type: 'FeatureCollection', features };
 }
 

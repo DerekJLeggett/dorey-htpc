@@ -1070,3 +1070,134 @@
 	border-color: #4a9ae8;
 	color: #fff;
 }
+
+.global-header { background:#0a1429; border-color:#293851; height:auto; min-height:3.5rem; padding-block:5px }
+.gh-brand a { letter-spacing:-.04em; font-size:1.12rem }
+.gh-brand a::before { content:""; display:inline-block; margin-right:7px; border:6px solid transparent; border-left:10px solid var(--media-highlight) }
+.gh-tab { background:transparent; color:#dbe6fa; border-radius:10px; font-size:.84rem; padding-inline:.4rem; height:40px }
+.gh-tab:hover { background:#263754; color:white }
+.gh-tab.active { background:var(--media-highlight); color:#09142c }
+.gh-tab__icon { width:20px; height:20px; flex:none }
+.global-header a:focus-visible,.global-header button:focus-visible { outline:3px solid white; outline-offset:2px }
+@media(max-width:920px) {
+  .global-header { padding:4px; gap:4px }
+  .global-header .gh-brand { display:block }
+  .global-header .gh-brand a { font-size:.95rem }
+  .gh-nav { order:2; flex:1 0 100%; display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:0 }
+  .global-header .gh-tab { height:44px; min-width:0; padding:0; justify-content:center }
+  .global-header .gh-subnav { order:3 }
+  .gh-actions { max-width:100%; flex-wrap:wrap }
+}
+
+@media(max-width:359px) { .global-header .gh-brand a { font-size:0 } .global-header .gh-brand a::before { margin:0 10px; border-width:9px 0 9px 15px } }
+
+/* Leave the player overlay behavior alone. On the dashboard reserve a real
+   footer so the controls never obscure library links or chart labels. */
+:host(.tv-mode) .app-content:has(> app-home) { padding-bottom:0; scroll-padding-bottom:0 }
+:host(.tv-mode) .app-content:has(> app-iptv-viewer) { background:#0b1527 }
+.app-content:has(> app-home) ~ .tv-kiosk-bar {
+  position:static !important;
+  flex:0 0 auto;
+  align-self:center;
+  max-width:100%;
+  box-sizing:border-box;
+  flex-wrap:wrap;
+  margin:4px auto;
+}
+@media(min-width:1390px) {
+  .global-header.gh-condense:not(:has(.gh-rec-wrap,.gh-notice-wrap,.gh-ota-slot)) .gh-tab__label {
+    display:inline;
+    font-size:.78rem;
+  }
+}
+
+/* The live region takes its own row outside the page scroller. */
+.voice-toast {
+  flex:0 0 auto;
+  box-sizing:border-box;
+  padding:8px 12px;
+  background:#142139;
+  color:#fff;
+  font-size:.875rem;
+  text-align:center;
+  overflow-wrap:anywhere;
+}
+@media(max-width:455px) {
+  .global-header:has(.gh-rec-wrap) .gh-brand a {
+    font-size:0;
+    display:grid;
+    place-items:center;
+    width:44px;
+    height:44px;
+  }
+  .global-header:has(.gh-rec-wrap) .gh-brand a::before {
+    margin:0;
+    border-width:9px 0 9px 15px;
+  }
+  .gh-actions:has(.gh-rec-wrap) { gap:2px }
+}
+@media(max-width:405px) {
+  .global-header:has(.gh-rec-wrap) { gap:0; padding-inline:0 }
+  .global-header .gh-actions:has(.gh-rec-wrap) { gap:0 }
+  .global-header .gh-actions .gh-rec { padding-inline:0; width:44px; justify-content:center; font-size:.65rem }
+  .global-header .gh-rec .capture-rec-dot { display:none }
+}
+
+/* Keep tuner availability readable without forcing the profile controls
+   onto a third line during simultaneous recordings. */
+@media(max-width:540px) {
+  .global-header .gh-actions .gh-ota-slot { width:34px; min-width:34px; max-width:34px; padding:0; box-sizing:border-box; font-size:0; justify-content:center }
+  .global-header .gh-ota-slot span { font-size:16px }
+  .global-header:has(.gh-ota-slot) .gh-brand a { font-size:0; width:36px; height:44px; display:grid; place-items:center }
+}
+@media(max-width:365px) {
+  .global-header:has(.gh-ota-slot) .gh-actions { gap:0 }
+  .global-header:has(.gh-ota-slot) .gh-actions { position:relative }
+  .global-header .gh-actions:has(.gh-rec-wrap) .gh-ota-slot { position:absolute; left:-8px; top:-3px; z-index:1; width:18px; min-width:18px; height:18px; pointer-events:none }
+  .global-header .gh-actions:has(.gh-rec-wrap) .gh-ota-slot span { font-size:11px }
+}
+
+.phone-home,.phone-more,.phone-sections { display:none }
+@media (max-width:640px) {
+  :host { --phone-nav-height:calc(64px + env(safe-area-inset-bottom,0px)) }
+  .global-header .gh-nav {
+    position:fixed; inset:auto 0 0; display:grid; grid-template-columns:repeat(5,minmax(0,1fr));
+    height:var(--phone-nav-height); box-sizing:border-box; margin:0; padding:5px 4px calc(5px + env(safe-area-inset-bottom,0px));
+    background:#0a1429; border-top:1px solid #32415e; box-shadow:0 -4px 16px #02081720;
+  }
+  .global-header .gh-nav .gh-tab {
+    display:flex; flex-direction:column; gap:4px; height:100%; border-radius:12px; border:none;
+    font:600 clamp(10px,2.8vw,12px)/1 system-ui; min-width:0; cursor:pointer;
+  }
+  .global-header .gh-nav .gh-tab:is([href="/feeds"],[href="/gaming"],[href="/youtube"],[href="/about"]),
+  .global-header .gh-actions [data-header-menu-toggle] { display:none }
+  .global-header .gh-nav .gh-tab__label { display:inline }
+  .global-header .gh-nav [href="/iptv"] .gh-tab__label { display:none }
+  .global-header .gh-nav [href="/iptv"]::after { content:"Live TV" }
+  .phone-sections { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:6px }
+  .phone-sections a { background:#213451; border-radius:10px; justify-content:center; min-height:44px }
+  .phone-sections a.active { color:#09142c; background:#ffd08b }
+  .gh-menu { top:auto; bottom:calc(var(--phone-nav-height) + 5px); left:8px; right:8px; min-width:0;
+    max-height:calc(100dvh - var(--phone-nav-height) - var(--app-header-height,60px) - 12px) }
+  .tv-kiosk-bar { display:none !important }
+  :host .app-content,:host(.tv-mode) .app-content {
+    margin-bottom:var(--phone-nav-height); padding-bottom:0; scroll-padding-bottom:8px;
+  }
+}
+
+app-media-dock.active ~ app-vicinity-alerts { --alerts-bottom:calc(var(--phone-nav-height, 0px) + 86px) }
+app-media-dock.active ~ .tv-kiosk-bar { display:none !important }
+:host(.tv-mode) .app-content:has(~ app-media-dock.active) { padding-bottom:0 }
+.screen-settings { background:#0d1d32; color:white; width:min(92vw,30rem); box-sizing:border-box; border:1px solid #68849d; border-radius:20px; padding:1.4rem }
+.screen-settings::backdrop { background:#030916ce }
+.screen-settings small { color:#95ece5; letter-spacing:.15em }
+.screen-settings button { color:white; font:inherit; background:#233952; border-radius:14px; border:1px solid #49607e; padding:10px 16px; margin:4px; cursor:pointer }
+.screen-settings button[aria-pressed=true] { background:#acf8ef; color:#092131 }
+@media(max-width:640px) {
+  :host .app-content:has(~ app-media-dock.active) { margin-bottom:0 !important }
+}
+
+@media(max-width:520px) {
+  .global-header .gh-subnav[aria-label="IP/OTA TV"] { gap:3px; padding-inline:3px }
+  .global-header .gh-subnav[aria-label="IP/OTA TV"] a { font-size:.82rem; padding-inline:6px }
+}

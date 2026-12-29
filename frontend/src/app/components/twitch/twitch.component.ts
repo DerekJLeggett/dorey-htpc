@@ -18,6 +18,8 @@ import { gamingAiContext } from '../../services/ai-context.util';
 import { NativeBridgeService } from '../../services/native-bridge.service';
 import { NativeMediaService } from '../../services/native-media.service';
 import { ProfileService } from '../../services/profile.service';
+import { SectionHeroComponent } from '../section-hero/section-hero.component';
+import { RemoteDialogDirective } from '../../directives/remote-dialog.directive';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import {
   TwitchCategory,
@@ -78,7 +80,7 @@ import type { DesktopApp } from '../../models/desktop-app.model';
 @Component({
   selector: 'app-twitch',
   standalone: true,
-  imports: [CommonModule, FormsModule, ProxiedArtworkDirective, RouterLink, AiAskComponent],
+  imports: [CommonModule, RemoteDialogDirective, SectionHeroComponent, FormsModule, ProxiedArtworkDirective, RouterLink, AiAskComponent],
   templateUrl: './twitch.component.html',
   styleUrls: ['./twitch.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -299,6 +301,9 @@ export class TwitchComponent implements OnInit, OnDestroy {
     }
     this.library.set(rows);
     this.libraryNote.set(rows.note ?? null);
+    const requested = Number(this.route?.snapshot.queryParamMap.get('game'));
+    const game = requested && rows.games.find(item => item.appId === requested);
+    if (game) void this.openLibraryGame(game);
   }
 
   /**

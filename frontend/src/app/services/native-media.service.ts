@@ -2245,17 +2245,20 @@ export class NativeMediaService {
 
   /**
    * Create a DVR schedule. Returns true when created, false when an
-   * equivalent row already exists or the store rejected the write (callers
-   * fall back to their local store on false), null when unavailable.
+   * equivalent row already exists or the store rejected the write, null when unavailable.
    */
   async dvrScheduleCreate(schedule: DvrScheduleRow): Promise<boolean | null> {
     if (!this.available) {
       return null;
     }
     // invoke() collapses IPC errors into null — a failed write must read as
-    // false so callers keep their local fallback copy instead of dropping
-    // the row on the floor.
+    // false so callers do not report an unconfirmed booking as successful.
     return (await this.invoke<boolean>('dvr_schedule_create', { schedule })) ?? false;
+  }
+
+  async dvrMoveAiring(id: string, schedule: DvrScheduleRow): Promise<void> {
+    if (!this.available) throw new Error('Connect to the recording server first.');
+    await this.invokeUnit('dvr_move_airing', { id, schedule });
   }
 
   /** Set a DVR schedule's status (+ optional error note). */

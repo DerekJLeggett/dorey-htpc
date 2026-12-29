@@ -31,10 +31,7 @@
       }
     </li>
   </ng-template>
-  <header class="ml-head">
-    <div class="ml-head__text">
-      <h2 class="ml-h2">Music</h2>
-      <p class="ml-sub">
+  <app-section-hero title="Music" label="Your collection" [art]="groups()[0] ? artistArtwork(groups()[0]) : null">
         @if (tracks().length) {
           {{ tracks().length }} song{{ tracks().length === 1 ? '' : 's' }} ·
           {{ artistCount() }} artist{{ artistCount() === 1 ? '' : 's' }} ·
@@ -42,8 +39,8 @@
         } @else {
           Songs cut out of your radio listening
         }
-      </p>
-    </div>
+  </app-section-hero>
+  <header class="ml-head">
     <div class="ml-actions">
       <input class="ml-search" type="search" placeholder="Search songs, artists, stations"
         [value]="search()" (input)="search.set($any($event.target).value)"
@@ -260,7 +257,7 @@
         <li>
           <button type="button" class="ml-artist-card" (click)="openArtist(g)">
             @if (artistArtwork(g); as art) {
-              <img [proxiedArtwork]="art" [alt]="g.name + ' artwork'" class="ml-artist-card__cover" />
+              <img loading="lazy" [proxiedArtwork]="art" [alt]="g.name + ' artwork'" class="ml-artist-card__cover" />
             } @else {
               <span class="ml-artist-card__cover ml-artist-card__cover--empty" aria-hidden="true">♫</span>
             }

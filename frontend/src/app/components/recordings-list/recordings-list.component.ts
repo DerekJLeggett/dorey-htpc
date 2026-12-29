@@ -1,3 +1,6 @@
+import { MediaDockService } from '../../services/media-dock.service';
+import { ViewingService } from '../../services/viewing.service';
+import { captureTitle, normalizeShowTitle } from '../../services/recording-title.util';
 import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy, OnInit, OnDestroy, signal, computed, inject, effect, ViewChild, ElementRef, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { VideoControlsComponent } from '../video-controls/video-controls.component';
@@ -76,7 +79,6 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
    */
   @Input() variant: 'full' | 'compact' = 'full';
   selectedShow = signal<string | null>(null);
-  private static readonly RESUME_PREFIX = 'recording-resume:';
   private static readonly RESUME_EPSILON_SECONDS = 5;
   private static readonly SEEK_TIMELINE_TIMEOUT_MS = 1300;
   // Standalone state
@@ -196,7 +198,8 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
   readonly filtersActive = computed(
     () => this.kindFilter() !== 'all'
       || this.genreFilter() !== 'all'
-      || this.ratingFilter() !== 'all',
+      || this.ratingFilter() !== 'all'
+      || this.onlyResumed(),
   );
 
   private matchesFilters(rec: any): boolean {
@@ -253,6 +256,7 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
   setRatingFilter(value: string): void { this.ratingFilter.set(value); }
 
   clearFilters(): void {
+    if (this.onlyResumed()) this.toggleResumedFilter();
     this.kindFilter.set('all');
     this.genreFilter.set('all');
     this.ratingFilter.set('all');
@@ -1888,6 +1892,7 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit() {
+    void this.viewing.load(this.viewing.profile());
     if (typeof window !== 'undefined') {
       window.addEventListener('voice-play-media-show', this.voicePlayShowHandler as EventListener);
     }
@@ -1973,6 +1978,8 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
     // hours, so start-to-start distance is the wrong test for the long ones.
     // This is what lets the library open a capture that began well before the
     // airing an attention row names, instead of giving up and showing the grid.
+    const exact = rows.find(rec => this.recordingTimeMs(rec) === atMs);
+    if (exact) { void this.startPlayback(exact); return; }
     const covering = rows.find((rec) => {
       const from = this.recordingTimeMs(rec);
       if (!Number.isFinite(from) || from <= 0 || from > atMs) { return false; }
@@ -2351,7 +2358,10 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
       if (added && added > 0) {
         console.info(`[recordings-list] reconciled ${added} unindexed recording(s) from disk`);
       }
-      const entries = await this.index.listRecent(200);
+      // Home searches the full dashboard index. Keep the usual grid small,
+      // but allow its show links to open older recordings too.
+      const linked = this.route?.snapshot.queryParamMap.get('show');
+      const entries = await this.index.listRecent(linked ? 2000 : 200);
       const rows = entries.map((e) => this.toNativeRow(e));
       this.nativeRecordings.set(rows);
       // Sidecar reads only (no model calls): failed rows explain themselves.
@@ -2377,7 +2387,7 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
       container: e.container,
       fileName: e.filePath.split(/[\\/]/).pop() ?? e.filePath,
       filePath: e.filePath,
-      showTitle: e.title?.replace(/_/g, ' ') || undefined,
+      showTitle: captureTitle(e.title ?? '', e.channel) || undefined,
       channelName: e.channel?.replace(/_/g, ' ') || undefined,
       startTime: start.toISOString(),
       endTime: new Date(start.getTime() + (e.durationSeconds ?? 0) * 1000).toISOString(),
@@ -2422,7 +2432,22 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
     };
   }
 
+  readonly dock = inject(MediaDockService);
+
+  minimize(): void {
+    if (this.handoff(true)) this.stopPlayback();
+  }
+
+  private handoff(allowPaused = false): boolean {
+    const rec = this.currentRecording();
+    return !!rec && this.dock.carry(this.videoPlayer?.nativeElement ?? null, 'Recording',
+      rec.showTitle || this.selectedShow() || rec.title || rec.fileName || 'Recording',
+      {id: this.recordingId(rec), profile: this.playbackProfile ?? this.viewing.profile()}, allowPaused);
+  }
+
   ngOnDestroy(): void {
+    this.flushPlayback();
+    this.handoff();
     if (typeof window !== 'undefined') {
       window.removeEventListener('voice-play-media-show', this.voicePlayShowHandler as EventListener);
     }
@@ -2631,15 +2656,7 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
    * (`The Walking Dead` vs `The Walking Dead  The Walking Dead Universe`).
    */
   normalizeShowTitle(raw: string): string {
-    const collapsed = String(raw ?? '').replace(/\s+/g, ' ').trim();
-    const tokens = collapsed ? collapsed.split(' ') : [];
-    if (tokens.length >= 2 && tokens.length % 2 === 0) {
-      const half = tokens.length / 2;
-      const left = tokens.slice(0, half).join(' ');
-      const right = tokens.slice(half).join(' ');
-      if (left.toLowerCase() === right.toLowerCase()) { return left; }
-    }
-    return collapsed;
+    return normalizeShowTitle(raw);
   }
 
   groupByShowTitle(recs: any[]): any[] {
@@ -2689,60 +2706,35 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
     return parsed?.channel ?? '';
   }
 
-  private getRecordingResumeKey(rec: any): string | null {
-    if (!rec) {
-      return null;
-    }
+  private readonly viewing = inject(ViewingService);
+  private playbackProfile?: number;
 
-    const identifierRaw = rec.id
-      ?? rec.filePath
-      ?? `${rec.stationId}|${rec.programId}|${rec.startTime}`;
-    if (identifierRaw == null) {
-      return null;
-    }
-
-    const identifier = String(identifierRaw).trim();
-    if (!identifier) {
-      return null;
-    }
-
-    return `${RecordingsListComponent.RESUME_PREFIX}${identifier}`;
+  private recordingId(rec: any): string {
+    return rec ? String(rec.id ?? rec.filePath ?? `${rec.stationId}|${rec.programId}|${rec.startTime}`).trim() : '';
   }
 
   private getSavedPlaybackPosition(rec: any): number | null {
-    const key = this.getRecordingResumeKey(rec);
-    if (!key) {
-      return null;
-    }
-
-    const raw = localStorage.getItem(key);
-    if (!raw) {
-      return null;
-    }
-
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      return null;
-    }
-
-    return parsed;
+    const point = this.viewing.get(this.recordingId(rec), this.playbackProfile);
+    return point && !point.finished ? point.seconds : null;
   }
 
-  private savePlaybackPosition(rec: any, seconds: number): void {
-    const key = this.getRecordingResumeKey(rec);
-    if (!key || !Number.isFinite(seconds) || seconds < 0) {
-      return;
-    }
-
-    localStorage.setItem(key, String(seconds));
+  private checkpoint(rec: any, seconds: number, finished = false, flush = false): void {
+    if (!rec || !this.viewing) return;
+    this.viewing.remember(this.recordingId(rec), seconds, this.playbackDuration() || rec.durationSeconds || 0,
+      finished, this.playbackProfile ?? this.viewing.profile(), flush);
   }
 
-  private clearSavedPlaybackPosition(rec: any): void {
-    const key = this.getRecordingResumeKey(rec);
-    if (!key) {
-      return;
+  // Destroying an already paused player must not republish its old position
+  // after another device has taken over playback.
+  private lastFlushedTime: number | null = null;
+
+  private flushPlayback(): void {
+    const video = this.videoPlayer?.nativeElement;
+    if (video && this.currentRecording() && !video.ended && video.duration - video.currentTime > 5
+      && this.lastFlushedTime !== video.currentTime) {
+      this.lastFlushedTime = video.currentTime;
+      this.checkpoint(this.currentRecording(), video.currentTime, false, true);
     }
-    localStorage.removeItem(key);
   }
 
   restorePlaybackPosition(): void {
@@ -2781,27 +2773,29 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
       const remaining = video.duration - video.currentTime;
       if (remaining <= RecordingsListComponent.RESUME_EPSILON_SECONDS) {
         markWatched(String(rec.id ?? rec.filePath));
-        this.clearSavedPlaybackPosition(rec);
+        this.checkpoint(rec, 0, true);
         return;
       }
     }
 
-    this.savePlaybackPosition(rec, video.currentTime);
+    if (this.lastFlushedTime !== video.currentTime) this.checkpoint(rec, video.currentTime);
   }
 
   clearPlaybackPosition(): void {
     const rec = this.currentRecording();
     if (rec) markWatched(String(rec.id ?? rec.filePath));
-    this.clearSavedPlaybackPosition(rec);
+    this.checkpoint(rec, 0, true);
     this.playbackCurrentTime.set(0);
     this.playbackDuration.set(0);
   }
 
   onVideoPause(): void {
+    this.flushPlayback();
     this.playbackPaused.set(true);
   }
 
   onVideoPlay(): void {
+    this.lastFlushedTime = null;
     this.playbackPaused.set(false);
   }
 
@@ -2820,7 +2814,8 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
   }
 
   private requestPlaybackFullscreen(): void {
-    const video = this.videoPlayer?.nativeElement as (HTMLVideoElement & {
+    // Fullscreen the stage so the custom transport and mini-player button remain usable.
+    const video = this.videoPlayer?.nativeElement?.parentElement as (HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
     }) | undefined;
 
@@ -3028,6 +3023,8 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
     this.playbackCurrentTime.set(0);
     this.playbackDuration.set(0);
     this.seekTimelineVisible.set(false);
+    this.lastFlushedTime = null;
+    this.playbackProfile = this.viewing.profile();
     this.currentRecording.set(rec ?? null);
     setTimeout(() => {
       const video = this.videoPlayer?.nativeElement;
@@ -3042,6 +3039,7 @@ export class RecordingsListComponent implements OnInit, OnDestroy {
     const video = this.videoPlayer?.nativeElement;
     if (video) {
       this.rememberPlaybackPosition();
+      this.flushPlayback();
       video.pause();
       video.removeAttribute('src');
       video.load();

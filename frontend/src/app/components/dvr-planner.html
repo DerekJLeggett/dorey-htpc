@@ -1,0 +1,112 @@
+<header>
+  <div><small>TELEVISION</small><h1>DVR planner</h1></div>
+  <button (click)="refresh()" [disabled]="loading()">{{ loading() ? 'Checking…' : '↻ Refresh' }}</button>
+</header>
+@if (!media.available || scheduler.queueUnavailable()) {
+  <p class="warning" role="alert">Recording server unavailable. The last known queue may be out of date.</p>
+}
+@if (notice()) { <p role="status">{{ notice() }}</p> }
+<div class="stats">
+  <button (click)="tab.set('Schedule')"><span>Recording now</span><b>{{ scheduler.activeSchedules().length }}</b></button>
+  <button (click)="tab.set('Schedule')"><span>Next 7 days</span><b>{{ report().items.length }} airings</b></button>
+  <button (click)="tab.set('Attention')" [class.warning]="scheduler.tunerConflicts().groups.length"><span>Conflict windows</span><b>{{ scheduler.tunerConflicts().groups.length }}</b></button>
+  <button (click)="tab.set('Storage')" [class.warning]="report().shortfall"><span>Estimated writes</span><b>{{ gib(report().total) | number:'1.1-1' }} GiB</b></button>
+</div>
+<nav aria-label="DVR views">
+  @for (name of tabs; track name) {
+    <button [attr.aria-pressed]="tab()===name" (click)="tab.set(name)">{{ name }}</button>
+  }
+</nav>
+@if (report().shortfall) {
+  <p class="warning">Projected shortage of {{ gib(report().shortfall!) | number:'1.1-1' }} GiB against the selected reserve.
+    @if (report().risk; as r) { First booking over budget is {{ r.showTitle }} on {{ r.startTimeMs | date:'short' }}. }
+  </p>
+}
+@if (tab()==='Schedule') {
+  <div class="tools">
+    <input aria-label="Filter schedule" type="search" placeholder="Filter schedule" [value]="filter()" (input)="filter.set($any($event.target).value)">
+    <a routerLink="/upcoming">Find a show</a>
+  </div>
+  <p>{{ scheduler.tunerCount() || 'Unknown' }} tuners · {{ scheduler.iptvCapacity() || 'Unknown' }} network slots · {{ filtered().length }} airings</p>
+  @for (r of filtered(); track r.id) {
+    <article>
+      <div class="time">{{ r.startTimeMs | date:'EEE, MMM d' }}<span>{{ r.startTimeMs | date:'shortTime' }} – {{ r.endTimeMs | date:'shortTime' }}</span></div>
+      <div class="copy"><strong>{{ r.showTitle }}</strong>
+        <span>{{ r.channelName }} {{ r.episodeTitle || '' }}</span>
+        @if (scheduler.tunerConflicts().byId.get(r.id); as note) { <span class="warning">{{ note }}</span> }
+        @if (r.status==='scheduled' && (failures().get(r.streamUrl) ?? 0)>=2) {
+          <span class="warning">Last {{ failures().get(r.streamUrl) }} tuning attempts failed on this source. Check antenna reception or choose another channel.</span>
+        }
+        @if (r.error) { <span class="warning">{{ r.cause || r.error }}</span> }
+      </div>
+      @if (r.status==='recording') { <small class="live">● RECORDING</small> }
+      @else if (r.startTimeMs>now() && !r.fileName) { <button (click)="find(r.id,panel)">Other airings</button> }
+      @else { <span>Waiting</span> }
+    </article>
+  } @empty { <p>{{ loading() ? 'Reading the queue…' : 'No matching airings.' }}</p> }
+} @else if (tab()==='Attention') {
+  <h2>Scheduling conflicts</h2>
+  @for (g of scheduler.tunerConflicts().groups; track $index) {
+    <div class="warning">{{ g.startMs | date:'mediumDate' }} · {{ describe(g) }}</div>
+    @for (r of g.recordings; track r.id) {
+      <article><div class="copy"><strong>{{ r.showTitle }}</strong><span>{{ r.channelName }} · {{ r.startMs | date:'short' }}</span></div>
+        @if (r.startMs>now()) { <button (click)="find(r.id,panel)">Other airings</button> }
+      </article>
+    }
+  } @empty { <p>No conflicts detected within reported capacity.</p> }
+  <h2>Waiting and recent failures</h2>
+  <p>Up to six waiting recordings or failed and missed airings from the last three days.</p>
+  @for (r of attention(); track r.id) {
+    <article><div class="copy"><strong>{{ r.title }}</strong><span>{{ r.channel }} · {{ r.startMs | date:'mediumDate' }} · {{ r.windowText }}</span>
+      <span>{{ r.reason }} {{ r.waiting ? r.leftText : '' }}</span></div>
+      @if (!r.waiting || r.startMs>now()) { <button (click)="find(r.id,panel)">{{ r.waiting ? 'Other airings' : 'Find a repeat' }}</button> }
+    </article>
+  } @empty { <p>No recent failures or waiting recordings.</p> }
+  <a routerLink="/diagnostics">Server diagnostics</a>
+} @else {
+  <h2>Recordings drive</h2>
+  @if (disk(); as d) {
+    <p>{{ gib(d.free_bytes) | number:'1.1-1' }} GiB free of {{ gib(d.total_bytes) | number:'1.1-1' }} GiB</p>
+    <progress aria-label="Disk usage" [max]="d.total_bytes" [value]="d.total_bytes-d.free_bytes"></progress>
+    <p>Estimated free space in seven days · {{ gib(d.free_bytes-report().total) | number:'1.1-1' }} GiB</p>
+  } @else { <p>Free space unavailable.</p> }
+  <label>Planning reserve
+    <select [value]="reserve()" (change)="reserve.set(+$any($event.target).value)">
+      @for (size of reserves; track size) { <option [value]="size" [selected]="size===reserve()">{{ size }} GiB</option> }
+    </select>
+  </label>
+  <p>Forecast only. Assumes 3.63 Mbps for antenna and 6 Mbps for streams, with no cleanup or other disk activity. Changing the reserve does not change retention settings.</p>
+  <h2>Largest TV recordings</h2>
+  <p>Select files to estimate possible savings. Protection applies to automatic cleanup on this device.</p>
+  <div class="tools"><strong>{{ gib(reclaimable()) | number:'1.2-2' }} GiB selected</strong><a routerLink="/iptv/recordings">Manage recordings</a></div>
+  @for (f of files(); track f.id) {
+    <article>
+      <label class="copy"><input type="checkbox" [checked]="selected().has(f.id)" [disabled]="protectedFile(f.id)" (change)="toggle(f.id)">
+        {{ f.title }}<span>{{ f.date | date:'medium' }} · {{ gib(f.size) | number:'1.2-2' }} GiB</span></label>
+      <button (click)="protect(f.id)" [attr.aria-pressed]="protectedFile(f.id)">{{ protectedFile(f.id) ? 'Protected' : 'Protect' }}</button>
+    </article>
+  } @empty { <p>No completed TV files with a known size.</p> }
+}
+<dialog #panel (cancel)="saving() && $event.preventDefault()" aria-labelledby="alternates">
+  <button class="close" aria-label="Close other airings" [disabled]="saving()" (click)="panel.close()">×</button>
+  <small>{{ title()?.status==='scheduled' ? 'MOVE RECORDING' : 'RECOVER RECORDING' }}</small>
+  <h2 id="alternates">{{ title()?.showTitle }}</h2>
+  <p>Original · {{ title()?.channelName }} · {{ title()?.startTimeMs | date:'medium' }} {{ title()?.episodeTitle }}</p>
+  <p class="warning">Matches use the show title. A different airing may be a different episode or edition.</p>
+  @if (message()) { <p role="status">{{ message() }}</p> }
+  @if (checking()) { <p>Checking the guide and recording capacity…</p> }
+  @if (choice(); as next) {
+    <h3>{{ next.channelName }} · {{ next.startTimeMs | date:'medium' }}</h3>
+    <p>{{ title()?.status==='scheduled' ? 'Replace the original booking with this airing? This will not change the series rule.' : 'Book this airing as a new recording?' }}</p>
+    <div class="tools"><button [disabled]="saving()" (click)="choice.set(null)">Back</button>
+      <button class="primary" [disabled]="saving()" (click)="confirm(panel)">{{ saving() ? 'Saving…' : title()?.status==='scheduled' ? 'Confirm move' : 'Confirm booking' }}</button></div>
+  } @else {
+    @for (option of options(); track option.row.id) {
+      <article><div class="copy"><strong>{{ option.row.channelName }}</strong>
+        <span>{{ option.row.startTimeMs | date:'medium' }} – {{ option.row.endTimeMs | date:'shortTime' }}</span>
+        <span>{{ option.reason || 'Fits current capacity' }}</span></div>
+        <button [disabled]="!!option.reason" (click)="choice.set(option.row); panel.scrollTop=0">Review</button>
+      </article>
+    }
+  }
+</dialog>

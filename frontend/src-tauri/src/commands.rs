@@ -3533,6 +3533,15 @@ pub fn dvr_schedule_create(
     state.store.dvr_schedule(&schedule)
 }
 
+#[tauri::command]
+pub fn dvr_move_airing(
+    state: tauri::State<AppState>,
+    id: String,
+    schedule: crate::store::DvrSchedule,
+) -> Result<(), String> {
+    state.store.dvr_move_airing(&id, &schedule)
+}
+
 /// Set a schedule's status (cancelled/failed/...) with an optional error.
 #[tauri::command]
 pub fn dvr_schedule_set_status(

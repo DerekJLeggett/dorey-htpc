@@ -10,6 +10,8 @@
 1 car-docs.spec.ts
 10 car-shopper.spec.ts
 1 diagnostics.spec.ts
+4 discovery.spec.ts
+2 dvr-planner.spec.ts
 4 drive-civic.spec.ts
 3 drive-city.spec.ts
 3 drive-ground.spec.ts
@@ -25,14 +27,18 @@
 4 gateway-shell.spec.ts
 6 grocery.spec.ts
 6 home-dashboard.spec.ts
+2 home-layout.spec.ts
 1 kiosk-forecast.spec.ts
 2 kiosk-link.spec.ts
 2 music-song-about.spec.ts
 3 library-filters.spec.ts
 4 library-resumed.spec.ts
+8 library.spec.ts
+6 living-room.spec.ts
 11 phone-layout.spec.ts
 3 podcast-retention.spec.ts
 3 poms.spec.ts
+4 section-navigation.spec.ts
 2 system-status.spec.ts
 9 twitch.spec.ts
 13 upcoming-guide.spec.ts

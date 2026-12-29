@@ -1,3 +1,4 @@
+import { ActivatedRoute } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -324,7 +325,10 @@ export class UpcomingComponent implements OnInit, OnDestroy {
     return counts;
   });
 
+  private readonly landing = inject(ActivatedRoute, { optional: true });
   ngOnInit(): void {
+    const q = this.landing?.snapshot.queryParamMap.get('q');
+    if (q) { this.kind.set('all'); this.query.set(q); }
     void this.load(0, false);
     void this.loadSweepState();
     void this.loadArtworkStatus();

@@ -1,0 +1,25 @@
+:host { flex:none; min-width:0 }
+.deck { display:flex; align-items:center; gap:12px; background:#101e33; color:#fff; padding:8px 3vw; border-top:1px solid #344765 }
+.stage { width:100px; height:56px; background:black }
+button { color:inherit; border:0; background:transparent; font:inherit; min-width:44px; min-height:44px; cursor:pointer; border-radius:24px }
+button:hover { background:#ffffff1c }
+.title { display:flex; flex-direction:column; align-items:stretch; justify-content:center; flex:1; text-align:left; min-width:0; padding:0 8px }
+.extras,.extras label { display:flex; align-items:center; gap:10px; min-width:0; font-size:.9rem }
+.extras select { background:#1e3047; color:white; padding:8px; border-radius:10px; border:1px solid #577087 }
+strong,small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+small { color:#89dfed; text-transform:uppercase; letter-spacing:.12em; font-size:.72rem }
+.timeline,.buttons { display:flex; align-items:center; gap:6px }
+.timeline { flex:2; font-size:.8rem; font-variant-numeric:tabular-nums }
+input { flex:1; min-width:0; accent-color:#72e4e8 }
+.play { background:#abf3ec; color:#102135 }
+.play:hover { background:white }
+.large { position:fixed; inset:0; z-index:12000; flex-direction:column; justify-content:center; padding:4vmin; background:radial-gradient(ellipse at top,#173a52,#060d19 80%) }
+.large .title { text-align:center; font-size:clamp(1.1rem,3vw,2rem); max-width:100%; flex:none }
+.large .timeline { width:min(92vw,820px); flex:none }
+.large .stage { width:100%; flex:1; min-height:0 }
+@media(max-width:760px) {
+  .deck:not(.large) { gap:3px; padding:5px 8px; margin-bottom:var(--phone-nav-height,0px) }
+  .deck:not(.large) .title { font-size:.9rem }
+  .deck:not(.large) :is(.skip,.timeline) { display:none }
+  .stage { width:68px; height:42px }
+}

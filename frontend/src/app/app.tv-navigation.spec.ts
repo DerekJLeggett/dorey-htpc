@@ -36,6 +36,10 @@ describe('App — TV remote', () => {
     vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue(
       [{ width: 10, height: 10 } as DOMRect] as unknown as DOMRectList,
     );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 10, height: 10, left: 0, top: 0, right: 10, bottom: 10, x: 0, y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
     Element.prototype.scrollIntoView = vi.fn();
     // Render the shell once: the kiosk bar and <main> only exist after the
     // first change detection pass in a signal-only template.
@@ -54,7 +58,9 @@ describe('App — TV remote', () => {
   });
 
   it('keeps every section tab in the D-pad\'s reach (no roving tabindex)', () => {
-    const tabs = Array.from(fixture.nativeElement.querySelectorAll('.gh-tab')) as HTMLElement[];
+    const tabs = Array.from(
+      fixture.nativeElement.querySelectorAll('.gh-tab:not(.phone-home):not(.phone-more)'),
+    ) as HTMLElement[];
     // IP/OTA TV, Radio, Podcasts, RSS, YouTube, Gaming, About — one pill per
     // SECTION. Recordings/Coming up and Music are rows of their section, not
     // pills.
@@ -91,16 +97,20 @@ describe('App — TV remote', () => {
     expect(tab).toBeTruthy();
     expect(tab!.textContent).toContain('Recordings');
 
-    // Only the library tab lights up there: the IPTV tab is exact-match, so
-    // /iptv/recordings never leaves two pills active.
-    const actives = fixture.debugElement
+    // The TV section tab stays active across its pages, and the guide link in
+    // the sub-row is exact-match so a recordings page never lights up both.
+    expect(
+      (fixture.nativeElement.querySelector('.gh-tab[href="/iptv"]') as HTMLElement).classList.contains('active'),
+    ).toBe(true);
+    const subActives = fixture.debugElement
       .queryAll(By.directive(RouterLinkActive))
+      .filter((debug) => (debug.nativeElement as HTMLElement).closest('.gh-subnav'))
       .map((debug) => ({
         href: (debug.nativeElement as HTMLElement).getAttribute('href'),
         options: debug.injector.get(RouterLinkActive).routerLinkActiveOptions,
       }));
-    expect(actives.find((a) => a.href === '/iptv')?.options).toEqual({ exact: true });
-    expect(actives.find((a) => a.href === '/iptv/recordings')?.options).toEqual({ exact: false });
+    expect(subActives.find((a) => a.href === '/iptv')?.options).toEqual({ exact: true });
+    expect(subActives.find((a) => a.href === '/iptv/recordings')?.options).toEqual({ exact: false });
   });
 
   it('puts the upcoming guide on the bar, beside the guide it extends', () => {
@@ -137,9 +147,9 @@ describe('App — TV remote', () => {
       await vi.advanceTimersByTimeAsync(10);
 
       const items = Array.from(fixture.nativeElement.querySelectorAll('.gh-menu .gh-menu__item')) as HTMLElement[];
-      // Subscribed podcasts / RSS subscriptions + the shell toggles.
+      // Phone sections first, then the library, subscriptions and shell toggles.
       expect(items.length).toBeGreaterThanOrEqual(2);
-      expect(items[0].textContent).toContain('Subscribed podcasts');
+      expect(items.some((item) => item.textContent?.includes('Subscribed podcasts'))).toBe(true);
       // OK on the More button must leave the D-pad on a real menu item.
       expect(document.activeElement).toBe(items[0]);
 

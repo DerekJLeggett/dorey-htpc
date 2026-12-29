@@ -1,6 +1,6 @@
 [package]
 name = "thedorey"
-version = "0.2.1064"
+version = "0.2.1089"
 description = "TheDorey — IPTV, radio, podcasts and RSS client for the thedorey stack"
 authors = ["TheDorey contributors <maintainer@example.com>"]
 license = "MIT"
@@ -74,6 +74,7 @@ tauri-build = { version = "2", features = [] }
 tiny_http = { path = "vendor/tiny_http" }
 
 [dependencies]
+rapier3d = "0.26"
 # `unstable` is for the in-app browser: one window with TWO child webviews
 # (our bar + the third-party page), which needs Window::add_child /
 # WebviewBuilder. The ACL in capabilities/ is what keeps the remote page

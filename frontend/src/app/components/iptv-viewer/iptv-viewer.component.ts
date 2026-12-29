@@ -1,4 +1,6 @@
+import { ActivatedRoute } from '@angular/router';
 import { Component, ChangeDetectionStrategy, untracked } from '@angular/core';
+import { RemoteDialogDirective } from '../../directives/remote-dialog.directive';
 import { ProxiedArtworkDirective } from '../../directives/proxied-artwork.directive';
 import { AiAskComponent } from '../ai-ask/ai-ask.component';
 import { tvShowAiContext } from '../../services/ai-context.util';
@@ -157,7 +159,7 @@ function languageLabel(code: string): string {
 @Component({
   selector: 'app-iptv-viewer',
   standalone: true,
-  imports: [CommonModule, DatePipe, ProxiedArtworkDirective, ChannelInfoCardComponent, VideoControlsComponent, AiAskComponent],
+  imports: [CommonModule, RemoteDialogDirective, DatePipe, ProxiedArtworkDirective, ChannelInfoCardComponent, VideoControlsComponent, AiAskComponent],
   templateUrl: './iptv-viewer.component.html',
   styleUrls: ['./iptv-viewer.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -603,8 +605,48 @@ export class IptvViewerComponent {
     this.sdGuideSettled.set(true);
   }
 
+  private guideSourceChosen = false;
+
+  moveGuide(delta: number): void {
+    this.advanceTimeline(delta || -this.timelineOffset());
+    this.selectedCol.set(0);
+    const grid = this.epgGridContainer?.nativeElement;
+    if (grid) grid.scrollLeft = 0;
+  }
+
+  readonly guidePreview = computed(() => {
+    const row = this.displayedChannels()[this.selectedRow()];
+    if (!row || this.channelMode() === 'iptv') return null;
+    const show = this.getMergedShowSlots(row.stationId)[this.selectedCol()]?.show;
+    return show ? { row, show } : null;
+  });
+
+  // Use the airing's real timestamps, not the rounded grid span. An airing
+  // can end at 7:32 even though the cell covers two half-hour columns.
+  airingProgress(show: EpgEntry | null): number | null {
+    if (!show) return null;
+    const start = this.parseUtc(show.start_time ?? show.startTime).getTime();
+    const end = this.parseUtc(show.end_time ?? show.endTime).getTime();
+    const now = this.nowTick();
+    return start <= now && now < end ? 100 * (now - start) / (end - start) : null;
+  }
+
+  readonly mobileSchedule = computed(() => {
+    const time = this.timelineOffset() ? this.epgHalfHours()[0].utc.getTime() : this.nowTick();
+    const shows = new Map<string, EpgEntry[]>();
+    for (const channel of this.displayedChannels()) {
+      const window = (channel.epg ?? []).filter(show =>
+        this.parseUtc(show.endTime).getTime() > time).slice(0, 2);
+      shows.set(channel.stationId, window);
+    }
+    return shows;
+  });
+
   // Handler for toggle switch
   onToggleChannelMode(mode: 'iptv' | 'broadcast' | 'lineup') {
+    this.guideSourceChosen = true;
+    this.selectedRow.set(0);
+    this.selectedCol.set(0);
     this.channelMode.set(mode);
     if (mode === 'broadcast') {
       // Clear IPTV data to force refresh if switching back
@@ -1139,7 +1181,26 @@ export class IptvViewerComponent {
       .catch((err) => console.warn('[SeriesRecording] sync failed:', err));
   }
 
+  // Resolve only a station in the loaded lineup. A URL never supplies a stream.
+  private readonly tuneRequest = signal('');
+  private readonly tuneFromHome = effect(() => {
+    const station = this.tuneRequest();
+    if (!station) return;
+    const channel = this.activeChannels().find(row => row.stationId === station);
+    if (!channel || !this.resolvePlayableStreamUrl(channel)) return;
+    this.tuneRequest.set('');
+    void this.playChannel(channel);
+  });
+
+  private readonly landing = inject(ActivatedRoute, { optional: true });
   ngOnInit(): void {
+    const q = this.landing?.snapshot.queryParamMap.get('q');
+    if (q) this.searchQuery.set(q);
+    const station = this.landing?.snapshot.queryParamMap.get('station');
+    if (station) {
+      this.channelMode.set('lineup');
+      this.tuneRequest.set(station);
+    }
     // Debug: print slotMap and EPG data for the first channel after slotMap is populated
     //this.loadRecentEpgErrors();
     if (this.channelsEpgTimeline().length > 0) {
@@ -1150,7 +1211,16 @@ export class IptvViewerComponent {
 
     // Restore favorites first: the self-contained catalog resolves them, and
     // My Lineup's guide collection keys off the starred ids.
-    void this.restoreFavorites().then(() => this.bootstrapCatalog());
+    void this.restoreFavorites().then(() => {
+      // An empty personal lineup is not a failed language filter. Start
+      // with the local guide without changing any favorites or preferences.
+      if (!this.guideSourceChosen && !this.tuneRequest() && !this.lineupStationIds().size &&
+          this.channelMode() === 'lineup' && this.nativeMedia.available) {
+        this.channelMode.set('broadcast');
+        this.loadBroadcastChannelsEpg();
+      }
+      return this.bootstrapCatalog();
+    });
 
     // Optionally: preload broadcast EPG if you want both ready
     // this.loadBroadcastChannelsEpg();
@@ -1255,11 +1325,12 @@ export class IptvViewerComponent {
 
     if (this.isShowModalOpen()) {
       const modalBtn = document.querySelector('.video-player-modal button, .video-player-modal [tabindex="0"]');
-      if (modalBtn && active !== modalBtn) {
+      if (modalBtn && !active?.closest('[role=dialog], .video-player-modal')) {
         (modalBtn as HTMLElement).focus({ preventScroll: true });
       }
     } else {
       const cell = document.querySelector('.selected-epg-cell');
+      if (active && active !== document.body && !active.closest('.epg-html-grid')) return;
       if (cell && active !== cell) {
         // preventScroll: this hook also runs right after a POINTER click on a
         // non-focusable guide cell (activeElement is <body> then) — a plain
@@ -1273,7 +1344,7 @@ export class IptvViewerComponent {
       // <body>), not whenever some other element (e.g. the filters panel) is
       // focused.
       const table = this.epgGridTableRef?.nativeElement;
-      if (table && (active === null || active === document.body)) {
+      if (!cell && table && (active === null || active === document.body)) {
         table.focus({ preventScroll: true });
       }
     }
@@ -5034,21 +5105,6 @@ export class IptvViewerComponent {
   /**
    * Returns true if the current time falls within the slot's range (for highlighting current EPG cell)
    */
-  isCurrentEpgSlot(slot: { startSlot: string, colspan: number, show: any, utc?: Date }): boolean {
-    if (!slot || !slot.show) return false;
-    // Reads the tick signal so the highlight re-evaluates when a programme
-    // ends, without waiting for an unrelated interaction.
-    const now = new Date(this.nowTick());
-    // Find the slot's UTC start from epgHalfHours
-    const slots = this.epgHalfHours();
-    const slotObj = slots.find((s: { label: string; utc: Date }) => s.label === slot.startSlot);
-    if (!slotObj) return false;
-    const slotStart = slotObj.utc;
-    const slotEnd = new Date(slotStart.getTime() + slot.colspan * 30 * 60 * 1000);
-    // Compare now (in UTC) to slot boundaries
-    const nowUtc = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
-    return nowUtc >= slotStart && nowUtc < slotEnd;
-  }
   closeShowDetailsModal(): void {
     this.showDetailsModal.set(false);
     this.selectedShow.set(null);

@@ -13,6 +13,8 @@ use tokio_tungstenite::{accept_async, tungstenite::Message};
 mod road_contacts;
 #[path = "race_driver.rs"]
 mod race_driver;
+#[path = "room_sandbox.rs"]
+mod room_sandbox;
 
 const DEFAULT_PORT: u16 = 8782;
 const TICK_MS: u64 = 50;
@@ -401,6 +403,10 @@ struct Snapshot {
     tick: u64,
     route: Vec<PointOut>,
     players: Vec<Player>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sandbox: Vec<room_sandbox::Pose>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    prop_hits: Vec<(String, usize)>,
     /// Balls in the air, so a page draws the shot the room is scoring.
     shots: Vec<ShotOut>,
     /// Paint that landed in the last couple of seconds.
@@ -553,6 +559,7 @@ struct Splat {
 
 #[derive(Debug, Default)]
 struct Room {
+    sandbox: Option<room_sandbox::Sandbox>,
     tick: u64,
     route: Vec<Point>,
     next_id: u64,
@@ -891,7 +898,16 @@ fn enter(room: &mut Room, join: Join) -> Option<String> {
         {
             live.player.connected = true;
             live.last_seen = now;
-            return Some(id.clone());
+            let id = id.clone();
+            // The last disconnect tears down a race, but its seat can still resume.
+            if room.race.is_none() && room.sandbox.is_none() && room.route.len() >= 2 {
+                if is_race_join(join.mode.as_deref()) {
+                    start_race(room, 1, now);
+                } else {
+                    room.sandbox = Some(room_sandbox::Sandbox::new(&room.route));
+                }
+            }
+            return Some(id);
         }
     }
     if room.players.len() >= MAX_PLAYERS {
@@ -932,6 +948,9 @@ fn enter(room: &mut Room, join: Join) -> Option<String> {
         if needs_start {
             start_race(room, previous_round + 1, now);
         }
+    }
+    if !race_join && room.race.is_none() && room.sandbox.is_none() && room.route.len() >= 2 {
+        room.sandbox = Some(room_sandbox::Sandbox::new(&room.route));
     }
     let first_bearing = route_bearing(room.route.first(), room.route.get(1));
     let (lat, lon, bearing) = if room.race.is_some() && mode == Mode::Drive {
@@ -1093,6 +1112,7 @@ fn open_grid_position(room: &Room, lat: f64, lon: f64, bearing: f64) -> (f64, f6
 
 /// Start a fresh race: reset the people on the grid, clear hazards, seat bots.
 fn start_race(room: &mut Room, round: u32, now: Instant) {
+    room.sandbox = room_sandbox::Sandbox::race(&room.route);
     room.players.retain(|_, live| !live.bot);
     let start = room.route.first().cloned();
     let first_bearing = route_bearing(room.route.first(), room.route.get(1));
@@ -1193,6 +1213,7 @@ fn clear_race_if_no_humans(room: &mut Room) {
     }
     room.players.retain(|_, live| !live.bot);
     room.race = None;
+    room.sandbox = None;
     room.shots.clear();
     room.splats.clear();
     room.police.clear();
@@ -1260,7 +1281,7 @@ fn bot_pace(id: &str) -> f64 {
     RACE_BOT_PACES[(number.saturating_sub(1)) % RACE_BOTS]
 }
 
-fn drive_bot(live: &mut LivePlayer, route: &[Point], traffic: &[race_driver::Rival]) {
+fn drive_bot(live: &mut LivePlayer, route: &[Point], traffic: &race_driver::Traffic) {
     if route.len() < 2 {
         live.input = Input {
             brake: true,
@@ -1317,7 +1338,7 @@ fn step_room(room: &mut Room) {
     let traffic = if racing {
         race_driver::traffic(room)
     } else {
-        Vec::new()
+        race_driver::Traffic::default()
     };
     // Wrecked cars come back at their own point on the route, clear of the
     // drivers already there. Computed before the loop's mutable borrow; `taken`
@@ -1445,6 +1466,7 @@ fn step_room(room: &mut Room) {
         live.player.speed_mph = speed;
     }
     road_contacts::advance(room, dt);
+    room_sandbox::step(room);
     update_checkpoints(room);
     finish_race(room);
     if room.race.is_none() {
@@ -3317,6 +3339,8 @@ fn snapshot(room: &Room) -> Snapshot {
         tick: room.tick,
         route: room.route.iter().map(|point| PointOut { lat: point.lat, lon: point.lon }).collect(),
         players,
+        prop_hits: room.sandbox.as_ref().map(|world|world.hits.clone()).unwrap_or_default(),
+        sandbox: room.sandbox.as_ref().map(|world| world.poses()).unwrap_or_default(),
         shots: room
             .shots
             .iter()
@@ -5261,10 +5285,15 @@ mod tests {
             // East to north is a left turn.
             assert_eq!(bot.pass_offset < 0.0, defend, "gap {gap}");
             if defend {
-                drive_bot(bot, &room.route, &[]);
+                drive_bot(bot, &room.route, &Default::default());
                 assert!(bot.pass_offset < 0.0, "hold the chosen line");
             } else {
                 assert_eq!(bot.pass_offset, 0.0);
+                if side > 0.0 {
+                    bot.pass_offset = -1.25;
+                    drive_bot(bot, &room.route, &field);
+                    assert_eq!(bot.pass_offset, 0.0, "release cover for an inside challenger");
+                }
             }
         }
     }
@@ -5352,12 +5381,12 @@ mod tests {
         let mut previous = -2.0;
         for run in [25.0, 16.0, 9.0] {
             (bot.player.lat,bot.player.lon) = offset(corner.lat, corner.lon, -run, 90.0);
-            drive_bot(bot, &room.route, &[]);
+            drive_bot(bot, &room.route, &Default::default());
             assert!(bot.input.steering > previous && bot.input.steering < 0.0);
             previous = bot.input.steering;
         }
         (bot.player.lat,bot.player.lon) = offset(corner.lat, corner.lon, -6.0, 90.0);
-        drive_bot(bot, &room.route, &[]);
+        drive_bot(bot, &room.route, &Default::default());
         assert_eq!(bot.pass_offset, 0.0);
     }
 
@@ -5406,10 +5435,10 @@ mod tests {
         let (mut room, _) = race_grid();
         let bot = room.players.get_mut("bot-1").unwrap();
         bot.player.speed_mph = 95.0;
-        drive_bot(bot, &room.route, &[]);
+        drive_bot(bot, &room.route, &Default::default());
         assert!(bot.input.throttle);
         bot.player.lon = room.route[1].lon - 0.0003;
-        drive_bot(bot, &room.route, &[]);
+        drive_bot(bot, &room.route, &Default::default());
         assert!(bot.input.brake && !bot.input.throttle);
     }
 

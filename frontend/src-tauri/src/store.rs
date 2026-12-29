@@ -1483,6 +1483,58 @@ impl Store {
         Ok(true)
     }
 
+    /// A stale planner or retry must never revive a cancelled or finalized row.
+    pub fn dvr_transition(
+        &self, id: &str, expected: &str, status: &str, error: Option<&str>,
+    ) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE dvr_schedules SET status=?3, error=?4 WHERE id=?1 AND status=?2",
+            rusqlite::params![id, expected, status, error],
+        ).map(|n| n == 1).map_err(|e| e.to_string())
+    }
+
+    /// Reserve a new slot and release the original in the same transaction.
+    /// Do not carry episode identifiers across title-only guide matches.
+    pub fn dvr_move_airing(&self, id: &str, next: &DvrSchedule) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let now = now_ms();
+        let key = format!("{}:0:{}", next.station_id, next.start_time_ms);
+        if next.start_time_ms <= now || next.end_time_ms <= next.start_time_ms
+            || next.stream_url.trim().is_empty() || next.station_id.trim().is_empty() || id == key {
+            return Err("Invalid alternate airing".into());
+        }
+        let released = tx.execute(
+            "UPDATE dvr_schedules SET status='cancelled', error=NULL
+             WHERE id=?1 AND status='scheduled' AND start_time_ms>?2 AND show_title=?3
+               AND file_path IS NULL",
+            rusqlite::params![id, now, next.show_title],
+        ).map_err(|e| e.to_string())?;
+        if released != 1 {
+            return Err("Original airing changed or already started. Refresh the queue.".into());
+        }
+        let booked = tx.execute(
+            "INSERT INTO dvr_schedules
+             (id,station_id,program_id,show_title,description,channel_name,stream_url,
+              start_time_ms,end_time_ms,created_at_ms,status)
+             SELECT ?1,?2,0,?3,?4,?5,?6,?7,?8,?9,'scheduled'
+             WHERE NOT EXISTS (SELECT 1 FROM dvr_schedules WHERE station_id=?2
+               AND start_time_ms=?7 AND status!='cancelled')
+             ON CONFLICT(id) DO UPDATE SET status='scheduled', show_title=excluded.show_title,
+               episode_title=NULL, description=excluded.description, channel_name=excluded.channel_name,
+               stream_url=excluded.stream_url, end_time_ms=excluded.end_time_ms,
+               created_at_ms=excluded.created_at_ms, series_key=NULL, error=NULL
+             WHERE dvr_schedules.status='cancelled' AND dvr_schedules.file_path IS NULL",
+            rusqlite::params![key, next.station_id, next.show_title, next.description,
+                next.channel_name, next.stream_url, next.start_time_ms, next.end_time_ms, now],
+        ).map_err(|e| e.to_string())?;
+        if booked != 1 {
+            return Err("Alternate slot already booked. Original airing kept.".into());
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
     fn row_to_schedule(r: &rusqlite::Row) -> rusqlite::Result<DvrSchedule> {
         Ok(DvrSchedule {
             id: r.get("id")?,

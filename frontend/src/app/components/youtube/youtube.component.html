@@ -1,11 +1,12 @@
 <div class="yt">
-  <header class="yt__head">
-    <h2>YouTube</h2>
-    <p class="yt__sub">
-      Search YouTube with a Data API key from About, and follow the channels you care about. Following is
-      kept on this box — no Google account is attached to it, and checking a channel's uploads costs no quota.
-    </p>
-  </header>
+  <app-section-hero title="YouTube" [label]="tab() === 'following' ? 'Following' : 'Discover'"
+    [art]="tab() === 'following' ? (episodes()[0]?.thumbnailUrl || subs()?.[0]?.thumbnailUrl) : videos()[0]?.thumbnailUrl">
+    @if (tab() === 'following') {
+      {{ subs()?.length ? 'New uploads from channels you follow' : 'Follow channels to see their latest uploads' }}
+    } @else {
+      Search videos with the Data API key configured in About
+    }
+  </app-section-hero>
 
   <!-- A page with no shell behind it cannot search or keep a follow, so it says
        which source it is missing instead of drawing dead controls. -->
@@ -536,7 +537,7 @@
        you have to scroll to. The backdrop press closes it, Escape/Back closes
        it, and the page behind stays exactly where it was. -->
   @if (playing(); as video) {
-    <div class="yt-overlay" role="dialog" aria-modal="true"
+    <div class="yt-overlay" appRemoteDialog role="dialog" aria-modal="true"
       [attr.aria-label]="'Playing ' + video.title" (click)="onPlayerBackdrop($event)">
     <section class="yt__player" aria-label="Player">
       <div class="yt__player-bar">

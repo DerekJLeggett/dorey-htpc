@@ -24,19 +24,6 @@
   padding-bottom: 0.6rem;
 }
 
-.ml-h2 {
-  margin: 0;
-  font-size: 1.45rem;
-  letter-spacing: 0.01em;
-}
-
-.ml-sub {
-  margin: 0.15rem 0 0;
-  font-size: 0.82rem;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 .ml-actions {
   display: flex;
   gap: 0.5rem;
@@ -327,7 +314,7 @@
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--phone-nav-height, 0px);
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -548,4 +535,25 @@
 .ml-row:focus-within {
   outline: 2px solid var(--link-color);
   outline-offset: -2px;
+}
+
+
+.ml-page { max-width:1500px; padding-inline:clamp(12px,2vw,32px) }
+.ml-actions { width:100% }
+.ml-search { flex:1; min-width:min(100%,14rem); min-height:44px }
+.ml-artists { grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr)); gap:1rem }
+.ml-artist-card {
+  position:relative; isolation:isolate; overflow:hidden; border-radius:16px;
+  justify-content:flex-end; aspect-ratio:1; min-height:0; background:#152339;
+  color:white; box-shadow:0 5px 14px #04132724;
+}
+.ml-artist-card__cover { position:absolute; inset:0; width:100%; height:100%; z-index:-2; border-radius:0 }
+.ml-artist-card__cover--empty { background:linear-gradient(135deg,#287c87,#182742); color:#fff9; padding-bottom:28% }
+.ml-artist-card::before { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(transparent 26%,#071328ed 88%) }
+.ml-artist-card__name { color:white; font-weight:750; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.ml-artist-card__meta { color:#dae7ff; font-size:.78rem }
+.ml-artist-card:is(:hover,:focus-visible) { outline:3px solid #ffcb80; outline-offset:2px }
+@media(max-width:540px) {
+  .ml-artists { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+  .ml-artist-card { padding:10px }
 }

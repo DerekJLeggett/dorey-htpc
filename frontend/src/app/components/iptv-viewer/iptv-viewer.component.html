@@ -6,7 +6,7 @@
 
 <!-- Scheduled Recordings Modal -->
 @if (showScheduledRecordingsModal()) {
-<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+<div class="iptv-modal-overlay" appRemoteDialog tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
   style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
   <div class="video-player-modal"
     style="width: 100%; max-width: 700px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1rem; position:relative;">
@@ -136,7 +136,7 @@
 }
 <!-- Upcoming Movies by Genre Modal -->
 @if (showMovieBrowser()) {
-<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+<div class="iptv-modal-overlay" appRemoteDialog tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
   style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
   <div class="video-player-modal"
     style="width: 100%; max-width: 760px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1rem; position:relative;">
@@ -215,7 +215,7 @@
 
 <!-- Show Search Results Modal -->
 @if (showShowSearchResults()) {
-<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+<div class="iptv-modal-overlay" appRemoteDialog tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
   style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
   <div class="video-player-modal"
     style="width: 100%; max-width: 700px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1rem; position:relative;">
@@ -273,7 +273,7 @@
 
 <!-- Show Details Modal -->
 @if (showDetailsModal()) {
-<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+<div class="iptv-modal-overlay" appRemoteDialog tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
   style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
   <div class="video-player-modal"
     style="width: 100%; max-width: 600px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1.5rem; position:relative;">
@@ -284,8 +284,8 @@
     <div style="margin-bottom:1em;">
       <div style="font-size:1.2em;font-weight:600;color:#fff;">{{ selectedShow()?.title }}</div>
       <div style="color:#bbb;">
-        <span>Start: {{ toLocalDate($safeNavigationMigration(selectedShow()?.start_time)) | date:'short' }}</span><br>
-        <span>End: {{ toLocalDate($safeNavigationMigration(selectedShow()?.end_time)) | date:'short' }}</span>
+        <span>Start: {{ toLocalDate(selectedShow()?.start_time ?? selectedShow()?.startTime) | date:'short' }}</span><br>
+        <span>End: {{ toLocalDate(selectedShow()?.end_time ?? selectedShow()?.endTime) | date:'short' }}</span>
       </div>
       <div style="color:#bbb;">Channel: {{ selectedShowChannel()?.channelName ?? 'Unknown' }}</div>
     </div>
@@ -471,7 +471,7 @@
 
 
 @if (showSeriesRecordingsModal()) {
-<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
+<div class="iptv-modal-overlay" appRemoteDialog tabindex="-1" aria-modal="true" role="dialog" (keydown)="onModalKeydown($event)"
   style="position:fixed;z-index:10000;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;">
   <div class="video-player-modal"
     style="width: 100%; max-width: 700px; margin: 0 auto; background: #111; border-radius: 8px; box-shadow: 0 2px 16px #000a; padding: 1rem; position:relative;">
@@ -520,7 +520,7 @@
      the record button lived in (show details or the search results), which is
      why it is not nested in either. -->
 @if (recordConflict(); as conflict) {
-<div class="iptv-modal-overlay" tabindex="-1" aria-modal="true" role="dialog"
+<div class="iptv-modal-overlay" appRemoteDialog tabindex="-1" aria-modal="true" role="dialog"
   aria-labelledby="record-conflict-title" (keydown)="onModalKeydown($event)"
   style="position:fixed;z-index:10050;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;">
   <div class="video-player-modal record-conflict"
@@ -585,7 +585,7 @@
   <!-- Filters Panel -->
   @if (uiState.showFiltersPanel()) {
   <div
-    style="position:fixed;left:0;top:3.5rem;bottom:0;z-index:9998;width:320px;background:rgba(17,17,17,0.98);overflow-y:auto;border-right:1px solid #333;box-shadow:-2px 0 8px rgba(0,0,0,0.5);">
+    style="position:fixed;right:0;top:3.5rem;bottom:0;z-index:9998;width:320px;background:rgba(17,17,17,0.98);overflow-y:auto;border-left:1px solid #333;box-shadow:-2px 0 8px rgba(0,0,0,0.5);">
     <div id="filters"
       style="padding:1rem;border-bottom:1px solid #333;display:flex;align-items:center;justify-content:space-between;">
       <h2 style="margin:0;color:#fff;font-size:1.1rem;">Filters</h2>
@@ -926,8 +926,35 @@
     </div>
 
     <!-- DESKTOP: EPG Timeline Grid -->
-    <div class="epg-grid-container desktop-view"
-      style="display:flex;flex-direction:column;width:100vw;min-height:0;background:#000;padding-top:var(--app-header-height,3.5rem);">
+    <div class="schedule-bar" role="group" aria-label="Guide controls">
+      <div class="sources">
+        <button type="button" [attr.aria-pressed]="channelMode() === 'lineup'" (click)="onToggleChannelMode('lineup')">My Lineup</button>
+        <button type="button" [attr.aria-pressed]="channelMode() === 'broadcast'" (click)="onToggleChannelMode('broadcast')">Broadcast</button>
+        <button type="button" [attr.aria-pressed]="channelMode() === 'iptv'" (click)="onToggleChannelMode('iptv')">IPTV</button>
+      </div>
+      @if (channelMode() !== 'iptv') {
+        <div class="clock-controls">
+          <button type="button" aria-label="Previous hour" [disabled]="!timelineOffset()" (click)="moveGuide(-2)">‹</button>
+          <button type="button" class="now" (click)="moveGuide(0)" title="Return to the current time">
+            Now · {{ nowTick() | date:'shortTime' }}
+          </button>
+          <button type="button" aria-label="Next hour" (click)="moveGuide(2)">›</button>
+          @if (timelineOffset()) { <span>{{ epgHalfHours()[0].utc | date:'EEE h:mm a' }}</span> }
+        </div>
+      }
+    </div>
+    <div class="epg-grid-container desktop-view" [class.catalog-open]="channelMode() === 'iptv'"
+      style="display:flex;flex-direction:column;width:100vw;min-height:0;background:#0a1429;">
+      @if (guidePreview(); as preview) {
+        <div class="guide-preview">
+          <div>
+            <small>{{ preview.row.channelName }} · {{ (preview.show.start_time || preview.show.startTime) | date:'shortTime' }} – {{ (preview.show.end_time || preview.show.endTime) | date:'shortTime' }}</small>
+            <strong>{{ preview.show.title }}</strong>
+            <p>{{ preview.show.description || preview.show.category }}</p>
+          </div>
+          <button type="button" (click)="onShowClicked({ show: preview.show, channel: preview.row })">Program details</button>
+        </div>
+      }
       <!-- Dynamic genre filter chips: buckets computed from what is airing
            in the current source/time window. Click to toggle the filter. -->
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem 0.75rem;padding:0.5rem 0.75rem 0.25rem;background:#0b1220;border-bottom:1px solid rgba(188,214,255,0.18);">
@@ -1114,11 +1141,12 @@
         (scroll)="onEpgGridScroll()"
         (wheel)="disarmFavoriteScrollRestore()"
         (pointerdown)="disarmFavoriteScrollRestore()"
-        style="flex:1 1 0%;overflow-y:auto;min-height:0;min-height:80vh;width:100vw;">
+        style="flex:1 1 0%;overflow-y:auto;min-height:0;width:100%;">
         @if (displayedChannelCount() > 0) {
         <table #epgGridTable class="epg-html-grid"
           [attr.data-ghost-diag]="ghostDiag()"
-          style="width:100%;min-width:1200px;border-collapse:collapse;background:var(--epg-bg);table-layout:fixed;height:auto;"
+          [style.min-width.px]="200 + epgHalfHours().length * 145"
+          style="width:100%;border-collapse:collapse;background:var(--epg-bg);table-layout:fixed;height:auto;"
           tabindex="0" (keydown)="onEpgGridKeydown($event)">
           <thead style="position:sticky;top:0;z-index:20;background:var(--epg-header-bg);color:var(--epg-header-text);">
             <tr>
@@ -1127,9 +1155,9 @@
                 Channel
               </th>
               @for (segment of timelineSegments(); track trackByTimelineSlot($index, segment)) {
-              <th
+              <th [class.on-clock]="$first && timelineOffset() === 0"
                 style="background:var(--epg-bg-channel);color:var(--epg-header-text);font-family: 'Segoe UI', 'Roboto', Arial, sans-serif;font-weight:600;font-size:1.08em;letter-spacing:0.01em;">
-                {{ segment }}
+                {{ epgHalfHours()[$index].utc | date:'shortTime' }}
               </th>
               }
             </tr>
@@ -1217,14 +1245,18 @@
                 <!-- aria-selected is invalid on plain cells (not inside a
                      role=grid); aria-current conveys the same "this is the
                      focused/selected slot" state and is allowed everywhere. -->
-                <td class="epg-program-cell" [attr.colspan]="slot.colspan"
-                [style.background]="categoryColorMap(slot.show)"
+                @let progress = airingProgress(slot.show);
+                <td class="epg-program-cell" [class.on-air]="progress !== null" [attr.colspan]="slot.colspan"
+                [style.--genre]="categoryColorMap(slot.show)"
                 style="border:1px solid #bcd6ff;padding:0.5em;vertical-align:top;"
                 [class.selected-epg-cell]="selectedRow() === rowIdx && selectedCol() === colIdx"
                 [attr.tabindex]="selectedRow() === rowIdx && selectedCol() === colIdx ? 0 : -1"
                 [attr.aria-current]="selectedRow() === rowIdx && selectedCol() === colIdx ? 'true' : null"
                 (click)="onProgramCellClick(rowIdx, colIdx, slot, timeline)">
                 @if (slot.show) {
+                @if (progress !== null) {
+                  <span class="airing-track"><i [style.width.%]="progress"></i></span>
+                }
                 <div class="epg-show-block"
                   [style.color]="categoryTextColor(slot.show)"
                   style="font-weight:700;font-size:1.08em;cursor:pointer;text-decoration:underline;"
@@ -1262,7 +1294,9 @@
         </table>
         } @else {
         <div role="status" style="padding:2rem 1rem;color:#cbd5e1;text-align:center;font-size:1rem;line-height:1.5;">
-          @if (selectedLanguage()) {
+          @if (channelMode() === 'lineup' && !lineupStationIds().size) {
+            <p>Star a channel in Broadcast or IPTV to add it to My Lineup.</p>
+          } @else if (selectedLanguage() && channelMode() === 'iptv') {
             <p style="margin:0 0 0.75rem;">No channels match the {{ selectedLanguageLabel() }} language filter.</p>
             <button type="button" (click)="showAllLanguages()"
               style="background:#1976d2;color:#fff;border:none;border-radius:999px;padding:0.5em 1.2em;cursor:pointer;font-size:0.95rem;font-weight:600;">
@@ -1389,10 +1423,25 @@
             [title]="isFavorite(channel) ? 'Remove from favorites' : 'Add to favorites'">
             {{ isFavorite(channel) ? '★' : '☆' }}
           </button>
+          @if (channelMode() !== 'iptv') {
+            <div class="station-schedule">
+              @for (show of mobileSchedule().get(channel.stationId); track $index) {
+                @let progress = airingProgress(show);
+                <button type="button" [class.live]="progress !== null"
+                  (click)="onShowClicked({ show, channel })">
+                  <span>{{ progress !== null ? 'LIVE' : ((show.start_time || show.startTime) | date:'shortTime') }}</span>
+                  <strong>{{ show.title }}</strong>
+                  @if (progress !== null) {
+                    <progress max="100" [value]="progress" aria-label="Airing progress"></progress>
+                  }
+                </button>
+              } @empty { <small>No listings for this time</small> }
+            </div>
+          }
         </div>
         } @empty {
         <div class="mobile-station-empty">
-          No channels available.
+          {{ channelMode() === 'lineup' && !lineupStationIds().size ? 'Star a channel in Broadcast or IPTV to add it to My Lineup.' : 'No channels match this view.' }}
           @if (shellless) {
             <span class="shellless-note">This list is the lineup the recording box's app holds — its starred
               internet channels and scanned broadcast stations — so a page with no app behind it has none.</span>

@@ -116,9 +116,9 @@
     "@emnapi/runtime": "^1.11.3",
     "@emnapi/wasi-threads": "^1.2.3",
     "@popperjs/core": "^2.11.8",
-    "@svta/cml-cta": "^1.0.9",
-    "@svta/cml-structured-field-values": "^1.1.6",
-    "@svta/cml-utils": "^1.6.1",
+    "@svta/cml-cta": "1.0.9",
+    "@svta/cml-structured-field-values": "1.1.6",
+    "@svta/cml-utils": "1.6.1",
     "dashjs": "^5.2.1",
     "hls.js": "^1.7.3",
     "rollup": "^4.63.3"

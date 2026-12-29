@@ -193,8 +193,9 @@ async function main() {
 
   async function gotoReady(page, route, settleMs = 1200) {
     await page.goto(baseUrl + route, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    // The voice status toast is an artefact of the capture box, not the UI tour.
-    await page.addStyleTag({ content: '.voice-toast{display:none !important}' });
+    // Voice status and local weather overlays are artefacts of the capture box,
+    // not the UI tour.
+    await page.addStyleTag({ content: '.voice-toast,.voice-overlay,app-voice-overlay,.vicinity-alerts,.up-trouble{display:none !important}' });
     await page.waitForTimeout(settleMs);
   }
 
@@ -232,9 +233,9 @@ async function main() {
     }));
   });
 
-  await record('radio', 3600, async (page) => {
-    await gotoReady(page, '/radio', 1600);
-    await glideScroll(page, 280, 1600);
+  await record('guide', 3600, async (page) => {
+    await gotoReady(page, '/iptv', 1800);
+    await glideScroll(page, 220, 1600);
   });
 
   await record('card-local', 2400, async (page) => {
@@ -246,8 +247,8 @@ async function main() {
   });
 
   await record('upcoming', 3600, async (page) => {
-    await gotoReady(page, '/upcoming', 1600);
-    await glideScroll(page, 340, 1600);
+    await gotoReady(page, '/upcoming', 1800);
+    await glideScroll(page, 920, 1600);
   });
 
   await record('about', 3200, async (page) => {
@@ -266,6 +267,7 @@ async function main() {
   if (!live) await mockApi(posterContext);
   const posterPage = await posterContext.newPage();
   await posterPage.goto(baseUrl + '/', { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await posterPage.addStyleTag({ content: '.voice-toast,.voice-overlay,app-voice-overlay,.vicinity-alerts,.up-trouble{display:none !important}' });
   await posterPage.waitForTimeout(1800);
   await posterPage.screenshot({ path: outPoster });
   await posterContext.close();

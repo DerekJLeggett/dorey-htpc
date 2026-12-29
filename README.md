@@ -11,9 +11,9 @@ browser on your network.
 
 ## Promo video and screenshots
 
-https://github.com/user-attachments/assets/a23ec7fc-48d1-48c5-82dd-3e4afa7c5421
+https://github.com/user-attachments/assets/b590456d-1eaa-4084-9804-2f012c77553d
 
-Promo video — silent, H.264 MP4, 1280×720, about 1.9 MB. It is recorded from
+Promo video — silent, H.264 MP4, 1280×720, about 3 MB. It is recorded from
 the real app. The same MP4 and poster are stored in this repository at
 [docs/media/thedorey-promo.mp4](docs/media/thedorey-promo.mp4). Rebuild it with
 `cd frontend && npm run promo:video`.
